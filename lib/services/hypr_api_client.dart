@@ -689,6 +689,11 @@ class HyprApiClient {
     if (res['_http_status'] == 401) {
       throw const HttpException('UNAUTHORIZED');
     }
+    if (res['theme'] is Map) {
+      HyprTheme.applyServerPalette(
+        Map<String, dynamic>.from(res['theme'] as Map),
+      );
+    }
     return HyprAiState.fromJson(res);
   }
 
@@ -1064,6 +1069,7 @@ class HyprApiClient {
       body: {
         'command': command,
         if (cwd != null && cwd.isNotEmpty) 'cwd': cwd,
+        if (shellToken.isNotEmpty) 'shell_token': shellToken,
         'timeout': timeoutSeconds,
       },
       timeout: Duration(seconds: timeoutSeconds + 5),
