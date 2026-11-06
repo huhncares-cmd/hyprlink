@@ -1,0 +1,130 @@
+package dev.matjeschk.hyprlink
+
+import android.app.Activity
+import android.content.ContentValues
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.provider.OpenableColumns
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.io.FileOutputStream
+
+class MainActivity : FlutterActivity() {
+    private val channelName = "dev.matjeschk.hyprlink/files"
+    private val pickFileRequestCode = 9042
+    private var pendingPickResult: MethodChannel.Result? = null
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "pickFile" -> {
+                        if (pendingPickResult != null) {
+                            result.error("BUSY", "File picker already active", null)
+                            return@setMethodCallHandler
+                        }
+                        pendingPickResult = result
+                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "*/*"
+                        }
+                        startActivityForResult(intent, pickFileRequestCode)
+                    }
+                    "saveToDownloads" -> {
+                        val filename = call.argument<String>("filename") ?: "hyprlink_file"
+                        val bytes = call.argument<ByteArray>("bytes")
+                        if (bytes == null) {
+                            result.error("INVALID", "Missing file bytes", null)
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            val savedPath = saveBytesToDownloads(filename, bytes)
+                            result.success(savedPath)
+                        } catch (e: Exception) {
+                            result.error("IO_ERROR", e.message, null)
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == pickFileRequestCode) {
+            val callback = pendingPickResult
+            pendingPickResult = null
+            if (callback == null) return
+
+            if (resultCode != Activity.RESULT_OK || data?.data == null) {
+                callback.success(null)
+                return
+            }
+
+            val uri: Uri = data.data!!
+            try {
+                val filename = resolveDisplayName(uri) ?: "shared_file"
+                val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                if (bytes == null) {
+                    callback.error("READ_ERROR", "Unable to read selected file", null)
+                    return
+                }
+                callback.success(
+                    mapOf(
+                        "filename" to filename,
+                        "bytes" to bytes,
+                        "size" to bytes.size
+                    )
+                )
+            } catch (e: Exception) {
+                callback.error("READ_ERROR", e.message, null)
+            }
+        }
+    }
+
+    private fun resolveDisplayName(uri: Uri): String? {
+        var name: String? = null
+        contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0) {
+                    name = cursor.getString(idx)
+                }
+            }
+        }
+        return name ?: uri.lastPathSegment
+    }
+
+    private fun saveBytesToDownloads(filename: String, bytes: ByteArray): String {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val resolver = contentResolver
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, filename)
+                put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream")
+                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/HyprLink")
+            }
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("Failed to create MediaStore entry")
+            resolver.openOutputStream(uri)?.use { out ->
+                out.write(bytes)
+                out.flush()
+            }
+            return "Downloads/HyprLink/$filename"
+        } else {
+            val dir = File(
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                "HyprLink"
+            )
+            if (!dir.exists()) dir.mkdirs()
+            val outFile = File(dir, filename)
+            FileOutputStream(outFile).use { it.write(bytes) }
+            return outFile.absolutePath
+        }
+    }
+}
