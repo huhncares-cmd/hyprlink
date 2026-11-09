@@ -1000,6 +1000,20 @@ class HyprApiClient {
     return res;
   }
 
+  Future<Map<String, dynamic>> fetchShellSessionState() async {
+    return _requestJson('GET', '/api/v1/shell/state');
+  }
+
+  Future<Map<String, dynamic>> clearShellSession() async {
+    return _requestJson(
+      'POST',
+      '/api/v1/shell/clear',
+      body: {
+        if (shellToken.isNotEmpty) 'shell_token': shellToken,
+      },
+    );
+  }
+
   Future<Map<String, dynamic>> unlockShellVault({
     required String linuxPassword,
     required String sshKey,

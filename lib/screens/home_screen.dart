@@ -54,16 +54,20 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _uploadingFile = false;
   String _desktopClipboardPreview = '';
 
-  // Tab 2: 2FA Shell Vault & PC Control state
+  // Tab 2: 2FA Shell Vault & Persistent Prompt Shell state
   bool _shellUnlocked = false;
   final String _shellKeyFingerprint = '';
   String _shellCwd = '~';
+  String _shellShortCwd = '~';
+  String _shellGitBranch = '';
+  List<Map<String, dynamic>> _shellEntries = const [];
+  final List<String> _cmdHistory = [];
+  int _cmdHistoryIndex = -1;
+  final ScrollController _shellScrollController = ScrollController();
   final TextEditingController _shellPamPasswordController =
       TextEditingController();
   final TextEditingController _shellSshKeyController = TextEditingController();
   final TextEditingController _cmdController = TextEditingController();
-  String _cmdOutput = '';
-  int? _cmdExitCode;
   bool _runningCmd = false;
   bool _unlockingShell = false;
   Uint8List? _screenshotBytes;
@@ -96,6 +100,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _shellPamPasswordController.dispose();
     _shellSshKeyController.dispose();
     _cmdController.dispose();
+    _shellScrollController.dispose();
     super.dispose();
   }
 
@@ -104,6 +109,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_tabIndex == 1) {
       await _loadRemoteFiles(_currentRemoteDir.isEmpty ? null : _currentRemoteDir);
     } else if (_tabIndex == 2) {
+      await _loadShellSessionState();
       await _loadSystemAndCalendar();
       if (_screenshotBytes == null) {
         _captureScreenshot();
@@ -426,8 +432,66 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   // ===========================================================================
-  // 2FA SHELL VAULT & DESKTOP CONTROL METHODS
+  // 2FA SHELL VAULT & PERSISTENT PROMPT SHELL METHODS
   // ===========================================================================
+  void _applyShellPromptPayload(Map<String, dynamic> data) {
+    if (data['cwd'] != null && data['cwd'].toString().isNotEmpty) {
+      _shellCwd = data['cwd'].toString();
+    }
+    if (data['short_cwd'] != null && data['short_cwd'].toString().isNotEmpty) {
+      _shellShortCwd = data['short_cwd'].toString();
+    } else if (_shellCwd.isNotEmpty) {
+      _shellShortCwd = _shellCwd;
+    }
+    if (data['git_branch'] != null) {
+      _shellGitBranch = data['git_branch'].toString();
+    }
+    if (data['history'] is List) {
+      final parsed = <Map<String, dynamic>>[];
+      for (final item in data['history'] as List) {
+        if (item is Map) {
+          parsed.add(Map<String, dynamic>.from(item));
+        }
+      }
+      _shellEntries = parsed;
+    }
+  }
+
+  void _scrollShellToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_shellScrollController.hasClients) {
+        _shellScrollController.animateTo(
+          _shellScrollController.position.maxScrollExtent + 120,
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOutCubic,
+        );
+      }
+    });
+  }
+
+  Future<void> _loadShellSessionState() async {
+    if (widget.apiClient.shellToken.isEmpty) {
+      setState(() {
+        _shellUnlocked = false;
+      });
+      return;
+    }
+    try {
+      final res = await widget.apiClient.fetchShellSessionState();
+      if (!mounted) return;
+      final unlocked = res['unlocked'] == true;
+      setState(() {
+        _shellUnlocked = unlocked;
+        if (unlocked) {
+          _applyShellPromptPayload(res);
+        }
+      });
+      if (unlocked) {
+        _scrollShellToBottom();
+      }
+    } catch (_) {}
+  }
+
   Future<void> _pickSshKeyFile() async {
     try {
       final picked = await _fileChannel.invokeMethod<dynamic>('pickFile');
@@ -475,10 +539,9 @@ class _HomeScreenState extends State<HomeScreen> {
         _shellPamPasswordController.clear();
         setState(() {
           _shellUnlocked = true;
-          if (res['cwd'] != null) {
-            _shellCwd = res['cwd'].toString();
-          }
+          _applyShellPromptPayload(res);
         });
+        _scrollShellToBottom();
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('2FA Shell Vault unlocked (PAM + Ed25519 verified)'),
@@ -513,15 +576,33 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  void _recallShellHistory(int delta) {
+    if (_cmdHistory.isEmpty) return;
+    setState(() {
+      if (_cmdHistoryIndex == -1) {
+        _cmdHistoryIndex = _cmdHistory.length - 1;
+      } else {
+        _cmdHistoryIndex =
+            (_cmdHistoryIndex + delta).clamp(0, _cmdHistory.length - 1);
+      }
+      _cmdController.text = _cmdHistory[_cmdHistoryIndex];
+      _cmdController.selection = TextSelection.fromPosition(
+        TextPosition(offset: _cmdController.text.length),
+      );
+    });
+  }
+
   Future<void> _executeDesktopCommand(
     String cmd, {
     String? toastLabel,
     bool switchToShellTab = false,
   }) async {
+    final trimmed = cmd.trim();
+    if (trimmed.isEmpty) return;
+
     if (switchToShellTab && _tabIndex != 2) {
       setState(() {
         _tabIndex = 2;
-        _cmdController.text = cmd;
       });
     }
     if (!_shellUnlocked && widget.apiClient.shellToken.isEmpty) {
@@ -534,37 +615,38 @@ class _HomeScreenState extends State<HomeScreen> {
       );
       return;
     }
+
+    if (_cmdHistory.isEmpty || _cmdHistory.last != trimmed) {
+      _cmdHistory.add(trimmed);
+    }
+    _cmdHistoryIndex = -1;
+    _cmdController.clear();
+
     setState(() {
       _runningCmd = true;
     });
     try {
-      final res = await widget.apiClient.runCommand(cmd, cwd: _shellCwd);
+      final res = await widget.apiClient.runCommand(trimmed, cwd: _shellCwd);
       if (!mounted) return;
-      if (res['requires_2fa'] == true || res['ok'] == false) {
+      if (res['requires_2fa'] == true) {
         setState(() {
           _runningCmd = false;
-          if (res['requires_2fa'] == true) {
-            _shellUnlocked = false;
-          }
-          _cmdOutput = (res['error'] ?? 'Command failed').toString();
+          _shellUnlocked = false;
         });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text((res['error'] ?? '2FA required').toString()),
+          ),
+        );
         return;
       }
-      final out = (res['stdout'] ?? '').toString().trim();
-      final err = (res['stderr'] ?? '').toString().trim();
-      final combined = [
-        if (out.isNotEmpty) out,
-        if (err.isNotEmpty) err,
-      ].join('\n');
+
       setState(() {
         _runningCmd = false;
-        _cmdExitCode = res['exit_code'] is int ? res['exit_code'] as int : 0;
-        if (res['cwd'] != null && res['cwd'].toString().isNotEmpty) {
-          _shellCwd = res['cwd'].toString();
-        }
-        _cmdOutput =
-            combined.isEmpty ? '(Command completed with no output)' : combined;
+        _applyShellPromptPayload(res);
       });
+      _scrollShellToBottom();
+
       if (toastLabel != null) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -577,8 +659,21 @@ class _HomeScreenState extends State<HomeScreen> {
       if (!mounted) return;
       setState(() {
         _runningCmd = false;
-        _cmdOutput = 'Error: $e';
+        _shellEntries = [
+          ..._shellEntries,
+          {
+            'user': widget.apiClient.username,
+            'hostname': widget.apiClient.hostname,
+            'short_cwd': _shellShortCwd,
+            'git_branch': _shellGitBranch,
+            'command': trimmed,
+            'stdout': '',
+            'stderr': 'Error: $e',
+            'exit_code': 1,
+          },
+        ];
       });
+      _scrollShellToBottom();
     }
   }
 
@@ -1377,6 +1472,7 @@ class _HomeScreenState extends State<HomeScreen> {
             if (idx == 1 && _remoteFiles.isEmpty && _remoteDirs.isEmpty) {
               _loadRemoteFiles();
             } else if (idx == 2) {
+              _loadShellSessionState();
               _loadSystemAndCalendar();
               if (_screenshotBytes == null) {
                 _captureScreenshot();
@@ -2409,31 +2505,75 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
               ] else ...[
-                // Interactive Stateful Terminal
+                // Interactive Stateful Prompt Shell Emulator
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
-                    vertical: 6,
+                    vertical: 7,
                   ),
                   decoration: BoxDecoration(
                     color: HyprTheme.bgElevated,
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: HyprTheme.borderSubtle),
                   ),
                   child: Row(
                     children: [
                       Icon(
-                        Icons.folder_outlined,
-                        size: 14,
-                        color: HyprTheme.accent,
+                        Icons.terminal_rounded,
+                        size: 15,
+                        color: HyprTheme.success,
                       ),
                       const SizedBox(width: 6),
                       Expanded(
-                        child: Text(
-                          'cwd: $_shellCwd',
-                          style: TextStyle(
-                            fontFamily: 'monospace',
-                            fontSize: 11.5,
-                            color: HyprTheme.textPrimary,
+                        child: Text.rich(
+                          TextSpan(
+                            style: const TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 11.5,
+                            ),
+                            children: [
+                              TextSpan(
+                                text:
+                                    '${widget.apiClient.username}@${widget.apiClient.hostname} ',
+                                style: TextStyle(
+                                  color: HyprTheme.success,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              TextSpan(
+                                text: _shellShortCwd,
+                                style: TextStyle(
+                                  color: HyprTheme.accent,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              if (_shellGitBranch.isNotEmpty)
+                                TextSpan(
+                                  text: ' ($_shellGitBranch)',
+                                  style: TextStyle(
+                                    color: HyprTheme.textSecondary,
+                                  ),
+                                ),
+                            ],
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      InkWell(
+                        onTap: () => _executeDesktopCommand('clear'),
+                        borderRadius: BorderRadius.circular(6),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          child: Text(
+                            'clear',
+                            style: TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 11,
+                              color: HyprTheme.textMuted,
+                            ),
                           ),
                         ),
                       ),
@@ -2441,81 +2581,259 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
                 const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _cmdController,
-                        style: TextStyle(
-                          fontFamily: 'monospace',
-                          fontSize: 12.5,
-                          color: HyprTheme.textPrimary,
-                        ),
-                        decoration: const InputDecoration(
-                          hintText: 'e.g. git status, fastfetch, cd ~/dotfiles',
-                          isDense: true,
-                        ),
-                        onSubmitted: (v) {
-                          if (v.trim().isNotEmpty) {
-                            _executeDesktopCommand(v.trim());
-                          }
-                        },
+
+                // Quick Shell Navigation & History Bar
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      _buildKeyButton(
+                        '↑ Prev',
+                        onTap: () => _recallShellHistory(-1),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    FilledButton(
-                      onPressed: _runningCmd
-                          ? null
-                          : () {
-                              final v = _cmdController.text.trim();
-                              if (v.isNotEmpty) {
-                                _executeDesktopCommand(v);
-                              }
-                            },
-                      style: FilledButton.styleFrom(
-                        backgroundColor: HyprTheme.accent,
-                        foregroundColor: HyprTheme.bgBase,
+                      const SizedBox(width: 6),
+                      _buildKeyButton(
+                        '↓ Next',
+                        onTap: () => _recallShellHistory(1),
                       ),
-                      child: _runningCmd
-                          ? SizedBox(
-                              width: 14,
-                              height: 14,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: HyprTheme.bgBase,
-                              ),
-                            )
-                          : const Text(
-                              'Run',
-                              style: TextStyle(fontWeight: FontWeight.w700),
-                            ),
-                    ),
-                  ],
-                ),
-                if (_cmdOutput.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  Container(
-                    constraints: const BoxConstraints(maxHeight: 220),
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: HyprTheme.bgBase,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: HyprTheme.borderSubtle),
-                    ),
-                    child: SingleChildScrollView(
-                      child: SelectableText(
-                        _cmdOutput,
-                        style: TextStyle(
-                          fontFamily: 'monospace',
-                          fontSize: 11.5,
-                          color: (_cmdExitCode ?? 0) == 0
-                              ? HyprTheme.textPrimary
-                              : HyprTheme.danger,
-                        ),
+                      const SizedBox(width: 6),
+                      _buildKeyButton(
+                        'cd ..',
+                        onTap: () => _executeDesktopCommand('cd ..'),
                       ),
-                    ),
+                      const SizedBox(width: 6),
+                      _buildKeyButton(
+                        'cd ~',
+                        onTap: () => _executeDesktopCommand('cd ~'),
+                      ),
+                      const SizedBox(width: 6),
+                      _buildKeyButton(
+                        'cd -',
+                        onTap: () => _executeDesktopCommand('cd -'),
+                      ),
+                      const SizedBox(width: 6),
+                      _buildKeyButton(
+                        'ls -la',
+                        onTap: () => _executeDesktopCommand('ls -la'),
+                      ),
+                      const SizedBox(width: 6),
+                      _buildKeyButton(
+                        'pwd',
+                        onTap: () => _executeDesktopCommand('pwd'),
+                      ),
+                      const SizedBox(width: 6),
+                      _buildKeyButton(
+                        'git status',
+                        onTap: () => _executeDesktopCommand('git status -sb'),
+                      ),
+                    ],
                   ),
-                ],
+                ),
+                const SizedBox(height: 8),
+
+                // Persistent Scrollback Terminal Output Window
+                Container(
+                  constraints: const BoxConstraints(
+                    minHeight: 170,
+                    maxHeight: 320,
+                  ),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: HyprTheme.bgBase,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: HyprTheme.borderSubtle),
+                  ),
+                  child: _shellEntries.isEmpty
+                      ? Center(
+                          child: Text(
+                            'Interactive Bash Session ready in $_shellShortCwd.\n'
+                            'Directory changes (cd ...) and exported env vars persist across commands.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 11,
+                              color: HyprTheme.textMuted,
+                            ),
+                          ),
+                        )
+                      : ListView.separated(
+                          controller: _shellScrollController,
+                          shrinkWrap: true,
+                          itemCount: _shellEntries.length,
+                          separatorBuilder: (_, _) =>
+                              const SizedBox(height: 10),
+                          itemBuilder: (_, idx) {
+                            final e = _shellEntries[idx];
+                            final u =
+                                (e['user'] ?? widget.apiClient.username)
+                                    .toString();
+                            final h =
+                                (e['hostname'] ?? widget.apiClient.hostname)
+                                    .toString();
+                            final scwd = (e['short_cwd'] ?? '~').toString();
+                            final br = (e['git_branch'] ?? '').toString();
+                            final cmd = (e['command'] ?? '').toString();
+                            final out =
+                                (e['stdout'] ?? '').toString().trimRight();
+                            final err =
+                                (e['stderr'] ?? '').toString().trimRight();
+                            final code = e['exit_code'] is int
+                                ? e['exit_code'] as int
+                                : 0;
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                SelectableText.rich(
+                                  TextSpan(
+                                    style: const TextStyle(
+                                      fontFamily: 'monospace',
+                                      fontSize: 11.5,
+                                    ),
+                                    children: [
+                                      TextSpan(
+                                        text: '$u@$h ',
+                                        style: TextStyle(
+                                          color: HyprTheme.success,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      TextSpan(
+                                        text: scwd,
+                                        style: TextStyle(
+                                          color: HyprTheme.accent,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      if (br.isNotEmpty)
+                                        TextSpan(
+                                          text: ' ($br)',
+                                          style: TextStyle(
+                                            color: HyprTheme.textMuted,
+                                          ),
+                                        ),
+                                      TextSpan(
+                                        text: ' ❯ ',
+                                        style: TextStyle(
+                                          color: code == 0
+                                              ? HyprTheme.accent
+                                              : HyprTheme.danger,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      TextSpan(
+                                        text: cmd,
+                                        style: TextStyle(
+                                          color: HyprTheme.textPrimary,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (out.isNotEmpty) ...[
+                                  const SizedBox(height: 3),
+                                  SelectableText(
+                                    out,
+                                    style: TextStyle(
+                                      fontFamily: 'monospace',
+                                      fontSize: 11.2,
+                                      height: 1.3,
+                                      color: HyprTheme.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                                if (err.isNotEmpty) ...[
+                                  const SizedBox(height: 3),
+                                  SelectableText(
+                                    err,
+                                    style: TextStyle(
+                                      fontFamily: 'monospace',
+                                      fontSize: 11.2,
+                                      height: 1.3,
+                                      color: HyprTheme.danger,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            );
+                          },
+                        ),
+                ),
+                const SizedBox(height: 8),
+
+                // Live Prompt Input Line (`~/cwd ❯ [command]`)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: HyprTheme.bgElevated,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: HyprTheme.borderFocus),
+                  ),
+                  child: Row(
+                    children: [
+                      Text(
+                        '$_shellShortCwd ❯ ',
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: HyprTheme.accent,
+                        ),
+                      ),
+                      Expanded(
+                        child: TextField(
+                          controller: _cmdController,
+                          style: TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 12.5,
+                            color: HyprTheme.textPrimary,
+                          ),
+                          decoration: const InputDecoration(
+                            hintText: 'cd ~/dotfiles, ls, export VAR=1...',
+                            border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                            isDense: true,
+                            contentPadding: EdgeInsets.symmetric(vertical: 8),
+                          ),
+                          onSubmitted: (v) {
+                            if (v.trim().isNotEmpty) {
+                              _executeDesktopCommand(v.trim());
+                            }
+                          },
+                        ),
+                      ),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        onPressed: _runningCmd
+                            ? null
+                            : () {
+                                final v = _cmdController.text.trim();
+                                if (v.isNotEmpty) {
+                                  _executeDesktopCommand(v);
+                                }
+                              },
+                        icon: _runningCmd
+                            ? SizedBox(
+                                width: 15,
+                                height: 15,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: HyprTheme.accent,
+                                ),
+                              )
+                            : Icon(
+                                Icons.send_rounded,
+                                size: 18,
+                                color: HyprTheme.accent,
+                              ),
+                      ),
+                    ],
+                  ),
+                ),
               ],
             ],
           ),
