@@ -56,7 +56,6 @@ class _HomeScreenState extends State<HomeScreen> {
 
   // Tab 2: 2FA Shell Vault & Persistent Prompt Shell state
   bool _shellUnlocked = false;
-  final String _shellKeyFingerprint = '';
   String _shellCwd = '~';
   String _shellShortCwd = '~';
   String _shellGitBranch = '';
@@ -2399,9 +2398,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                         ),
                         Text(
-                          _shellKeyFingerprint.isNotEmpty
-                              ? 'Host Key: $_shellKeyFingerprint'
-                              : 'Requires Linux PAM Password + Ed25519 SSH Key',
+                          'Requires Linux PAM Password + Ed25519 SSH Key',
                           style: TextStyle(
                             fontFamily: 'monospace',
                             fontSize: 10.8,

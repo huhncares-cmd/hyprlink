@@ -43,6 +43,7 @@ class _HyprLinkAppState extends State<HyprLinkApp> {
     final savedUser = (saved['username'] ?? '').toString().trim();
     final savedToken = (saved['token'] ?? '').toString().trim();
     final savedHost = (saved['hostname'] ?? '').toString().trim();
+    final savedShellToken = (saved['shell_token'] ?? '').toString().trim();
 
     if (savedUrl.isNotEmpty) {
       _apiClient.baseUrl = HyprApiClient.normalizeBaseUrl(savedUrl);
@@ -55,6 +56,9 @@ class _HyprLinkAppState extends State<HyprLinkApp> {
     }
     if (savedToken.isNotEmpty) {
       _apiClient.token = savedToken;
+    }
+    if (savedShellToken.isNotEmpty) {
+      _apiClient.shellToken = savedShellToken;
     }
 
     if (!mounted) return;

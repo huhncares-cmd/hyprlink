@@ -331,8 +331,7 @@ class HyprSessionStore {
     required String username,
     required String token,
     String hostname = '',
-    String shellToken = '',
-    String sshKey = '',
+    String? shellToken,
   }) async {
     try {
       final prev = await load();
@@ -343,10 +342,7 @@ class HyprSessionStore {
           'username': username,
           'token': token,
           'hostname': hostname,
-          'shell_token': shellToken.isNotEmpty
-              ? shellToken
-              : (prev['shell_token'] ?? ''),
-          'ssh_key': sshKey.isNotEmpty ? sshKey : (prev['ssh_key'] ?? ''),
+          'shell_token': shellToken ?? (prev['shell_token'] ?? ''),
           'saved_at': DateTime.now().toIso8601String(),
         }),
       );
@@ -369,7 +365,6 @@ class HyprApiClient {
   String token;
   String hostname;
   String shellToken;
-  String pairedSshKey;
 
   HyprApiClient({
     this.baseUrl = HyprTheme.defaultServerUrl,
@@ -377,7 +372,6 @@ class HyprApiClient {
     this.token = '',
     this.hostname = HyprTheme.defaultHostname,
     this.shellToken = '',
-    this.pairedSshKey = '',
   });
 
   bool get isShellUnlocked => shellToken.startsWith('qs_shell_');
@@ -1037,7 +1031,6 @@ class HyprApiClient {
         token: token,
         hostname: hostname,
         shellToken: shellToken,
-        sshKey: '',
       );
     }
     return res;
@@ -1054,7 +1047,6 @@ class HyprApiClient {
       token: token,
       hostname: hostname,
       shellToken: '',
-      sshKey: pairedSshKey,
     );
   }
 
