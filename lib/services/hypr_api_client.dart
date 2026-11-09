@@ -1000,18 +1000,11 @@ class HyprApiClient {
     return res;
   }
 
-  Future<Map<String, dynamic>> fetchShellKeyInfo() async {
-    return _requestJson('GET', '/api/v1/shell/key-info');
-  }
-
   Future<Map<String, dynamic>> unlockShellVault({
     required String linuxPassword,
-    String sshKey = '',
-    bool pairHostSshKey = false,
+    required String sshKey,
   }) async {
-    final effectiveKey = sshKey.trim().isNotEmpty
-        ? sshKey.trim()
-        : pairedSshKey.trim();
+    final effectiveKey = sshKey.trim();
     final res = await _requestJson(
       'POST',
       '/api/v1/shell/unlock',
@@ -1019,25 +1012,18 @@ class HyprApiClient {
         'username': username,
         'password': linuxPassword,
         'ssh_key': effectiveKey,
-        'pair_ssh_key': pairHostSshKey || effectiveKey.isEmpty,
       },
       timeout: const Duration(seconds: 10),
     );
     if (res['ok'] == true && res['shell_token'] != null) {
       shellToken = res['shell_token'].toString();
-      final pairedPriv = (res['paired_private_key'] ?? '').toString();
-      if (pairedPriv.isNotEmpty) {
-        pairedSshKey = pairedPriv;
-      } else if (effectiveKey.isNotEmpty) {
-        pairedSshKey = effectiveKey;
-      }
       await HyprSessionStore.save(
         baseUrl: baseUrl,
         username: username,
         token: token,
         hostname: hostname,
         shellToken: shellToken,
-        sshKey: pairedSshKey,
+        sshKey: '',
       );
     }
     return res;

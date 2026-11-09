@@ -56,8 +56,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   // Tab 2: 2FA Shell Vault & PC Control state
   bool _shellUnlocked = false;
-  String _shellKeyFingerprint = '';
-  String _shellDefaultPubKey = '';
+  final String _shellKeyFingerprint = '';
   String _shellCwd = '~';
   final TextEditingController _shellPamPasswordController =
       TextEditingController();
@@ -105,7 +104,6 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_tabIndex == 1) {
       await _loadRemoteFiles(_currentRemoteDir.isEmpty ? null : _currentRemoteDir);
     } else if (_tabIndex == 2) {
-      await _loadShellKeyInfo();
       await _loadSystemAndCalendar();
       if (_screenshotBytes == null) {
         _captureScreenshot();
@@ -430,24 +428,23 @@ class _HomeScreenState extends State<HomeScreen> {
   // ===========================================================================
   // 2FA SHELL VAULT & DESKTOP CONTROL METHODS
   // ===========================================================================
-  Future<void> _loadShellKeyInfo() async {
+  Future<void> _pickSshKeyFile() async {
     try {
-      final info = await widget.apiClient.fetchShellKeyInfo();
-      if (!mounted) return;
+      final picked = await _fileChannel.invokeMethod<dynamic>('pickFile');
+      if (picked == null || picked is! Map) return;
+      final rawBytes = picked['bytes'];
+      if (rawBytes is! Uint8List) return;
+      final keyText = String.fromCharCodes(rawBytes).trim();
+      if (!mounted || keyText.isEmpty) return;
       setState(() {
-        _shellUnlocked = info['unlocked'] == true ||
-            widget.apiClient.shellToken.isNotEmpty;
-        _shellKeyFingerprint = (info['fingerprint'] ?? '').toString();
-        _shellDefaultPubKey = (info['public_key'] ?? '').toString();
-        if (info['cwd'] != null && info['cwd'].toString().isNotEmpty) {
-          _shellCwd = info['cwd'].toString();
-        }
-        if (_shellSshKeyController.text.trim().isEmpty &&
-            _shellDefaultPubKey.isNotEmpty) {
-          _shellSshKeyController.text = _shellDefaultPubKey;
-        }
+        _shellSshKeyController.text = keyText;
       });
-    } catch (_) {}
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not read SSH key file: $e')),
+      );
+    }
   }
 
   Future<void> _unlockShellVault() async {
@@ -1380,7 +1377,6 @@ class _HomeScreenState extends State<HomeScreen> {
             if (idx == 1 && _remoteFiles.isEmpty && _remoteDirs.isEmpty) {
               _loadRemoteFiles();
             } else if (idx == 2) {
-              _loadShellKeyInfo();
               _loadSystemAndCalendar();
               if (_screenshotBytes == null) {
                 _captureScreenshot();
@@ -2371,22 +2367,16 @@ class _HomeScreenState extends State<HomeScreen> {
                     color: HyprTheme.textPrimary,
                   ),
                   decoration: InputDecoration(
-                    labelText: 'Factor 2: Ed25519 SSH Key',
+                    labelText: 'Factor 2: Ed25519 SSH Key (Paste or Select File)',
                     prefixIcon: const Icon(Icons.vpn_key_outlined, size: 17),
-                    suffixIcon: _shellDefaultPubKey.isNotEmpty
-                        ? TextButton(
-                            onPressed: () {
-                              setState(() {
-                                _shellSshKeyController.text =
-                                    _shellDefaultPubKey;
-                              });
-                            },
-                            child: const Text(
-                              'Use Host Key',
-                              style: TextStyle(fontSize: 11),
-                            ),
-                          )
-                        : null,
+                    suffixIcon: TextButton.icon(
+                      onPressed: _pickSshKeyFile,
+                      icon: const Icon(Icons.folder_open_rounded, size: 14),
+                      label: const Text(
+                        'File',
+                        style: TextStyle(fontSize: 11),
+                      ),
+                    ),
                     isDense: true,
                   ),
                 ),
