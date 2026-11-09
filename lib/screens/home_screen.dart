@@ -40,8 +40,12 @@ class _HomeScreenState extends State<HomeScreen> {
   final ScrollController _chatScrollController = ScrollController();
 
   // Tab 0: Trackpad & Keyboard state
-  double _mouseSensitivity = 1.65;
+  double _mouseSensitivity = 1.8;
   bool _sendingMouse = false;
+  bool _touchingTrackpad = false;
+  double _accumDx = 0.0;
+  double _accumDy = 0.0;
+  double _accumScrollY = 0.0;
   final TextEditingController _kbTextController = TextEditingController();
   bool _kbSendEnter = true;
 
@@ -213,27 +217,45 @@ class _HomeScreenState extends State<HomeScreen> {
   // ===========================================================================
   // TRACKPAD & KEYBOARD METHODS
   // ===========================================================================
-  Future<void> _handleTrackpadPan(DragUpdateDetails details) async {
-    if (_sendingMouse) return;
-    final dx = details.delta.dx * _mouseSensitivity;
-    final dy = details.delta.dy * _mouseSensitivity;
-    if (dx.abs() < 0.15 && dy.abs() < 0.15) return;
-    _sendingMouse = true;
-    try {
-      await widget.apiClient.sendMouse(action: 'move', dx: dx, dy: dy);
-    } catch (_) {
-    } finally {
-      _sendingMouse = false;
-    }
+  void _onTrackpadPointerMove(PointerMoveEvent event) {
+    _accumDx += event.delta.dx * _mouseSensitivity * 1.9;
+    _accumDy += event.delta.dy * _mouseSensitivity * 1.9;
+    _flushMouseQueue();
   }
 
-  Future<void> _handleTrackpadScroll(DragUpdateDetails details) async {
+  void _onScrollStripPointerMove(PointerMoveEvent event) {
+    _accumScrollY += -event.delta.dy * 0.45;
+    _flushMouseQueue();
+  }
+
+  Future<void> _flushMouseQueue() async {
     if (_sendingMouse) return;
-    final sy = -details.delta.dy * 0.35;
-    if (sy.abs() < 0.2) return;
     _sendingMouse = true;
     try {
-      await widget.apiClient.sendMouse(action: 'scroll', scrollY: sy);
+      while (_accumDx.abs() >= 0.8 ||
+          _accumDy.abs() >= 0.8 ||
+          _accumScrollY.abs() >= 0.8) {
+        final sendDx = _accumDx;
+        final sendDy = _accumDy;
+        final sendSy = _accumScrollY;
+        _accumDx = 0.0;
+        _accumDy = 0.0;
+        _accumScrollY = 0.0;
+
+        if (sendDx.abs() >= 0.5 || sendDy.abs() >= 0.5) {
+          await widget.apiClient.sendMouse(
+            action: 'move',
+            dx: sendDx,
+            dy: sendDy,
+          );
+        }
+        if (sendSy.abs() >= 0.5) {
+          await widget.apiClient.sendMouse(
+            action: 'scroll',
+            scrollY: sendSy,
+          );
+        }
+      }
     } catch (_) {
     } finally {
       _sendingMouse = false;
@@ -1522,6 +1544,9 @@ class _HomeScreenState extends State<HomeScreen> {
   // ===========================================================================
   Widget _buildInputTab() {
     return ListView(
+      physics: _touchingTrackpad
+          ? const NeverScrollableScrollPhysics()
+          : const BouncingScrollPhysics(),
       padding: const EdgeInsets.all(14),
       children: [
         // Trackpad Surface + Scroll Strip
@@ -1530,77 +1555,107 @@ class _HomeScreenState extends State<HomeScreen> {
           decoration: BoxDecoration(
             color: HyprTheme.bgSurface,
             borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: HyprTheme.borderFocus, width: 1.2),
+            border: Border.all(
+              color: _touchingTrackpad
+                  ? HyprTheme.accent
+                  : HyprTheme.borderFocus,
+              width: 1.2,
+            ),
           ),
           clipBehavior: Clip.antiAlias,
           child: Row(
             children: [
-              // Main Multi-Touch Pad
+              // Main Multi-Touch Pad (Raw Listener + Tap/DoubleTap/LongPress)
               Expanded(
-                child: GestureDetector(
+                child: Listener(
                   behavior: HitTestBehavior.opaque,
-                  onPanUpdate: _handleTrackpadPan,
-                  onTap: () => _sendMouseClick('click', button: 'left'),
-                  onDoubleTap: () =>
-                      _sendMouseClick('double_click', button: 'left'),
-                  onLongPress: () => _sendMouseClick('click', button: 'right'),
-                  onSecondaryTap: () =>
-                      _sendMouseClick('click', button: 'right'),
-                  child: Stack(
-                    children: [
-                      Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.mouse_outlined,
-                              size: 34,
-                              color: HyprTheme.accent.withValues(alpha: 0.45),
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              'Hyprland Trackpad',
-                              style: TextStyle(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w700,
-                                color: HyprTheme.textSecondary,
+                  onPointerDown: (_) {
+                    if (!_touchingTrackpad) {
+                      setState(() {
+                        _touchingTrackpad = true;
+                      });
+                    }
+                  },
+                  onPointerMove: _onTrackpadPointerMove,
+                  onPointerUp: (_) {
+                    if (_touchingTrackpad) {
+                      setState(() {
+                        _touchingTrackpad = false;
+                      });
+                    }
+                  },
+                  onPointerCancel: (_) {
+                    if (_touchingTrackpad) {
+                      setState(() {
+                        _touchingTrackpad = false;
+                      });
+                    }
+                  },
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => _sendMouseClick('click', button: 'left'),
+                    onDoubleTap: () =>
+                        _sendMouseClick('double_click', button: 'left'),
+                    onLongPress: () =>
+                        _sendMouseClick('click', button: 'right'),
+                    onSecondaryTap: () =>
+                        _sendMouseClick('click', button: 'right'),
+                    child: Stack(
+                      children: [
+                        Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.mouse_outlined,
+                                size: 34,
+                                color: HyprTheme.accent.withValues(alpha: 0.45),
                               ),
+                              const SizedBox(height: 8),
+                              Text(
+                                'Hyprland Trackpad',
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: HyprTheme.textSecondary,
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                'Drag to move · Tap = Left · Long-press = Right · Double-tap = Open',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: HyprTheme.textMuted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Positioned(
+                          left: 12,
+                          top: 10,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
                             ),
-                            const SizedBox(height: 3),
-                            Text(
-                              'Drag to move · Tap = Left · Long-press = Right · Double-tap = Open',
-                              textAlign: TextAlign.center,
+                            decoration: BoxDecoration(
+                              color: HyprTheme.bgElevated,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              'Kernel /dev/uinput · ${_mouseSensitivity.toStringAsFixed(1)}x',
                               style: TextStyle(
-                                fontSize: 11,
+                                fontFamily: 'monospace',
+                                fontSize: 10.5,
                                 color: HyprTheme.textMuted,
                               ),
                             ),
-                          ],
-                        ),
-                      ),
-                      Positioned(
-                        left: 12,
-                        top: 10,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: HyprTheme.bgElevated,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            'Kernel /dev/uinput · ${_mouseSensitivity.toStringAsFixed(1)}x',
-                            style: TextStyle(
-                              fontFamily: 'monospace',
-                              fontSize: 10.5,
-                              color: HyprTheme.textMuted,
-                            ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -1613,9 +1668,30 @@ class _HomeScreenState extends State<HomeScreen> {
                     left: BorderSide(color: HyprTheme.borderSubtle),
                   ),
                 ),
-                child: GestureDetector(
+                child: Listener(
                   behavior: HitTestBehavior.opaque,
-                  onVerticalDragUpdate: _handleTrackpadScroll,
+                  onPointerDown: (_) {
+                    if (!_touchingTrackpad) {
+                      setState(() {
+                        _touchingTrackpad = true;
+                      });
+                    }
+                  },
+                  onPointerMove: _onScrollStripPointerMove,
+                  onPointerUp: (_) {
+                    if (_touchingTrackpad) {
+                      setState(() {
+                        _touchingTrackpad = false;
+                      });
+                    }
+                  },
+                  onPointerCancel: (_) {
+                    if (_touchingTrackpad) {
+                      setState(() {
+                        _touchingTrackpad = false;
+                      });
+                    }
+                  },
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [

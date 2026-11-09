@@ -366,6 +366,11 @@ class HyprApiClient {
   String hostname;
   String shellToken;
 
+  late final HttpClient _inputHttpClient = HttpClient()
+    ..connectionTimeout = const Duration(seconds: 2)
+    ..idleTimeout = const Duration(seconds: 30)
+    ..maxConnectionsPerHost = 4;
+
   HyprApiClient({
     this.baseUrl = HyprTheme.defaultServerUrl,
     this.username = HyprTheme.defaultLinuxUser,
@@ -796,8 +801,29 @@ class HyprApiClient {
   }
 
   // ---------------------------------------------------------------------------
-  // KDE Connect Replacement: Mouse & Keyboard Input
+  // KDE Connect Replacement: Mouse & Keyboard Input (Persistent Keep-Alive)
   // ---------------------------------------------------------------------------
+  Future<void> _postInputFast(
+    String path,
+    Map<String, dynamic> body,
+  ) async {
+    final uri = _buildUri(path);
+    final req = await _inputHttpClient.postUrl(uri);
+    req.persistentConnection = true;
+    req.headers.set(
+      HttpHeaders.contentTypeHeader,
+      'application/json; charset=utf-8',
+    );
+    if (token.isNotEmpty) {
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+    }
+    final payloadBytes = utf8.encode(jsonEncode(body));
+    req.contentLength = payloadBytes.length;
+    req.add(payloadBytes);
+    final resp = await req.close().timeout(const Duration(seconds: 2));
+    await resp.drain<void>();
+  }
+
   Future<void> sendMouse({
     double dx = 0,
     double dy = 0,
@@ -807,10 +833,9 @@ class HyprApiClient {
     String action = 'click',
   }) async {
     try {
-      await _requestJson(
-        'POST',
+      await _postInputFast(
         '/api/v1/input/mouse',
-        body: {
+        {
           if (dx != 0) 'dx': dx,
           if (dy != 0) 'dy': dy,
           if (scrollY != 0) 'scroll_y': scrollY,
@@ -818,7 +843,6 @@ class HyprApiClient {
           if (button.isNotEmpty) 'button': button,
           if (button.isNotEmpty) 'action': action,
         },
-        timeout: const Duration(seconds: 3),
       );
     } catch (_) {}
   }
@@ -830,16 +854,14 @@ class HyprApiClient {
     bool enter = false,
   }) async {
     try {
-      await _requestJson(
-        'POST',
+      await _postInputFast(
         '/api/v1/input/keyboard',
-        body: {
+        {
           if (text != null && text.isNotEmpty) 'text': text,
           if (key != null && key.isNotEmpty) 'key': key,
           if (mods.isNotEmpty) 'mods': mods,
           if (enter) 'enter': true,
         },
-        timeout: const Duration(seconds: 5),
       );
     } catch (_) {}
   }
