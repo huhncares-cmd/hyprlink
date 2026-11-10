@@ -312,18 +312,92 @@ class HyprSessionStore {
     return File('${Directory.systemTemp.path}/hyprlink_session.json');
   }
 
-  static Future<Map<String, dynamic>> load() async {
+  static File _resolveSshVaultFile() {
+    final candidates = <String>[
+      '/data/user/0/dev.matjeschk.hyprlink/files/hyprlink_ssh_vault.json',
+      '/data/data/dev.matjeschk.hyprlink/files/hyprlink_ssh_vault.json',
+      if (Platform.environment['HOME'] != null)
+        '${Platform.environment['HOME']}/.config/hyprlink/hyprlink_ssh_vault.json',
+      '${Directory.systemTemp.path}/hyprlink_ssh_vault.json',
+    ];
+
+    for (final path in candidates) {
+      try {
+        final f = File(path);
+        final dir = f.parent;
+        if (!dir.existsSync()) {
+          dir.createSync(recursive: true);
+        }
+        return f;
+      } catch (_) {
+        continue;
+      }
+    }
+    return File('${Directory.systemTemp.path}/hyprlink_ssh_vault.json');
+  }
+
+  static Future<String> loadSshKey() async {
+    try {
+      final vf = _resolveSshVaultFile();
+      if (await vf.exists()) {
+        final raw = await vf.readAsString();
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          final k = (decoded['ssh_key'] ?? '').toString().trim();
+          if (k.isNotEmpty) return k;
+        }
+      }
+    } catch (_) {}
     try {
       final f = _resolveSessionFile();
       if (await f.exists()) {
         final raw = await f.readAsString();
         final decoded = jsonDecode(raw);
         if (decoded is Map) {
-          return Map<String, dynamic>.from(decoded);
+          return (decoded['ssh_key'] ?? '').toString().trim();
         }
       }
     } catch (_) {}
-    return {};
+    return '';
+  }
+
+  static Future<void> saveSshKey(String sshKey) async {
+    final trimmed = sshKey.trim();
+    if (trimmed.isEmpty) return;
+    try {
+      final vf = _resolveSshVaultFile();
+      await vf.writeAsString(
+        jsonEncode({
+          'ssh_key': trimmed,
+          'saved_at': DateTime.now().toIso8601String(),
+        }),
+      );
+    } catch (_) {}
+    try {
+      final prev = await load();
+      final f = _resolveSessionFile();
+      prev['ssh_key'] = trimmed;
+      await f.writeAsString(jsonEncode(prev));
+    } catch (_) {}
+  }
+
+  static Future<Map<String, dynamic>> load() async {
+    Map<String, dynamic> map = {};
+    try {
+      final f = _resolveSessionFile();
+      if (await f.exists()) {
+        final raw = await f.readAsString();
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          map = Map<String, dynamic>.from(decoded);
+        }
+      }
+    } catch (_) {}
+    final storedKey = await loadSshKey();
+    if (storedKey.isNotEmpty) {
+      map['ssh_key'] = storedKey;
+    }
+    return map;
   }
 
   static Future<void> save({
@@ -332,9 +406,17 @@ class HyprSessionStore {
     required String token,
     String hostname = '',
     String? shellToken,
+    String? sshKey,
   }) async {
     try {
       final prev = await load();
+      final effectiveSshKey =
+          (sshKey != null && sshKey.trim().isNotEmpty)
+              ? sshKey.trim()
+              : (prev['ssh_key'] ?? '').toString().trim();
+      if (effectiveSshKey.isNotEmpty) {
+        await saveSshKey(effectiveSshKey);
+      }
       final f = _resolveSessionFile();
       await f.writeAsString(
         jsonEncode({
@@ -343,6 +425,7 @@ class HyprSessionStore {
           'token': token,
           'hostname': hostname,
           'shell_token': shellToken ?? (prev['shell_token'] ?? ''),
+          'ssh_key': effectiveSshKey,
           'saved_at': DateTime.now().toIso8601String(),
         }),
       );
@@ -351,10 +434,23 @@ class HyprSessionStore {
 
   static Future<void> clear() async {
     try {
-      final f = _resolveSessionFile();
-      if (await f.exists()) {
-        await f.delete();
+      final prev = await load();
+      final preservedSshKey = (prev['ssh_key'] ?? '').toString().trim();
+      if (preservedSshKey.isNotEmpty) {
+        await saveSshKey(preservedSshKey);
       }
+      final f = _resolveSessionFile();
+      await f.writeAsString(
+        jsonEncode({
+          'base_url': (prev['base_url'] ?? '').toString(),
+          'username': (prev['username'] ?? '').toString(),
+          'hostname': (prev['hostname'] ?? '').toString(),
+          'token': '',
+          'shell_token': '',
+          'ssh_key': preservedSshKey,
+          'saved_at': DateTime.now().toIso8601String(),
+        }),
+      );
     } catch (_) {}
   }
 }
@@ -365,6 +461,7 @@ class HyprApiClient {
   String token;
   String hostname;
   String shellToken;
+  String savedSshKey;
 
   late final HttpClient _inputHttpClient = HttpClient()
     ..connectionTimeout = const Duration(seconds: 2)
@@ -377,6 +474,7 @@ class HyprApiClient {
     this.token = '',
     this.hostname = HyprTheme.defaultHostname,
     this.shellToken = '',
+    this.savedSshKey = '',
   });
 
   bool get isShellUnlocked => shellToken.startsWith('qs_shell_');
@@ -1032,11 +1130,22 @@ class HyprApiClient {
     );
   }
 
+  Future<void> persistSshKey(String sshKey) async {
+    final trimmed = sshKey.trim();
+    if (trimmed.isEmpty) return;
+    savedSshKey = trimmed;
+    await HyprSessionStore.saveSshKey(trimmed);
+  }
+
   Future<Map<String, dynamic>> unlockShellVault({
     required String linuxPassword,
     required String sshKey,
   }) async {
     final effectiveKey = sshKey.trim();
+    if (effectiveKey.isNotEmpty) {
+      savedSshKey = effectiveKey;
+      await HyprSessionStore.saveSshKey(effectiveKey);
+    }
     final res = await _requestJson(
       'POST',
       '/api/v1/shell/unlock',
@@ -1055,6 +1164,7 @@ class HyprApiClient {
         token: token,
         hostname: hostname,
         shellToken: shellToken,
+        sshKey: savedSshKey,
       );
     }
     return res;
@@ -1071,6 +1181,7 @@ class HyprApiClient {
       token: token,
       hostname: hostname,
       shellToken: '',
+      sshKey: savedSshKey,
     );
   }
 

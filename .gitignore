@@ -43,3 +43,16 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# SSH Keys & Local Credentials (never commit)
+*.pem
+*.key
+*.pub
+**/id_rsa*
+**/id_ed25519*
+**/id_ecdsa*
+**/id_dsa*
+**/*ssh_key*
+**/*ed25519*
+hyprlink_shell_ed25519*
+

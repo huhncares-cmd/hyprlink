@@ -87,11 +87,26 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    _restoreSavedSshKey();
     _refreshAll();
     _pollTimer = Timer.periodic(
       const Duration(seconds: 2),
       (_) => _pollLiveAndHistory(),
     );
+  }
+
+  Future<void> _restoreSavedSshKey() async {
+    var key = widget.apiClient.savedSshKey.trim();
+    if (key.isEmpty) {
+      key = await HyprSessionStore.loadSshKey();
+    }
+    if (!mounted || key.isEmpty) return;
+    widget.apiClient.savedSshKey = key;
+    if (_shellSshKeyController.text.trim().isEmpty) {
+      setState(() {
+        _shellSshKeyController.text = key;
+      });
+    }
   }
 
   @override
@@ -109,10 +124,10 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _refreshAll() async {
     await _loadAiStatus(scrollToBottom: false);
-    if (_tabIndex == 1) {
+    await _loadShellSessionState();
+    if (_tabIndex == 1 && _shellUnlocked) {
       await _loadRemoteFiles(_currentRemoteDir.isEmpty ? null : _currentRemoteDir);
     } else if (_tabIndex == 2) {
-      await _loadShellSessionState();
       await _loadSystemAndCalendar();
       if (_screenshotBytes == null) {
         _captureScreenshot();
@@ -302,6 +317,13 @@ class _HomeScreenState extends State<HomeScreen> {
     try {
       final res = await widget.apiClient.listFiles(dir: dir);
       if (!mounted) return;
+      if (res['requires_2fa'] == true || res['shell_locked'] == true) {
+        setState(() {
+          _loadingFiles = false;
+          _shellUnlocked = false;
+        });
+        return;
+      }
       final dirs = <Map<String, dynamic>>[];
       final files = <Map<String, dynamic>>[];
       if (res['directories'] is List) {
@@ -539,9 +561,17 @@ class _HomeScreenState extends State<HomeScreen> {
       if (rawBytes is! Uint8List) return;
       final keyText = String.fromCharCodes(rawBytes).trim();
       if (!mounted || keyText.isEmpty) return;
+      await widget.apiClient.persistSshKey(keyText);
+      if (!mounted) return;
       setState(() {
         _shellSshKeyController.text = keyText;
       });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('SSH key loaded & saved to phone storage'),
+          duration: Duration(seconds: 1),
+        ),
+      );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -566,6 +596,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _unlockingShell = true;
     });
     try {
+      await widget.apiClient.persistSshKey(sshKey);
       final res = await widget.apiClient.unlockShellVault(
         linuxPassword: pw,
         sshKey: sshKey,
@@ -581,9 +612,12 @@ class _HomeScreenState extends State<HomeScreen> {
           _applyShellPromptPayload(res);
         });
         _scrollShellToBottom();
+        _loadRemoteFiles(_currentRemoteDir.isEmpty ? null : _currentRemoteDir);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('2FA Shell Vault unlocked (PAM + Ed25519 verified)'),
+            content: Text(
+              '2FA Vault unlocked (File Manager & Shell active · SSH Key saved)',
+            ),
           ),
         );
       } else {
@@ -1508,8 +1542,14 @@ class _HomeScreenState extends State<HomeScreen> {
             setState(() {
               _tabIndex = idx;
             });
-            if (idx == 1 && _remoteFiles.isEmpty && _remoteDirs.isEmpty) {
-              _loadRemoteFiles();
+            if (idx == 1) {
+              _loadShellSessionState().then((_) {
+                if (_shellUnlocked &&
+                    _remoteFiles.isEmpty &&
+                    _remoteDirs.isEmpty) {
+                  _loadRemoteFiles();
+                }
+              });
             } else if (idx == 2) {
               _loadShellSessionState();
               _loadSystemAndCalendar();
@@ -2151,8 +2191,161 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         const SizedBox(height: 12),
 
-        // Send File to PC Card
+        // 2FA SSH-Key Protection Gate for File Manager
         Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: HyprTheme.bgSurface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: _shellUnlocked
+                  ? HyprTheme.success.withValues(alpha: 0.65)
+                  : HyprTheme.borderFocus,
+              width: 1.2,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    _shellUnlocked
+                        ? Icons.verified_user_rounded
+                        : Icons.shield_outlined,
+                    size: 20,
+                    color: _shellUnlocked
+                        ? HyprTheme.success
+                        : HyprTheme.accent,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _shellUnlocked
+                              ? 'File Manager Unlocked (SSH-Key Protected)'
+                              : '2FA Protected File Manager (PAM + SSH Key)',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            color: HyprTheme.textPrimary,
+                          ),
+                        ),
+                        Text(
+                          'SSH key is persisted in phone storage across logouts',
+                          style: TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 10.5,
+                            color: HyprTheme.textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (_shellUnlocked)
+                    TextButton.icon(
+                      onPressed: _lockShellVault,
+                      icon: Icon(
+                        Icons.lock_outline_rounded,
+                        size: 16,
+                        color: HyprTheme.danger,
+                      ),
+                      label: Text(
+                        'Lock',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: HyprTheme.danger,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              if (!_shellUnlocked) ...[
+                const SizedBox(height: 10),
+                Text(
+                  'Desktop File Manager access (browsing, downloading, and uploading files) is guarded by your Linux PAM password + Ed25519 SSH key.',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    height: 1.35,
+                    color: HyprTheme.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _shellPamPasswordController,
+                  obscureText: true,
+                  style: TextStyle(fontSize: 13, color: HyprTheme.textPrimary),
+                  decoration: const InputDecoration(
+                    labelText: 'Factor 1: Linux PAM Password',
+                    prefixIcon: Icon(Icons.password_rounded, size: 17),
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _shellSshKeyController,
+                  maxLines: 2,
+                  onChanged: (v) => widget.apiClient.persistSshKey(v),
+                  style: TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 11.5,
+                    color: HyprTheme.textPrimary,
+                  ),
+                  decoration: InputDecoration(
+                    labelText:
+                        'Factor 2: Ed25519 SSH Key (Saved in Phone Storage)',
+                    prefixIcon: const Icon(Icons.vpn_key_outlined, size: 17),
+                    suffixIcon: TextButton.icon(
+                      onPressed: _pickSshKeyFile,
+                      icon: const Icon(Icons.folder_open_rounded, size: 14),
+                      label: const Text(
+                        'File',
+                        style: TextStyle(fontSize: 11),
+                      ),
+                    ),
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                FilledButton.icon(
+                  onPressed: _unlockingShell ? null : _unlockShellVault,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: HyprTheme.accent,
+                    foregroundColor: HyprTheme.bgBase,
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                  ),
+                  icon: _unlockingShell
+                      ? SizedBox(
+                          width: 15,
+                          height: 15,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: HyprTheme.bgBase,
+                          ),
+                        )
+                      : const Icon(Icons.lock_open_rounded, size: 17),
+                  label: Text(
+                    _unlockingShell
+                        ? 'Verifying PAM + SSH Key...'
+                        : 'Unlock File Manager & Shell Vault',
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+
+        if (_shellUnlocked) ...[
+          const SizedBox(height: 12),
+
+          // Send File to PC Card
+          Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
             color: HyprTheme.bgSurface,
@@ -2423,6 +2616,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ],
           ),
         ),
+        ],
       ],
     );
   }
@@ -2549,13 +2743,15 @@ class _HomeScreenState extends State<HomeScreen> {
                 TextField(
                   controller: _shellSshKeyController,
                   maxLines: 2,
+                  onChanged: (v) => widget.apiClient.persistSshKey(v),
                   style: TextStyle(
                     fontFamily: 'monospace',
                     fontSize: 11.5,
                     color: HyprTheme.textPrimary,
                   ),
                   decoration: InputDecoration(
-                    labelText: 'Factor 2: Ed25519 SSH Key (Paste or Select File)',
+                    labelText:
+                        'Factor 2: Ed25519 SSH Key (Saved in Phone Storage)',
                     prefixIcon: const Icon(Icons.vpn_key_outlined, size: 17),
                     suffixIcon: TextButton.icon(
                       onPressed: _pickSshKeyFile,
