@@ -450,19 +450,35 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _pullDesktopClipboard() async {
-    final text = await widget.apiClient.getDesktopClipboard();
-    if (!mounted) return;
-    setState(() {
-      _desktopClipboardPreview = text;
-    });
-    if (text.isNotEmpty) {
-      await Clipboard.setData(ClipboardData(text: text));
+    try {
+      final text = await widget.apiClient.getDesktopClipboard();
+      if (!mounted) return;
+      setState(() {
+        _desktopClipboardPreview = text;
+      });
+      if (text.isNotEmpty) {
+        await Clipboard.setData(ClipboardData(text: text));
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Desktop clipboard copied to phone (${text.length} chars)',
+            ),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Desktop clipboard is currently empty'),
+            duration: Duration(seconds: 2),
+          ),
+        );
+      }
+    } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Desktop clipboard copied to phone'),
-          duration: Duration(seconds: 1),
-        ),
+        SnackBar(content: Text('Clipboard pull error: $e')),
       );
     }
   }
