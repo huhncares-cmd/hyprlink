@@ -389,18 +389,36 @@ class _HomeScreenState extends State<HomeScreen> {
       if (!mounted) return;
       if (bytes == null) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Download failed')),
+          const SnackBar(content: Text('Download failed from desktop')),
         );
         return;
       }
-      final savedLocation = await _fileChannel.invokeMethod<String>(
-        'saveToDownloads',
-        {'filename': name, 'bytes': bytes},
+      String? savedLocation;
+      try {
+        savedLocation = await _fileChannel.invokeMethod<String>(
+          'saveToDownloads',
+          {'filename': name, 'bytes': Uint8List.fromList(bytes)},
+        );
+      } catch (_) {
+        savedLocation = await widget.apiClient.downloadFileToDevice(
+          remotePath,
+          name,
+        );
+      }
+      savedLocation ??= await widget.apiClient.downloadFileToDevice(
+        remotePath,
+        name,
       );
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Saved to ${savedLocation ?? name}')),
-      );
+      if (savedLocation != null && savedLocation.isNotEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Saved to $savedLocation')),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not save file to phone storage')),
+        );
+      }
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -2345,6 +2363,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   ListTile(
                     dense: true,
                     contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                    onTap: () => _downloadRemoteFileToPhone(f),
                     leading: Icon(
                       Icons.insert_drive_file_outlined,
                       color: HyprTheme.textSecondary,

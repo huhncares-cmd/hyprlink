@@ -13,6 +13,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.FileOutputStream
+import java.net.URLConnection
 
 class MainActivity : FlutterActivity() {
     private val channelName = "dev.matjeschk.hyprlink/files"
@@ -38,7 +39,12 @@ class MainActivity : FlutterActivity() {
                     }
                     "saveToDownloads" -> {
                         val filename = call.argument<String>("filename") ?: "hyprlink_file"
-                        val bytes = call.argument<ByteArray>("bytes")
+                        val rawBytes = call.argument<Any>("bytes")
+                        val bytes: ByteArray? = when (rawBytes) {
+                            is ByteArray -> rawBytes
+                            is List<*> -> ByteArray(rawBytes.size) { i -> (rawBytes[i] as Number).toByte() }
+                            else -> null
+                        }
                         if (bytes == null) {
                             result.error("INVALID", "Missing file bytes", null)
                             return@setMethodCallHandler
@@ -102,29 +108,78 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun saveBytesToDownloads(filename: String, bytes: ByteArray): String {
+        val safeName = filename.replace(Regex("[^a-zA-Z0-9._ -]"), "_").ifBlank { "hyprlink_download.bin" }
+        val mimeType = URLConnection.guessContentTypeFromName(safeName) ?: "application/octet-stream"
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val resolver = contentResolver
-            val values = ContentValues().apply {
-                put(MediaStore.Downloads.DISPLAY_NAME, filename)
-                put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream")
-                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/HyprLink")
-            }
-            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                ?: throw IllegalStateException("Failed to create MediaStore entry")
-            resolver.openOutputStream(uri)?.use { out ->
-                out.write(bytes)
-                out.flush()
-            }
-            return "Downloads/HyprLink/$filename"
-        } else {
-            val dir = File(
-                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-                "HyprLink"
+            val candidates = listOf(
+                safeName,
+                run {
+                    val dot = safeName.lastIndexOf('.')
+                    if (dot > 0) {
+                        "${safeName.substring(0, dot)}_${System.currentTimeMillis()}${safeName.substring(dot)}"
+                    } else {
+                        "${safeName}_${System.currentTimeMillis()}"
+                    }
+                }
             )
-            if (!dir.exists()) dir.mkdirs()
-            val outFile = File(dir, filename)
-            FileOutputStream(outFile).use { it.write(bytes) }
-            return outFile.absolutePath
+            for (candName in candidates) {
+                try {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Downloads.DISPLAY_NAME, candName)
+                        put(MediaStore.Downloads.MIME_TYPE, mimeType)
+                        put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/HyprLink")
+                        put(MediaStore.Downloads.IS_PENDING, 1)
+                    }
+                    val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: continue
+                    val stream = resolver.openOutputStream(uri)
+                    if (stream != null) {
+                        stream.use { out ->
+                            out.write(bytes)
+                            out.flush()
+                        }
+                        val doneValues = ContentValues().apply {
+                            put(MediaStore.Downloads.IS_PENDING, 0)
+                        }
+                        resolver.update(uri, doneValues, null, null)
+                        return "Downloads/HyprLink/$candName"
+                    }
+                } catch (_: Exception) {
+                    continue
+                }
+            }
         }
+
+        // Direct filesystem fallback (Downloads/HyprLink or app external Downloads)
+        val fallbackDirs = listOfNotNull(
+            File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "HyprLink"),
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+            getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS),
+            filesDir
+        )
+        for (dir in fallbackDirs) {
+            try {
+                if (!dir.exists()) dir.mkdirs()
+                var outFile = File(dir, safeName)
+                if (outFile.exists()) {
+                    val dot = safeName.lastIndexOf('.')
+                    val altName = if (dot > 0) {
+                        "${safeName.substring(0, dot)}_${System.currentTimeMillis()}${safeName.substring(dot)}"
+                    } else {
+                        "${safeName}_${System.currentTimeMillis()}"
+                    }
+                    outFile = File(dir, altName)
+                }
+                FileOutputStream(outFile).use {
+                    it.write(bytes)
+                    it.flush()
+                }
+                return outFile.absolutePath
+            } catch (_: Exception) {
+                continue
+            }
+        }
+        throw IllegalStateException("Could not write file to phone storage")
     }
 }

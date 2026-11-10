@@ -911,68 +911,70 @@ class HyprApiClient {
       if (token.isNotEmpty) {
         req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
       }
-      final resp = await req.close().timeout(const Duration(seconds: 30));
-      if (resp.statusCode != 200) return null;
-      final builder = BytesBuilder(copy: false);
-      await for (final chunk in resp) {
-        builder.add(chunk);
+      if (shellToken.isNotEmpty) {
+        req.headers.set('X-Shell-Token', shellToken);
       }
-      return builder.takeBytes();
+      final resp = await req.close().timeout(const Duration(seconds: 30));
+      if (resp.statusCode == 200) {
+        final builder = BytesBuilder(copy: false);
+        await for (final chunk in resp) {
+          builder.add(chunk);
+        }
+        return builder.takeBytes();
+      }
     } catch (_) {
-      return null;
+      // Fallback to POST JSON base64 download below
     } finally {
       client.close(force: false);
     }
+
+    try {
+      final res = await _requestJson(
+        'POST',
+        '/api/v1/files/download',
+        body: {'path': remotePath},
+        timeout: const Duration(seconds: 35),
+      );
+      if (res['ok'] == true && res['data_base64'] != null) {
+        return base64Decode(res['data_base64'].toString());
+      }
+    } catch (_) {}
+    return null;
   }
 
   Future<String?> downloadFileToDevice(
     String remotePath,
     String fileName,
   ) async {
-    final client = HttpClient();
-    client.connectionTimeout = const Duration(seconds: 15);
-    try {
-      final uri = _buildUri('/api/v1/files/download', {'path': remotePath});
-      final req = await client.getUrl(uri);
-      if (token.isNotEmpty) {
-        req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
-      }
-      final resp = await req.close().timeout(const Duration(seconds: 30));
-      if (resp.statusCode != 200) return null;
+    final bytes = await downloadFileBytes(remotePath);
+    if (bytes == null) return null;
 
-      final builder = BytesBuilder(copy: false);
-      await for (final chunk in resp) {
-        builder.add(chunk);
-      }
-      final bytes = builder.takeBytes();
+    final safeName = fileName.replaceAll(RegExp(r'[^a-zA-Z0-9._ -]'), '_');
+    final targetDirs = <String>[
+      '/storage/emulated/0/Download/HyprLink',
+      '/storage/emulated/0/Download',
+      '/sdcard/Download/HyprLink',
+      '/sdcard/Download',
+      if (Platform.environment['HOME'] != null)
+        '${Platform.environment['HOME']}/Downloads',
+      '/data/user/0/dev.matjeschk.hyprlink/files',
+      Directory.systemTemp.path,
+    ];
 
-      final targetDirs = <String>[
-        '/storage/emulated/0/Download',
-        '/sdcard/Download',
-        if (Platform.environment['HOME'] != null)
-          '${Platform.environment['HOME']}/Downloads',
-        '/data/user/0/dev.matjeschk.hyprlink/files',
-        Directory.systemTemp.path,
-      ];
-
-      for (final d in targetDirs) {
-        try {
-          final dir = Directory(d);
-          if (await dir.exists()) {
-            final out = File('${dir.path}/$fileName');
-            await out.writeAsBytes(bytes);
-            return out.path;
-          }
-        } catch (_) {
-          continue;
+    for (final d in targetDirs) {
+      try {
+        final dir = Directory(d);
+        if (!await dir.exists()) {
+          await dir.create(recursive: true);
         }
+        final out = File('${dir.path}/$safeName');
+        await out.writeAsBytes(bytes, flush: true);
+        return out.path;
+      } catch (_) {
+        continue;
       }
-      return null;
-    } catch (_) {
-      return null;
-    } finally {
-      client.close(force: false);
     }
+    return null;
   }
 
   Future<Map<String, dynamic>> openOnDesktop(String pathOrUrl) async {
