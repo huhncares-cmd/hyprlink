@@ -57,6 +57,7 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _loadingFiles = false;
   bool _uploadingFile = false;
   String _desktopClipboardPreview = '';
+  List<Map<String, dynamic>> _clipboardHistory = const [];
 
   // Tab 2: 2FA Shell Vault & Persistent Prompt Shell state
   bool _shellUnlocked = false;
@@ -379,6 +380,7 @@ class _HomeScreenState extends State<HomeScreen> {
     await _loadAiStatus(scrollToBottom: false);
     await _loadShellSessionState();
     _loadMediaState();
+    _loadClipboardHistory();
     if (_tabIndex == 1 && _shellUnlocked) {
       await _loadRemoteFiles(_currentRemoteDir.isEmpty ? null : _currentRemoteDir);
     } else if (_tabIndex == 2) {
@@ -711,12 +713,61 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  Future<void> _loadClipboardHistory() async {
+    try {
+      final res = await widget.apiClient.fetchClipboardData();
+      if (!mounted || res['ok'] != true) return;
+      final rawHist = res['history'];
+      setState(() {
+        if ((res['text'] ?? '').toString().isNotEmpty) {
+          _desktopClipboardPreview = res['text'].toString();
+        }
+        if (rawHist is List) {
+          _clipboardHistory = rawHist
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+        }
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _manageClipboardItem({
+    required String action,
+    String? id,
+  }) async {
+    try {
+      final res = await widget.apiClient.manageClipboardEntry(
+        action: action,
+        id: id,
+      );
+      if (!mounted || res['ok'] != true) return;
+      final rawHist = res['history'];
+      if (rawHist is List) {
+        setState(() {
+          _clipboardHistory = rawHist
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+        });
+      }
+    } catch (_) {}
+  }
+
   Future<void> _pullDesktopClipboard() async {
     try {
-      final text = await widget.apiClient.getDesktopClipboard();
+      final res = await widget.apiClient.fetchClipboardData();
       if (!mounted) return;
+      final text = (res['text'] ?? '').toString();
+      final rawHist = res['history'];
       setState(() {
         _desktopClipboardPreview = text;
+        if (rawHist is List) {
+          _clipboardHistory = rawHist
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+        }
       });
       if (text.isNotEmpty) {
         await Clipboard.setData(ClipboardData(text: text));
@@ -761,6 +812,7 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() {
         _desktopClipboardPreview = text;
       });
+      _loadClipboardHistory();
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Phone clipboard sent to Arch desktop'),
@@ -2669,6 +2721,194 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
               ],
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Icon(
+                    Icons.history_rounded,
+                    size: 15,
+                    color: HyprTheme.accentCyan,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Clipboard History (${_clipboardHistory.length}/25)',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: HyprTheme.textPrimary,
+                      ),
+                    ),
+                  ),
+                  if (_clipboardHistory.isNotEmpty)
+                    TextButton.icon(
+                      onPressed: () => _manageClipboardItem(action: 'clear'),
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                      ),
+                      icon: Icon(
+                        Icons.cleaning_services_rounded,
+                        size: 13,
+                        color: HyprTheme.textMuted,
+                      ),
+                      label: Text(
+                        'Clear',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: HyprTheme.textSecondary,
+                        ),
+                      ),
+                    ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    onPressed: _loadClipboardHistory,
+                    icon: Icon(
+                      Icons.refresh_rounded,
+                      size: 16,
+                      color: HyprTheme.accent,
+                    ),
+                  ),
+                ],
+              ),
+              if (_clipboardHistory.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Text(
+                    'No clipboard history entries yet.',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: HyprTheme.textMuted,
+                    ),
+                  ),
+                )
+              else
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 240),
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: _clipboardHistory.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 5),
+                    itemBuilder: (ctx, idx) {
+                      final entry = _clipboardHistory[idx];
+                      final entryId = (entry['id'] ?? '').toString();
+                      final entryText = (entry['text'] ?? '').toString();
+                      final isPinned = entry['pinned'] == true;
+                      final timeStr = (entry['time'] ?? '').toString();
+                      return InkWell(
+                        borderRadius: BorderRadius.circular(9),
+                        onTap: () async {
+                          await Clipboard.setData(
+                            ClipboardData(text: entryText),
+                          );
+                          await widget.apiClient.sendDesktopClipboard(
+                            entryText,
+                            notify: false,
+                          );
+                          if (!mounted) return;
+                          setState(() {
+                            _desktopClipboardPreview = entryText;
+                          });
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Clipboard entry copied to Phone & PC',
+                              ),
+                              duration: Duration(seconds: 1),
+                            ),
+                          );
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 7,
+                          ),
+                          decoration: BoxDecoration(
+                            color: isPinned
+                                ? HyprTheme.accentSoft
+                                : HyprTheme.bgElevated,
+                            borderRadius: BorderRadius.circular(9),
+                            border: Border.all(
+                              color: isPinned
+                                  ? HyprTheme.accent
+                                  : HyprTheme.borderSubtle,
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                isPinned
+                                    ? Icons.push_pin_rounded
+                                    : Icons.content_copy_rounded,
+                                size: 14,
+                                color: isPinned
+                                    ? HyprTheme.accent
+                                    : HyprTheme.textMuted,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      entryText.replaceAll(RegExp(r'\s+'), ' '),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontFamily: 'monospace',
+                                        fontSize: 11.5,
+                                        color: HyprTheme.textPrimary,
+                                      ),
+                                    ),
+                                    if (timeStr.isNotEmpty)
+                                      Text(
+                                        timeStr,
+                                        style: TextStyle(
+                                          fontFamily: 'monospace',
+                                          fontSize: 9.5,
+                                          color: HyprTheme.textMuted,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                tooltip: isPinned ? 'Unpin' : 'Pin',
+                                onPressed: () => _manageClipboardItem(
+                                  action: 'pin',
+                                  id: entryId,
+                                ),
+                                icon: Icon(
+                                  isPinned
+                                      ? Icons.push_pin_rounded
+                                      : Icons.push_pin_outlined,
+                                  size: 16,
+                                  color: isPinned
+                                      ? HyprTheme.accent
+                                      : HyprTheme.textSecondary,
+                                ),
+                              ),
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                tooltip: 'Delete',
+                                onPressed: () => _manageClipboardItem(
+                                  action: 'delete',
+                                  id: entryId,
+                                ),
+                                icon: Icon(
+                                  Icons.delete_outline_rounded,
+                                  size: 16,
+                                  color: HyprTheme.danger,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
             ],
           ),
         ),

@@ -1117,6 +1117,24 @@ class HyprApiClient {
     return (res['text'] ?? '').toString();
   }
 
+  Future<Map<String, dynamic>> fetchClipboardData() async {
+    return _requestJson('GET', '/api/v1/clipboard');
+  }
+
+  Future<Map<String, dynamic>> manageClipboardEntry({
+    required String action,
+    String? id,
+  }) async {
+    return _requestJson(
+      'POST',
+      '/api/v1/clipboard',
+      body: {
+        'action': action,
+        if (id != null && id.isNotEmpty) 'id': id,
+      },
+    );
+  }
+
   Future<bool> sendDesktopClipboard(String text, {bool notify = true}) async {
     final res = await _requestJson(
       'POST',
