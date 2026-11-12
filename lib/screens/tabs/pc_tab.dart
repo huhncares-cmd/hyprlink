@@ -102,11 +102,75 @@ class PcTabState extends State<PcTab> {
     _recentIndex = -1;
     _cmd.clear();
     setState(() => _running = true);
-    final res = await s.api.runCommand(c);
+    var res = await s.api.runCommand(c, sudoPassword: s.sudoPassword.isEmpty ? null : s.sudoPassword);
+    // sudo: ask once, retry; a wrong password is tried only once on the desktop (faillock).
+    // At most two password tries per command, so a typo never reaches faillock's limit of three.
+    for (var attempt = 0; attempt < 2 && mounted; attempt++) {
+      final wrong = res['sudo_password_wrong'] == true;
+      if (res['sudo_password_required'] != true && !wrong) break;
+      s.sudoPassword = '';
+      final pw = await _askSudoPassword(wrong: wrong);
+      if (pw == null) {
+        if (mounted) toast(context, 'sudo abgebrochen');
+        break;
+      }
+      res = await s.api.runCommand(c, sudoPassword: pw.$1);
+      if (res['sudo_password_wrong'] != true && res['sudo_password_required'] != true && pw.$2) s.sudoPassword = pw.$1;
+    }
     if (!mounted) return;
     setState(() => _running = false);
     if (res['requires_2fa'] == true) return s.setVault(false);
+    if (res['sudo_password_wrong'] == true) toast(context, 'sudo-Passwort falsch');
     _applyShell(res);
+  }
+
+  /// Returns (password, remember for this vault session) or null when cancelled.
+  Future<(String, bool)?> _askSudoPassword({bool wrong = false}) async {
+    final ctrl = TextEditingController();
+    var remember = true;
+    final result = await showDialog<(String, bool)>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialog) => AlertDialog(
+          icon: Icon(Icons.admin_panel_settings_rounded, color: wrong ? HyprTheme.danger : HyprTheme.warning),
+          title: Text(wrong ? 'Passwort falsch' : 'sudo-Passwort'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text(
+              wrong
+                  ? 'Bitte erneut eingeben. Nach 3 Fehlversuchen sperrt Linux das Konto für 10 Minuten.'
+                  : 'Der Befehl braucht Root-Rechte. Das Passwort wird nur für sudo verwendet und nicht gespeichert.',
+              style: TextStyle(fontSize: 13, height: 1.35, color: HyprTheme.textSecondary),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: ctrl,
+              autofocus: true,
+              obscureText: true,
+              decoration: InputDecoration(hintText: 'Linux-Passwort', prefixIcon: Icon(Icons.password_rounded, size: 20, color: HyprTheme.textMuted)),
+              onSubmitted: (v) => Navigator.pop(ctx, (v, remember)),
+            ),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              controlAffinity: ListTileControlAffinity.leading,
+              value: remember,
+              onChanged: (v) => setDialog(() => remember = v ?? false),
+              title: Text('Bis zum Sperren merken (nur im Speicher)', style: TextStyle(fontSize: 13, color: HyprTheme.textSecondary)),
+            ),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Abbrechen')),
+            FilledButton.icon(
+              onPressed: () => Navigator.pop(ctx, (ctrl.text, remember)),
+              icon: const Icon(Icons.lock_open_rounded, size: 18),
+              label: const Text('Ausführen'),
+            ),
+          ],
+        ),
+      ),
+    );
+    ctrl.dispose();
+    return result == null || result.$1.isEmpty ? null : result;
   }
 
   void _recall(int delta) {

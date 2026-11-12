@@ -520,6 +520,11 @@ class HyprApiClient {
     shellToken = '';
   }
 
-  Future<Map<String, dynamic>> runCommand(String command) =>
-      request('POST', '/api/v1/command', body: {'command': command, 'timeout': 25}, timeout: const Duration(seconds: 32));
+  /// Runs a shell command; commands using sudo get a long timeout (package installs etc.).
+  Future<Map<String, dynamic>> runCommand(String command, {String? sudoPassword}) {
+    final long = RegExp(r'\bsudo\b').hasMatch(command);
+    final seconds = long ? 600 : 25;
+    return request('POST', '/api/v1/command',
+        body: {'command': command, 'timeout': seconds, 'sudo_password': ?sudoPassword}, timeout: Duration(seconds: seconds + 10));
+  }
 }

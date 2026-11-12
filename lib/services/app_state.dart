@@ -53,8 +53,14 @@ class AppState extends ChangeNotifier {
   /// The desktop hides chats, memory and the screen until the vault is open.
   bool aiLocked = true;
 
+  /// sudo password for the remote shell: memory only, dropped when the vault locks.
+  String sudoPassword = '';
+
   void setVault(bool open) {
-    if (!open) api.shellToken = '';
+    if (!open) {
+      api.shellToken = '';
+      sudoPassword = '';
+    }
     final changed = vaultOpen != open;
     vaultOpen = open;
     notifyListeners();

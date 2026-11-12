@@ -124,7 +124,7 @@ class KeyChip extends StatelessWidget {
   }
 }
 
-/// On/off option that makes its state obvious: accent fill, border and check mark when on.
+/// On/off option that makes its state obvious: accent fill, border and accent icon/label when on.
 class OptionChip extends StatelessWidget {
   final String label;
   final IconData icon;
@@ -146,7 +146,7 @@ class OptionChip extends StatelessWidget {
           height: 34,
           padding: const EdgeInsets.symmetric(horizontal: 10),
           child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
-            Icon(selected ? Icons.check_circle_rounded : icon, size: 16, color: fg),
+            Icon(icon, size: 16, color: fg),
             const SizedBox(width: 6),
             Text(label, maxLines: 1, overflow: TextOverflow.fade, softWrap: false, style: TextStyle(fontSize: 12.5, height: 1.0, fontWeight: selected ? FontWeight.w600 : FontWeight.w500, color: fg)),
           ]),

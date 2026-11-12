@@ -107,7 +107,7 @@ class _AssistantTabState extends State<AssistantTab> {
                         child: Text(ai.model.isEmpty ? 'Modell' : ai.model,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 12, height: 1.0, fontWeight: FontWeight.w600, color: HyprTheme.accent)),
+                            style: TextStyle(fontSize: 12, height: 1.0, fontWeight: FontWeight.w600, color: HyprTheme.textPrimary)),
                       ),
                     ]),
                   ),
@@ -443,9 +443,15 @@ class _AssistantTabState extends State<AssistantTab> {
                             padding: const EdgeInsets.only(right: 6),
                             child: ChoiceChip(
                               label: Text(p.value),
+                              labelStyle: TextStyle(
+                                fontWeight: provider == p.key ? FontWeight.w700 : FontWeight.w500,
+                                color: provider == p.key ? HyprTheme.textPrimary : HyprTheme.textSecondary,
+                              ),
                               selected: provider == p.key,
                               showCheckmark: false,
-                              side: BorderSide.none,
+                              color: WidgetStateProperty.resolveWith(
+                                  (st) => st.contains(WidgetState.selected) ? HyprTheme.accent.withValues(alpha: 0.32) : HyprTheme.bgElevated),
+                              side: BorderSide(color: provider == p.key ? HyprTheme.accent : Colors.transparent),
                               onSelected: (_) => setSheet(() => provider = p.key),
                             ),
                           ),
@@ -471,9 +477,15 @@ class _AssistantTabState extends State<AssistantTab> {
                     for (final m in models)
                       ListTile(
                         selected: provider == s.ai.provider && m['id'] == s.ai.model,
-                        selectedTileColor: HyprTheme.bgElevated,
-                        title: Text(m['label'] ?? m['id']!),
-                        subtitle: m['label'] != m['id'] ? Text(m['id']!, style: TextStyle(fontSize: 12, color: HyprTheme.textMuted)) : null,
+                        selectedTileColor: HyprTheme.accent.withValues(alpha: 0.18),
+                        selectedColor: HyprTheme.textPrimary,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          side: BorderSide(color: provider == s.ai.provider && m['id'] == s.ai.model ? HyprTheme.accent.withValues(alpha: 0.6) : Colors.transparent),
+                        ),
+                        title: Text(m['label'] ?? m['id']!, style: const TextStyle(fontWeight: FontWeight.w600)),
+                        subtitle: m['label'] != m['id'] ? Text(m['id']!, style: TextStyle(fontSize: 12, color: HyprTheme.textSecondary)) : null,
+                        trailing: provider == s.ai.provider && m['id'] == s.ai.model ? Icon(Icons.radio_button_checked_rounded, color: HyprTheme.accent) : null,
                         onTap: () {
                           Navigator.pop(ctx);
                           s.updateConfig({'provider': provider, 'model': m['id']});
