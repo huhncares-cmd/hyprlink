@@ -50,10 +50,15 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The desktop hides chats, memory and the screen until the vault is open.
+  bool aiLocked = true;
+
   void setVault(bool open) {
     if (!open) api.shellToken = '';
+    final changed = vaultOpen != open;
     vaultOpen = open;
     notifyListeners();
+    if (changed) refresh(); // load (or drop) the assistant's chats
   }
 
   /// Handles 401 / changed certificate centrally; returns false when the session is gone.
@@ -70,6 +75,7 @@ class AppState extends ChangeNotifier {
     try {
       final res = await api.request('GET', '/api/v1/status');
       if (!_check(res)) return;
+      aiLocked = res['ai_locked'] == true;
       ai = HyprAiState.fromJson(res);
       if (res['media'] is Map) _setMedia(Map<String, dynamic>.from(res['media'] as Map));
       notifyListeners();
@@ -149,6 +155,7 @@ class AppState extends ChangeNotifier {
     try {
       final res = await api.sendChat(text, ai.sessionId);
       if (res['ok'] != true) {
+        _check(res);
         sending = false;
         liveStatus = '';
         notice((res['error'] ?? 'Senden fehlgeschlagen').toString());

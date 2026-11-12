@@ -23,6 +23,7 @@ class _VaultGateState extends State<VaultGate> {
   final _password = TextEditingController();
   late final _sshKey = TextEditingController(text: widget.state.api.session.sshKey);
   bool _busy = false;
+  String _error = '';
   BiometricVaultStatus _bio = const BiometricVaultStatus();
 
   @override
@@ -41,18 +42,27 @@ class _VaultGateState extends State<VaultGate> {
   }
 
   Future<void> _unlockWithPassword() async {
-    if (_password.text.isEmpty || _sshKey.text.trim().isEmpty) {
-      toast(context, 'Passwort und SSH-Schlüssel eingeben');
+    final key = _sshKey.text.trim();
+    if (_password.text.isEmpty || key.isEmpty) {
+      setState(() => _error = 'Passwort und privaten SSH-Schlüssel eingeben.');
       return;
     }
-    setState(() => _busy = true);
+    if (RegExp(r'^(ssh-|ecdsa-sha2-|sk-)').hasMatch(key)) {
+      setState(() => _error = 'Das ist der öffentliche Schlüssel (.pub). Gebraucht wird der private Teil – '
+          'die Datei ohne .pub, beginnt mit „-----BEGIN OPENSSH PRIVATE KEY-----“.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = '';
+    });
     final api = widget.state.api;
     final res = await api.unlockVault(_password.text, _sshKey.text.trim());
     await api.rememberSshKey(_sshKey.text);
     if (!mounted) return;
     setState(() => _busy = false);
     if (res['ok'] != true) {
-      toast(context, (res['error'] ?? 'Entsperren fehlgeschlagen').toString());
+      setState(() => _error = (res['error'] ?? 'Entsperren fehlgeschlagen').toString());
       return;
     }
     _password.clear();
@@ -182,6 +192,22 @@ class _VaultGateState extends State<VaultGate> {
             suffixIcon: SmallIconButton(Icons.folder_open_rounded, tooltip: 'Aus Datei', onPressed: _pickKeyFile),
           ),
         ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 6, 4, 0),
+          child: Text('Privater Schlüssel, z. B. Inhalt von ~/.ssh/hyprlink_ed25519 (nicht die .pub-Datei).',
+              style: TextStyle(fontSize: 11.5, color: HyprTheme.textMuted)),
+        ),
+        if (_error.isNotEmpty)
+          Container(
+            margin: const EdgeInsets.only(top: 10),
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(color: HyprTheme.danger.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Icon(Icons.error_outline_rounded, size: 18, color: HyprTheme.danger),
+              const SizedBox(width: 8),
+              Expanded(child: Text(_error, style: TextStyle(fontSize: 12.5, height: 1.35, color: HyprTheme.textPrimary))),
+            ]),
+          ),
         const SizedBox(height: 12),
         FilledButton.icon(
           onPressed: _busy ? null : _unlockWithPassword,

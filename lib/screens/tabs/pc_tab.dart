@@ -46,6 +46,8 @@ class PcTabState extends State<PcTab> {
 
   void _onState() {
     if (s.vaultOpen && !_vaultWasOpen) refresh();
+    if (!s.vaultOpen && _live) _toggleLive(false);
+    if (s.vaultOpen != _vaultWasOpen && mounted) setState(() {}); // live view is vault-gated
     _vaultWasOpen = s.vaultOpen;
   }
 
@@ -298,6 +300,20 @@ class PcTabState extends State<PcTab> {
   }
 
   Widget _liveView() {
+    if (!s.vaultOpen) {
+      return Section(
+        icon: Icons.monitor_rounded,
+        tint: HyprTheme.accentCyan,
+        title: 'Bildschirm',
+        subtitle: 'Gesperrt – oben entsperren',
+        child: Row(children: [
+          Icon(Icons.lock_outline_rounded, size: 18, color: HyprTheme.textMuted),
+          const SizedBox(width: 10),
+          Expanded(child: Text('Die Live-Ansicht zeigt deinen Desktop und ist deshalb hinter der zweiten Freigabe.',
+              style: TextStyle(fontSize: 13, color: HyprTheme.textMuted))),
+        ]),
+      );
+    }
     return Section(
       icon: Icons.monitor_rounded,
       tint: HyprTheme.accentCyan,

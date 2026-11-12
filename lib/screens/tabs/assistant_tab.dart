@@ -8,6 +8,7 @@ import '../../services/hypr_api_client.dart';
 import '../../theme/hypr_theme.dart';
 import '../../widgets/markdown_message_view.dart';
 import '../../widgets/ui.dart';
+import '../../widgets/vault_gate.dart';
 
 /// Chat with the desktop assistant (same sessions as the Quickshell sidebar).
 class AssistantTab extends StatefulWidget {
@@ -54,6 +55,15 @@ class _AssistantTabState extends State<AssistantTab> {
     return ListenableBuilder(
       listenable: s,
       builder: (context, _) {
+        if (!s.vaultOpen) {
+          return ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
+            VaultGate(
+              state: s,
+              purpose: 'Der Assistent sieht deinen Bildschirm und kann Befehle ausführen – Chats und Gedächtnis sind deshalb geschützt.',
+              child: const SizedBox.shrink(),
+            ),
+          ]);
+        }
         final ai = s.ai;
         _maybeScroll(ai.history.length + (ai.history.isNotEmpty ? ai.history.last.text.length ~/ 200 : 0));
         return Column(children: [

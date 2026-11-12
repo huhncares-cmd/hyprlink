@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../services/hypr_api_client.dart';
 import '../theme/hypr_theme.dart';
+import '../widgets/ui.dart';
 
 /// Finds the desktop on the LAN and signs in with the Linux account. The TLS certificate
 /// fingerprint shown here gets pinned; compare it with the one in the desktop's power menu.
@@ -105,68 +106,167 @@ class _LoginScreenState extends State<LoginScreen> {
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
+            padding: const EdgeInsets.fromLTRB(16, 24, 16, 24),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
+              constraints: const BoxConstraints(maxWidth: 440),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Text('HyprLink', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700, color: HyprTheme.textPrimary)),
-                const SizedBox(height: 4),
-                Text('Mit deinem Desktop verbinden', style: muted),
-                const SizedBox(height: 28),
-                Row(children: [
-                  Expanded(child: Text('Gefunden', style: TextStyle(fontWeight: FontWeight.w600, color: HyprTheme.textSecondary))),
-                  if (_scanning)
-                    const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                  else
-                    TextButton(onPressed: _scan, child: const Text('Erneut suchen')),
-                ]),
-                if (_hosts.isEmpty && !_scanning) Text('Kein Desktop im Netzwerk gefunden – Adresse unten eingeben.', style: muted),
-                for (final h in _hosts)
-                  ListTile(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-                    selected: _selected?.baseUrl == h.baseUrl,
-                    selectedTileColor: HyprTheme.bgSurface,
-                    leading: const Icon(Icons.computer_rounded),
-                    title: Text(h.hostname),
-                    subtitle: Text('${h.ip} · ${h.latencyMs} ms', style: muted),
-                    onTap: () => _select(h),
+                // ---- brand
+                Center(
+                  child: Container(
+                    width: 72,
+                    height: 72,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(22),
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [HyprTheme.accent, HyprTheme.accentCyan],
+                      ),
+                    ),
+                    child: Icon(Icons.link_rounded, size: 38, color: HyprTheme.bgBase),
                   ),
+                ),
                 const SizedBox(height: 16),
-                TextField(
-                  controller: _url,
-                  keyboardType: TextInputType.url,
-                  decoration: const InputDecoration(hintText: 'Adresse, z. B. 192.168.1.20'),
-                  onSubmitted: (_) => _probe(),
-                  onEditingComplete: _probe,
+                Text('HyprLink', textAlign: TextAlign.center, style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: HyprTheme.textPrimary)),
+                const SizedBox(height: 4),
+                Text('Mit deinem Desktop verbinden', textAlign: TextAlign.center, style: muted),
+                const SizedBox(height: 24),
+
+                // ---- discovery
+                Section(
+                  icon: Icons.wifi_find_rounded,
+                  tint: HyprTheme.accentCyan,
+                  title: 'Im Netzwerk gefunden',
+                  subtitle: _scanning ? 'Suche läuft…' : '${_hosts.length} Desktop${_hosts.length == 1 ? '' : 's'}',
+                  actions: [
+                    if (_scanning)
+                      const Padding(
+                        padding: EdgeInsets.all(10),
+                        child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+                      )
+                    else
+                      SmallIconButton(Icons.refresh_rounded, tooltip: 'Erneut suchen', color: HyprTheme.accent, onPressed: _scan),
+                  ],
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    if (_hosts.isEmpty && !_scanning) Hint('Kein Desktop gefunden – Adresse unten eingeben.'),
+                    for (final h in _hosts) _hostTile(h),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: _url,
+                      keyboardType: TextInputType.url,
+                      decoration: InputDecoration(
+                        hintText: 'Adresse, z. B. 192.168.1.20',
+                        prefixIcon: Icon(Icons.dns_rounded, size: 20, color: HyprTheme.textMuted),
+                        suffixIcon: SmallIconButton(Icons.arrow_forward_rounded, tooltip: 'Prüfen', onPressed: _probe),
+                      ),
+                      onSubmitted: (_) => _probe(),
+                    ),
+                  ]),
                 ),
-                const SizedBox(height: 8),
-                TextField(controller: _user, decoration: const InputDecoration(hintText: 'Linux-Benutzer')),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: _password,
-                  obscureText: true,
-                  decoration: const InputDecoration(hintText: 'Linux-Passwort'),
-                  onSubmitted: (_) => _login(),
+                const SizedBox(height: 12),
+
+                // ---- account
+                Section(
+                  icon: Icons.person_rounded,
+                  title: 'Linux-Konto',
+                  subtitle: 'Anmeldung wie am Desktop',
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    TextField(
+                      controller: _user,
+                      decoration: InputDecoration(hintText: 'Benutzer', prefixIcon: Icon(Icons.person_outline_rounded, size: 20, color: HyprTheme.textMuted)),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: _password,
+                      obscureText: true,
+                      decoration: InputDecoration(hintText: 'Passwort', prefixIcon: Icon(Icons.password_rounded, size: 20, color: HyprTheme.textMuted)),
+                      onSubmitted: (_) => _login(),
+                    ),
+                  ]),
                 ),
+
                 if (_selected != null) ...[
                   const SizedBox(height: 12),
-                  Text('Zertifikat (SHA-256) – mit dem Power-Menü am Desktop vergleichen:', style: muted),
-                  const SizedBox(height: 4),
-                  SelectableText(_selected!.fingerprint,
-                      style: TextStyle(fontFamily: 'monospace', fontSize: 11.5, color: HyprTheme.textSecondary)),
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: HyprTheme.warning.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: HyprTheme.warning.withValues(alpha: 0.35)),
+                    ),
+                    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Icon(Icons.verified_user_outlined, size: 20, color: HyprTheme.warning),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text('Zertifikat prüfen', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: HyprTheme.textPrimary)),
+                          const SizedBox(height: 2),
+                          Text('Muss mit dem Fingerprint im Power-Menü am Desktop übereinstimmen.', style: TextStyle(fontSize: 12, color: HyprTheme.textMuted)),
+                          const SizedBox(height: 6),
+                          SelectableText(_selected!.fingerprint,
+                              style: TextStyle(fontFamily: 'monospace', fontSize: 11.5, height: 1.4, color: HyprTheme.textSecondary)),
+                        ]),
+                      ),
+                    ]),
+                  ),
                 ],
                 if (_error != null) ...[
                   const SizedBox(height: 12),
-                  Text(_error!, style: TextStyle(color: HyprTheme.danger)),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(color: HyprTheme.danger.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(14)),
+                    child: Row(children: [
+                      Icon(Icons.error_outline_rounded, size: 20, color: HyprTheme.danger),
+                      const SizedBox(width: 10),
+                      Expanded(child: Text(_error!, style: TextStyle(fontSize: 13, color: HyprTheme.textPrimary))),
+                    ]),
+                  ),
                 ],
                 const SizedBox(height: 20),
-                FilledButton(
+                FilledButton.icon(
                   onPressed: _submitting ? null : _login,
-                  style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
-                  child: Text(_submitting ? 'Verbinde…' : 'Anmelden'),
+                  style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+                  icon: _submitting
+                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.login_rounded),
+                  label: Text(_submitting ? 'Verbinde…' : 'Anmelden'),
                 ),
               ]),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _hostTile(DiscoveredHost h) {
+    final selected = _selected?.baseUrl == h.baseUrl;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Material(
+        color: selected ? HyprTheme.accent.withValues(alpha: 0.14) : HyprTheme.bgElevated,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: selected ? HyprTheme.accent.withValues(alpha: 0.6) : Colors.transparent),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: () => _select(h),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(children: [
+              Icon(Icons.computer_rounded, color: selected ? HyprTheme.accent : HyprTheme.textSecondary),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(h.hostname, style: TextStyle(fontSize: 14, height: 1.2, fontWeight: FontWeight.w600, color: HyprTheme.textPrimary)),
+                  Text('${h.ip} · ${h.latencyMs} ms', style: TextStyle(fontSize: 12, height: 1.3, color: HyprTheme.textMuted)),
+                ]),
+              ),
+              Icon(selected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                  size: 20, color: selected ? HyprTheme.accent : HyprTheme.textMuted),
+            ]),
           ),
         ),
       ),

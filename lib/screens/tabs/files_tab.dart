@@ -23,6 +23,7 @@ class FilesTabState extends State<FilesTab> {
   List<Map<String, dynamic>> _dirs = const [];
   List<Map<String, dynamic>> _files = const [];
   bool _uploading = false;
+  bool _clipsExpanded = false;
   bool _loadedOnce = false;
 
   AppState get s => widget.state;
@@ -157,7 +158,7 @@ class FilesTabState extends State<FilesTab> {
                   ),
                 ]),
                 const SizedBox(height: 6),
-                for (final c in _clips.take(12))
+                for (final c in _clips.take(_clipsExpanded ? 15 : 3))
                   ListTile(
                     dense: true,
                     contentPadding: const EdgeInsets.only(left: 4),
@@ -191,6 +192,14 @@ class FilesTabState extends State<FilesTab> {
                       await s.api.sendClipboard(text);
                       if (context.mounted) toast(context, 'Kopiert (Handy & PC)');
                     },
+                  ),
+                if (_clips.length > 3)
+                  Center(
+                    child: TextButton.icon(
+                      onPressed: () => setState(() => _clipsExpanded = !_clipsExpanded),
+                      icon: Icon(_clipsExpanded ? Icons.expand_less_rounded : Icons.expand_more_rounded, size: 20),
+                      label: Text(_clipsExpanded ? 'Weniger anzeigen' : '${(_clips.length - 3).clamp(0, 12)} weitere anzeigen'),
+                    ),
                   ),
               ],
             ),
