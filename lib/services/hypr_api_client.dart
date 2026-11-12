@@ -520,11 +520,35 @@ class HyprApiClient {
     shellToken = '';
   }
 
-  /// Runs a shell command; commands using sudo get a long timeout (package installs etc.).
-  Future<Map<String, dynamic>> runCommand(String command, {String? sudoPassword}) {
-    final long = RegExp(r'\bsudo\b').hasMatch(command);
-    final seconds = long ? 600 : 25;
-    return request('POST', '/api/v1/command',
-        body: {'command': command, 'timeout': seconds, 'sudo_password': ?sudoPassword}, timeout: Duration(seconds: seconds + 10));
+  // ------------------------------------------------------------- terminal
+  Future<Map<String, dynamic>> terminalOpen(int cols, int rows, String id) =>
+      request('POST', '/api/v1/term/open', body: {'cols': cols, 'rows': rows, if (id.isNotEmpty) 'id': id});
+
+  Future<Map<String, dynamic>> terminalInput(String id, String data) => request('POST', '/api/v1/term/input', body: {'id': id, 'data': data});
+
+  Future<Map<String, dynamic>> terminalResize(String id, int cols, int rows) =>
+      request('POST', '/api/v1/term/resize', body: {'id': id, 'cols': cols, 'rows': rows});
+
+  Future<Map<String, dynamic>> terminalClose(String id) => request('POST', '/api/v1/term/close', body: {'id': id});
+
+  /// Server-sent events of a terminal: {'o': offset, 'd': base64} chunks, {'exit': code} at the end,
+  /// or {'error': status} when the stream is refused. Uses its own connection (it stays open).
+  Stream<Map<String, dynamic>> terminalStream(String id, int offset) async* {
+    final client = _client(pinned: true);
+    try {
+      final req = await client.getUrl(Uri.parse('${session.baseUrl}/api/v1/term/stream').replace(queryParameters: {'id': id, 'offset': '$offset'}));
+      _headers(req);
+      final resp = await req.close();
+      if (resp.statusCode != 200) {
+        await resp.drain<void>();
+        yield {'error': resp.statusCode};
+        return;
+      }
+      await for (final line in resp.transform(utf8.decoder).transform(const LineSplitter())) {
+        if (line.startsWith('data: ')) yield Map<String, dynamic>.from(jsonDecode(line.substring(6)) as Map);
+      }
+    } finally {
+      client.close(force: true);
+    }
   }
 }

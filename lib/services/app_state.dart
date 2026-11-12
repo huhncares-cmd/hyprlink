@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../theme/hypr_theme.dart';
 import 'hypr_api_client.dart';
 import 'native.dart';
+import 'remote_terminal.dart';
 
 /// Shared state of the signed-in app: assistant, media, vault and the 2 s live poll.
 class AppState extends ChangeNotifier {
@@ -38,6 +39,7 @@ class AppState extends ChangeNotifier {
 
   @override
   void dispose() {
+    terminal.dispose();
     _timer?.cancel();
     _messages.close();
     super.dispose();
@@ -53,13 +55,14 @@ class AppState extends ChangeNotifier {
   /// The desktop hides chats, memory and the screen until the vault is open.
   bool aiLocked = true;
 
-  /// sudo password for the remote shell: memory only, dropped when the vault locks.
-  String sudoPassword = '';
+  /// The desktop shell (PTY); shared by the PC tab and the fullscreen terminal.
+  late final RemoteTerminal terminal = RemoteTerminal(api, onVaultLost: () => setVault(false));
+  double terminalFontSize = 10;
 
   void setVault(bool open) {
     if (!open) {
       api.shellToken = '';
-      sudoPassword = '';
+      terminal.disconnect();
     }
     final changed = vaultOpen != open;
     vaultOpen = open;

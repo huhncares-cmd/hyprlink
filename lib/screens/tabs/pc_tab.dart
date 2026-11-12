@@ -5,11 +5,12 @@ import 'package:flutter/services.dart';
 
 import '../../services/app_state.dart';
 import '../../theme/hypr_theme.dart';
+import '../../widgets/terminal_panel.dart';
 import '../../widgets/ui.dart';
 import '../../widgets/vault_gate.dart';
 import '../live_screen.dart';
 
-/// Remote shell, quick actions, live view, windows/processes and system info.
+/// Terminal, quick actions, live view, windows/processes and system info.
 class PcTab extends StatefulWidget {
   final AppState state;
   const PcTab({super.key, required this.state});
@@ -19,13 +20,6 @@ class PcTab extends StatefulWidget {
 }
 
 class PcTabState extends State<PcTab> {
-  final _cmd = TextEditingController();
-  final _scroll = ScrollController();
-  final List<String> _recent = [];
-  int _recentIndex = -1;
-  List<Map<String, dynamic>> _entries = const [];
-  String _prompt = '~';
-  bool _running = false;
   Uint8List? _shot;
   bool _live = false;
   Timer? _liveTimer;
@@ -55,8 +49,6 @@ class PcTabState extends State<PcTab> {
   void dispose() {
     s.removeListener(_onState);
     _liveTimer?.cancel();
-    _cmd.dispose();
-    _scroll.dispose();
     super.dispose();
   }
 
@@ -75,7 +67,7 @@ class PcTabState extends State<PcTab> {
       if (s.vaultOpen) {
         final st = await s.api.shellState();
         if (st['unlocked'] == true) {
-          _applyShell(st);
+          s.terminal.connect();
         } else {
           s.setVault(false);
         }
@@ -83,101 +75,12 @@ class PcTabState extends State<PcTab> {
     } catch (_) {}
   }
 
-  void _applyShell(Map<String, dynamic> data) {
-    if (!mounted) return;
-    setState(() {
-      _prompt = (data['short_cwd'] ?? _prompt).toString() + ((data['git_branch'] ?? '').toString().isNotEmpty ? ' (${data['git_branch']})' : '');
-      if (data['history'] is List) _entries = _list(data['history']);
-    });
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);
-    });
-  }
-
+  /// Types a command into the terminal (used by the assistant's "run in shell").
   Future<void> run(String command) async {
     final c = command.trim();
-    if (c.isEmpty || _running) return;
+    if (c.isEmpty) return;
     if (!s.vaultOpen) return toast(context, 'Erst entsperren');
-    if (_recent.isEmpty || _recent.last != c) _recent.add(c);
-    _recentIndex = -1;
-    _cmd.clear();
-    setState(() => _running = true);
-    var res = await s.api.runCommand(c, sudoPassword: s.sudoPassword.isEmpty ? null : s.sudoPassword);
-    // sudo: ask once, retry; a wrong password is tried only once on the desktop (faillock).
-    // At most two password tries per command, so a typo never reaches faillock's limit of three.
-    for (var attempt = 0; attempt < 2 && mounted; attempt++) {
-      final wrong = res['sudo_password_wrong'] == true;
-      if (res['sudo_password_required'] != true && !wrong) break;
-      s.sudoPassword = '';
-      final pw = await _askSudoPassword(wrong: wrong);
-      if (pw == null) {
-        if (mounted) toast(context, 'sudo abgebrochen');
-        break;
-      }
-      res = await s.api.runCommand(c, sudoPassword: pw.$1);
-      if (res['sudo_password_wrong'] != true && res['sudo_password_required'] != true && pw.$2) s.sudoPassword = pw.$1;
-    }
-    if (!mounted) return;
-    setState(() => _running = false);
-    if (res['requires_2fa'] == true) return s.setVault(false);
-    if (res['sudo_password_wrong'] == true) toast(context, 'sudo-Passwort falsch');
-    _applyShell(res);
-  }
-
-  /// Returns (password, remember for this vault session) or null when cancelled.
-  Future<(String, bool)?> _askSudoPassword({bool wrong = false}) async {
-    final ctrl = TextEditingController();
-    var remember = true;
-    final result = await showDialog<(String, bool)>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialog) => AlertDialog(
-          icon: Icon(Icons.admin_panel_settings_rounded, color: wrong ? HyprTheme.danger : HyprTheme.warning),
-          title: Text(wrong ? 'Passwort falsch' : 'sudo-Passwort'),
-          content: Column(mainAxisSize: MainAxisSize.min, children: [
-            Text(
-              wrong
-                  ? 'Bitte erneut eingeben. Nach 3 Fehlversuchen sperrt Linux das Konto für 10 Minuten.'
-                  : 'Der Befehl braucht Root-Rechte. Das Passwort wird nur für sudo verwendet und nicht gespeichert.',
-              style: TextStyle(fontSize: 13, height: 1.35, color: HyprTheme.textSecondary),
-            ),
-            const SizedBox(height: 14),
-            TextField(
-              controller: ctrl,
-              autofocus: true,
-              obscureText: true,
-              decoration: InputDecoration(hintText: 'Linux-Passwort', prefixIcon: Icon(Icons.password_rounded, size: 20, color: HyprTheme.textMuted)),
-              onSubmitted: (v) => Navigator.pop(ctx, (v, remember)),
-            ),
-            CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              dense: true,
-              controlAffinity: ListTileControlAffinity.leading,
-              value: remember,
-              onChanged: (v) => setDialog(() => remember = v ?? false),
-              title: Text('Bis zum Sperren merken (nur im Speicher)', style: TextStyle(fontSize: 13, color: HyprTheme.textSecondary)),
-            ),
-          ]),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Abbrechen')),
-            FilledButton.icon(
-              onPressed: () => Navigator.pop(ctx, (ctrl.text, remember)),
-              icon: const Icon(Icons.lock_open_rounded, size: 18),
-              label: const Text('Ausführen'),
-            ),
-          ],
-        ),
-      ),
-    );
-    ctrl.dispose();
-    return result == null || result.$1.isEmpty ? null : result;
-  }
-
-  void _recall(int delta) {
-    if (_recent.isEmpty) return;
-    _recentIndex = _recentIndex == -1 ? _recent.length - 1 : (_recentIndex + delta).clamp(0, _recent.length - 1);
-    _cmd.text = _recent[_recentIndex];
-    _cmd.selection = TextSelection.collapsed(offset: _cmd.text.length);
+    await s.terminal.runCommand(c);
   }
 
   Future<void> _capture() async {
@@ -299,69 +202,33 @@ class PcTabState extends State<PcTab> {
   }
 
   Widget _shell() {
-    final mono = TextStyle(fontFamily: 'monospace', fontSize: 12, height: 1.35, color: HyprTheme.textPrimary);
-    return Section(
-      icon: Icons.terminal_rounded,
-      title: 'Shell',
-      subtitle: _prompt,
-      actions: [
-        SmallIconButton(Icons.cleaning_services_outlined, tooltip: 'Leeren', onPressed: () => run('clear')),
-        SmallIconButton(Icons.lock_outline_rounded, tooltip: 'Sperren', onPressed: () async {
-          await s.api.lockVault();
-          s.setVault(false);
-        }),
-      ],
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Container(
-            height: 280,
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(color: HyprTheme.bgBase, borderRadius: BorderRadius.circular(12)),
-            child: ListView.builder(
-              controller: _scroll,
-              itemCount: _entries.length,
-              itemBuilder: (_, i) {
-                final e = _entries[i];
-                final err = (e['stderr'] ?? '').toString();
-                final out = (e['stdout'] ?? '').toString();
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: SelectableText.rich(TextSpan(style: mono, children: [
-                    TextSpan(text: '${e['short_cwd'] ?? ''} ❯ ', style: TextStyle(color: HyprTheme.accent)),
-                    TextSpan(text: '${e['command']}\n'),
-                    if (out.isNotEmpty) TextSpan(text: '$out\n', style: TextStyle(color: HyprTheme.textSecondary)),
-                    if (err.isNotEmpty) TextSpan(text: err, style: TextStyle(color: HyprTheme.danger)),
-                  ])),
-                );
-              },
-            ),
-          ),
-          const SizedBox(height: 8),
-          TextField(
-            controller: _cmd,
-            style: mono,
-            autocorrect: false,
-            enableSuggestions: false,
-            decoration: InputDecoration(
-              prefixText: '$_prompt ❯ ',
-              prefixStyle: mono.copyWith(color: HyprTheme.accent),
-              suffixIcon: _running
-                  ? const Padding(padding: EdgeInsets.all(14), child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)))
-                  : SmallIconButton(Icons.keyboard_return_rounded, onPressed: () => run(_cmd.text)),
-            ),
-            onSubmitted: run,
-          ),
-          const SizedBox(height: 8),
-          Wrap(spacing: 6, runSpacing: 6, children: [
-            KeyChip('↑', onTap: () => _recall(-1)),
-            KeyChip('↓', onTap: () => _recall(1)),
-            for (final c in const ['cd ..', 'cd ~', 'cd -', 'ls -la', 'git status -sb']) KeyChip(c, onTap: () => run(c)),
-          ]),
+    final t = s.terminal;
+    return ListenableBuilder(
+      listenable: t,
+      builder: (context, _) => Section(
+        icon: Icons.terminal_rounded,
+        title: 'Terminal',
+        actions: [
+          SmallIconButton(Icons.restart_alt_rounded, tooltip: 'Neu starten', onPressed: t.restart),
+          SmallIconButton(Icons.open_in_full_rounded, tooltip: 'Vollbild', color: HyprTheme.accent, onPressed: () => TerminalScreen.open(context, s)),
+          SmallIconButton(Icons.lock_outline_rounded, tooltip: 'Sperren', onPressed: () async {
+            await s.api.lockVault();
+            s.setVault(false);
+          }),
         ],
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(padding: const EdgeInsets.only(bottom: 8), child: TerminalStatus(term: t)),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: SizedBox(height: 360, child: HyprTerminalView(state: s)),
+          ),
+          const SizedBox(height: 6),
+          TerminalKeyBar(term: t),
+        ]),
       ),
     );
   }
+
 
   Widget _liveView() {
     if (!s.vaultOpen) {
