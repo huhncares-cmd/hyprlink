@@ -1,0 +1,79 @@
+package dev.matjeschk.hyprlink
+
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+import java.security.cert.X509Certificate
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLContext
+import javax.net.ssl.X509TrustManager
+
+/** Minimal HTTP client for native code that talks to mobile-bridge.py (optionally TLS-pinned). */
+class BridgeHttp(private val baseUrl: String, private val token: String, private val pinSha256: String) {
+    class HttpError(val code: Int) : Exception("HTTP $code")
+
+    private val sslFactory by lazy {
+        val trustPinned = object : X509TrustManager {
+            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+            override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) =
+                throw java.security.cert.CertificateException("client certs unsupported")
+
+            override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
+                val leaf = chain?.firstOrNull() ?: throw java.security.cert.CertificateException("empty chain")
+                if (!fingerprint(leaf.encoded).equals(pinSha256, ignoreCase = true)) {
+                    throw java.security.cert.CertificateException("certificate pin mismatch")
+                }
+            }
+        }
+        SSLContext.getInstance("TLS").apply { init(null, arrayOf(trustPinned), null) }.socketFactory
+    }
+
+    private fun open(path: String, readTimeoutMs: Int): HttpURLConnection {
+        val conn = URL(baseUrl.trimEnd('/') + path).openConnection() as HttpURLConnection
+        if (conn is HttpsURLConnection && pinSha256.isNotEmpty()) {
+            conn.sslSocketFactory = sslFactory
+            conn.hostnameVerifier = javax.net.ssl.HostnameVerifier { _, _ -> true } // identity = pinned cert
+        }
+        conn.connectTimeout = 6000
+        conn.readTimeout = readTimeoutMs
+        conn.setRequestProperty("Authorization", "Bearer $token")
+        conn.setRequestProperty("Accept", "application/json")
+        return conn
+    }
+
+    fun getBytes(path: String, readTimeoutMs: Int = 15000): ByteArray {
+        val conn = open(path, readTimeoutMs)
+        try {
+            if (conn.responseCode != 200) throw HttpError(conn.responseCode)
+            return conn.inputStream.use { input ->
+                ByteArrayOutputStream().also { input.copyTo(it) }.toByteArray()
+            }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    fun getJson(path: String, readTimeoutMs: Int = 15000): JSONObject =
+        JSONObject(String(getBytes(path, readTimeoutMs), Charsets.UTF_8))
+
+    fun postJson(path: String, body: JSONObject): JSONObject {
+        val conn = open(path, 10000)
+        try {
+            conn.requestMethod = "POST"
+            conn.doOutput = true
+            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            if (conn.responseCode != 200) throw HttpError(conn.responseCode)
+            return JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    companion object {
+        fun fingerprint(der: ByteArray): String =
+            MessageDigest.getInstance("SHA-256").digest(der).joinToString(":") { "%02X".format(it) }
+    }
+}

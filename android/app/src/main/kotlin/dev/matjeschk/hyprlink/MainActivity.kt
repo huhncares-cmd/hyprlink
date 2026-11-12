@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.BatteryManager
@@ -94,6 +95,39 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, BiometricVault.CHANNEL)
             .setMethodCallHandler(BiometricVault(this))
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dev.matjeschk.hyprlink/media")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "start" -> {
+                        DesktopMediaService.configure(
+                            this,
+                            call.argument<String>("base_url").orEmpty(),
+                            call.argument<String>("token").orEmpty(),
+                            call.argument<String>("pin").orEmpty(),
+                            call.argument<String>("host").orEmpty(),
+                        )
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                        ) {
+                            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 9043)
+                        }
+                        if (DesktopMediaService.isEnabled(this)) DesktopMediaService.start(this)
+                        result.success(null)
+                    }
+                    "stop" -> {
+                        DesktopMediaService.stop(this, call.argument<Boolean>("forget") == true)
+                        result.success(null)
+                    }
+                    "setEnabled" -> {
+                        val enabled = call.argument<Boolean>("enabled") == true
+                        DesktopMediaService.setEnabled(this, enabled)
+                        if (enabled) DesktopMediaService.start(this) else DesktopMediaService.stop(this, false)
+                        result.success(null)
+                    }
+                    "isEnabled" -> result.success(DesktopMediaService.isEnabled(this))
+                    else -> result.notImplemented()
+                }
+            }
         val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
         methodChannel = channel
         channel.setMethodCallHandler { call, result ->

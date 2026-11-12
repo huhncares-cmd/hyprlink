@@ -1,0 +1,59 @@
+import 'package:flutter/services.dart';
+
+/// Controls the native foreground service that mirrors the desktop's media
+/// player as an Android media notification.
+class DesktopMediaNotification {
+  DesktopMediaNotification._();
+
+  static const MethodChannel _channel = MethodChannel('dev.matjeschk.hyprlink/media');
+
+  static Future<void> start({
+    required String baseUrl,
+    required String token,
+    String pin = '',
+    String host = '',
+  }) async {
+    try {
+      await _channel.invokeMethod<void>('start', {
+        'base_url': baseUrl,
+        'token': token,
+        'pin': pin,
+        'host': host,
+      });
+    } on PlatformException {
+      // Service is optional; the app works without it.
+    } on MissingPluginException {
+      // Non-Android platforms.
+    }
+  }
+
+  static Future<void> stop({bool forgetToken = false}) async {
+    try {
+      await _channel.invokeMethod<void>('stop', {'forget': forgetToken});
+    } on PlatformException {
+      // ignore
+    } on MissingPluginException {
+      // ignore
+    }
+  }
+
+  static Future<bool> isEnabled() async {
+    try {
+      return await _channel.invokeMethod<bool>('isEnabled') ?? true;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  static Future<void> setEnabled(bool enabled) async {
+    try {
+      await _channel.invokeMethod<void>('setEnabled', {'enabled': enabled});
+    } on PlatformException {
+      // ignore
+    } on MissingPluginException {
+      // ignore
+    }
+  }
+}

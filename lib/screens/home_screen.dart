@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../services/biometric_vault.dart';
+import '../services/desktop_media.dart';
 import '../services/hypr_api_client.dart';
 import '../theme/hypr_theme.dart';
 import '../widgets/markdown_message_view.dart';
@@ -77,6 +78,7 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _unlockingShell = false;
   bool _bioAvailable = false;
   bool _bioEnrolled = false;
+  bool _mediaNotifyEnabled = true;
   Uint8List? _screenshotBytes;
   bool _loadingScreenshot = false;
   bool _autoStreamScreenshot = false;
@@ -105,6 +107,7 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     _restoreSavedSshKey();
     _refreshBiometricVaultStatus();
+    _startMediaNotification();
     _initAndroidShareSheet();
     _refreshAll();
     _pollTimer = Timer.periodic(
@@ -1031,6 +1034,21 @@ class _HomeScreenState extends State<HomeScreen> {
         SnackBar(content: Text('Vault error: $e')),
       );
     }
+  }
+
+  Future<void> _startMediaNotification() async {
+    final enabled = await DesktopMediaNotification.isEnabled();
+    if (mounted) setState(() => _mediaNotifyEnabled = enabled);
+    await DesktopMediaNotification.start(
+      baseUrl: widget.apiClient.baseUrl,
+      token: widget.apiClient.token,
+      host: widget.apiClient.hostname,
+    );
+  }
+
+  Future<void> _toggleMediaNotification(bool enabled) async {
+    setState(() => _mediaNotifyEnabled = enabled);
+    await DesktopMediaNotification.setEnabled(enabled);
   }
 
   Future<void> _refreshBiometricVaultStatus() async {
@@ -2279,6 +2297,7 @@ class _HomeScreenState extends State<HomeScreen> {
             IconButton(
               tooltip: 'Disconnect',
               onPressed: () async {
+                await DesktopMediaNotification.stop(forgetToken: true);
                 await widget.apiClient.logout();
                 if (!mounted) return;
                 widget.onLogout();
@@ -3046,6 +3065,16 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
             ],
+          ),
+          SwitchListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            title: Text(
+              'Als Benachrichtigung auf dem Handy',
+              style: TextStyle(fontSize: 12.5, color: HyprTheme.textSecondary),
+            ),
+            value: _mediaNotifyEnabled,
+            onChanged: _toggleMediaNotification,
           ),
         ],
       ),

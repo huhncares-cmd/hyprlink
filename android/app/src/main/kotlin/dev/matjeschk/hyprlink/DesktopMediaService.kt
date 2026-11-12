@@ -1,0 +1,306 @@
+package dev.matjeschk.hyprlink
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.drawable.Icon
+import android.media.MediaMetadata
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.SystemClock
+import org.json.JSONObject
+import java.util.concurrent.Executors
+
+/**
+ * Mirrors the desktop's MPRIS player as an Android media notification (KDE-Connect style).
+ * Long-polls GET /api/v1/media/wait and forwards play/pause/next/previous back to the desktop.
+ */
+class DesktopMediaService : Service() {
+    private val main = Handler(Looper.getMainLooper())
+    private val actions = Executors.newSingleThreadExecutor()
+    private lateinit var session: MediaSession
+    private lateinit var notifications: NotificationManager
+    @Volatile private var running = false
+    @Volatile private var http: BridgeHttp? = null
+    private var worker: Thread? = null
+    private var hostLabel = "Desktop"
+    private var lastArtSig = ""
+    private var artBitmap: Bitmap? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        notifications = getSystemService(NotificationManager::class.java)
+        notifications.createNotificationChannel(
+            NotificationChannel(CHANNEL_MEDIA, "Desktop-Medien", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "Steuerung der Medienwiedergabe am Laptop"
+                setShowBadge(false)
+            },
+        )
+        notifications.createNotificationChannel(
+            NotificationChannel(CHANNEL_LINK, "Desktop-Verbindung", NotificationManager.IMPORTANCE_MIN).apply {
+                description = "Hält die Verbindung zum Desktop für Medien-Benachrichtigungen"
+                setShowBadge(false)
+            },
+        )
+        session = MediaSession(this, "HyprLinkDesktop").apply {
+            setCallback(
+                object : MediaSession.Callback() {
+                    override fun onPlay() = sendAction("play")
+                    override fun onPause() = sendAction("pause")
+                    override fun onSkipToNext() = sendAction("next")
+                    override fun onSkipToPrevious() = sendAction("prev")
+                },
+                main,
+            )
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_TOGGLE -> sendAction("play_pause")
+            ACTION_NEXT -> sendAction("next")
+            ACTION_PREV -> sendAction("prev")
+        }
+        val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val base = prefs.getString(KEY_BASE_URL, "").orEmpty()
+        val token = prefs.getString(KEY_TOKEN, "").orEmpty()
+        hostLabel = prefs.getString(KEY_HOST, "").orEmpty().ifEmpty { "Desktop" }
+        if (base.isEmpty() || token.isEmpty() || !prefs.getBoolean(KEY_ENABLED, true)) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        http = BridgeHttp(base, token, prefs.getString(KEY_PIN, "").orEmpty())
+        val idle = idleNotification()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(NOTIFICATION_ID, idle, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+        } else {
+            startForeground(NOTIFICATION_ID, idle)
+        }
+        if (worker?.isAlive != true) {
+            running = true
+            worker = Thread(::pollLoop, "hyprlink-media").apply { isDaemon = true; start() }
+        }
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        running = false
+        worker?.interrupt()
+        actions.shutdownNow()
+        session.isActive = false
+        session.release()
+        super.onDestroy()
+    }
+
+    private fun pollLoop() {
+        var since = ""
+        var backoffMs = 3000L
+        while (running) {
+            try {
+                val client = http ?: break
+                val state = client.getJson("/api/v1/media/wait?since=$since&timeout=25", readTimeoutMs = 40000)
+                since = state.optString("sig")
+                backoffMs = 3000L
+                if (state.optString("art_url").isNotEmpty() && state.optString("art_url") != lastArtSig) {
+                    lastArtSig = state.optString("art_url")
+                    artBitmap = loadArt(client)
+                } else if (state.optString("art_url").isEmpty()) {
+                    lastArtSig = ""
+                    artBitmap = null
+                }
+                main.post { render(state) }
+            } catch (e: BridgeHttp.HttpError) {
+                if (e.code == 401) {
+                    main.post { stopSelf() }
+                    return
+                }
+                sleepQuietly(backoffMs)
+                backoffMs = (backoffMs * 2).coerceAtMost(30000L)
+            } catch (_: InterruptedException) {
+                return
+            } catch (_: Exception) {
+                main.post { render(null) }
+                sleepQuietly(backoffMs)
+                backoffMs = (backoffMs * 2).coerceAtMost(30000L)
+            }
+        }
+    }
+
+    private fun loadArt(client: BridgeHttp): Bitmap? = try {
+        val bytes = client.getBytes("/api/v1/media/art")
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { src ->
+            val scale = 512f / maxOf(src.width, src.height)
+            if (scale < 1f) Bitmap.createScaledBitmap(src, (src.width * scale).toInt(), (src.height * scale).toInt(), true) else src
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun render(state: JSONObject?) {
+        val player = state?.optString("player").orEmpty()
+        val status = state?.optString("status").orEmpty()
+        if (state == null || player.isEmpty() || status == "Stopped") {
+            session.isActive = false
+            notifications.notify(NOTIFICATION_ID, idleNotification(online = state != null))
+            return
+        }
+        val playing = state.optBoolean("playing")
+        val title = state.optString("title").ifEmpty { player }
+        val artist = state.optString("artist")
+        session.setMetadata(
+            MediaMetadata.Builder()
+                .putString(MediaMetadata.METADATA_KEY_TITLE, title)
+                .putString(MediaMetadata.METADATA_KEY_ARTIST, artist)
+                .putString(MediaMetadata.METADATA_KEY_ALBUM, state.optString("album"))
+                .putLong(MediaMetadata.METADATA_KEY_DURATION, state.optLong("length_sec") * 1000)
+                .apply { artBitmap?.let { putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, it) } }
+                .build(),
+        )
+        session.setPlaybackState(
+            PlaybackState.Builder()
+                .setActions(
+                    PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or
+                        PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS,
+                )
+                .setState(
+                    if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
+                    state.optLong("position_sec") * 1000,
+                    if (playing) 1f else 0f,
+                    SystemClock.elapsedRealtime(),
+                )
+                .build(),
+        )
+        session.isActive = true
+
+        val builder = Notification.Builder(this, CHANNEL_MEDIA)
+            .setSmallIcon(R.drawable.ic_stat_media)
+            .setContentTitle(title)
+            .setContentText(listOf(artist, "auf $hostLabel").filter { it.isNotEmpty() }.joinToString(" · "))
+            .setLargeIcon(artBitmap)
+            .setContentIntent(openAppIntent())
+            .setOngoing(true)
+            .setShowWhen(false)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .addAction(action(android.R.drawable.ic_media_previous, "Zurück", ACTION_PREV))
+            .addAction(
+                if (playing) action(android.R.drawable.ic_media_pause, "Pause", ACTION_TOGGLE)
+                else action(android.R.drawable.ic_media_play, "Abspielen", ACTION_TOGGLE),
+            )
+            .addAction(action(android.R.drawable.ic_media_next, "Weiter", ACTION_NEXT))
+            .setStyle(Notification.MediaStyle().setMediaSession(session.sessionToken).setShowActionsInCompactView(0, 1, 2))
+        notifications.notify(NOTIFICATION_ID, builder.build())
+    }
+
+    private fun idleNotification(online: Boolean = true): Notification =
+        Notification.Builder(this, CHANNEL_LINK)
+            .setSmallIcon(R.drawable.ic_stat_media)
+            .setContentTitle(if (online) "Verbunden mit $hostLabel" else "$hostLabel nicht erreichbar")
+            .setContentText("Medien-Benachrichtigung aktiv")
+            .setContentIntent(openAppIntent())
+            .setOngoing(true)
+            .setShowWhen(false)
+            .build()
+
+    private fun action(icon: Int, label: String, intentAction: String): Notification.Action {
+        val pending = PendingIntent.getService(
+            this,
+            intentAction.hashCode(),
+            Intent(this, DesktopMediaService::class.java).setAction(intentAction),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        return Notification.Action.Builder(Icon.createWithResource(this, icon), label, pending).build()
+    }
+
+    private fun openAppIntent(): PendingIntent = PendingIntent.getActivity(
+        this,
+        0,
+        Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    private fun sendAction(action: String) {
+        val client = http ?: return
+        actions.execute {
+            try {
+                client.postJson("/api/v1/media", JSONObject().put("action", action))
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun sleepQuietly(ms: Long) {
+        try {
+            Thread.sleep(ms)
+        } catch (_: InterruptedException) {
+            running = false
+        }
+    }
+
+    companion object {
+        private const val CHANNEL_MEDIA = "desktop_media"
+        private const val CHANNEL_LINK = "desktop_link"
+        private const val NOTIFICATION_ID = 4711
+        private const val ACTION_TOGGLE = "dev.matjeschk.hyprlink.MEDIA_TOGGLE"
+        private const val ACTION_NEXT = "dev.matjeschk.hyprlink.MEDIA_NEXT"
+        private const val ACTION_PREV = "dev.matjeschk.hyprlink.MEDIA_PREV"
+        const val PREFS = "hyprlink_media"
+        const val KEY_BASE_URL = "base_url"
+        const val KEY_TOKEN = "token"
+        const val KEY_PIN = "pin"
+        const val KEY_HOST = "host"
+        const val KEY_ENABLED = "enabled"
+
+        fun configure(ctx: Context, baseUrl: String, token: String, pin: String, host: String) {
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString(KEY_BASE_URL, baseUrl)
+                .putString(KEY_TOKEN, token)
+                .putString(KEY_PIN, pin)
+                .putString(KEY_HOST, host)
+                .apply()
+        }
+
+        fun setEnabled(ctx: Context, enabled: Boolean) {
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_ENABLED, enabled).apply()
+        }
+
+        fun isEnabled(ctx: Context): Boolean =
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, true)
+
+        fun start(ctx: Context) {
+            ctx.startForegroundService(Intent(ctx, DesktopMediaService::class.java))
+        }
+
+        fun stop(ctx: Context, forgetToken: Boolean) {
+            if (forgetToken) {
+                ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_TOKEN).apply()
+            }
+            ctx.stopService(Intent(ctx, DesktopMediaService::class.java))
+        }
+    }
+}
+
+/** Restarts the media mirror after a reboot when the user is still signed in. */
+class BootReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
+        val prefs = context.getSharedPreferences(DesktopMediaService.PREFS, Context.MODE_PRIVATE)
+        if (prefs.getBoolean(DesktopMediaService.KEY_ENABLED, true) &&
+            !prefs.getString(DesktopMediaService.KEY_TOKEN, null).isNullOrEmpty()
+        ) {
+            DesktopMediaService.start(context)
+        }
+    }
+}
