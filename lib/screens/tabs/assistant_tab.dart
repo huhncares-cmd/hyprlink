@@ -1,0 +1,446 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../services/app_state.dart';
+import '../../services/hypr_api_client.dart';
+import '../../theme/hypr_theme.dart';
+import '../../widgets/markdown_message_view.dart';
+import '../../widgets/ui.dart';
+
+/// Chat with the desktop assistant (same sessions as the Quickshell sidebar).
+class AssistantTab extends StatefulWidget {
+  final AppState state;
+  final ValueChanged<String> onRunInShell;
+  const AssistantTab({super.key, required this.state, required this.onRunInShell});
+
+  @override
+  State<AssistantTab> createState() => _AssistantTabState();
+}
+
+class _AssistantTabState extends State<AssistantTab> {
+  final _input = TextEditingController();
+  final _scroll = ScrollController();
+  int _lastCount = 0;
+
+  AppState get s => widget.state;
+
+  @override
+  void dispose() {
+    _input.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _maybeScroll(int count) {
+    if (count == _lastCount) return;
+    _lastCount = count;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scroll.hasClients) {
+        _scroll.animateTo(_scroll.position.maxScrollExtent, duration: const Duration(milliseconds: 220), curve: Curves.easeOut);
+      }
+    });
+  }
+
+  void _send() {
+    final text = _input.text;
+    _input.clear();
+    s.send(text);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: s,
+      builder: (context, _) {
+        final ai = s.ai;
+        _maybeScroll(ai.history.length + (ai.history.isNotEmpty ? ai.history.last.text.length ~/ 200 : 0));
+        return Column(children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 8, 4),
+            child: Row(children: [
+              Expanded(
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: _showSessions,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Row(children: [
+                      Flexible(
+                        child: Text(ai.sessionTitle, maxLines: 1, overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: HyprTheme.textPrimary)),
+                      ),
+                      Icon(Icons.expand_more_rounded, size: 18, color: HyprTheme.textMuted),
+                    ]),
+                  ),
+                ),
+              ),
+              SmallIconButton(Icons.menu_book_outlined, tooltip: 'Gedächtnis', onPressed: _showMemory),
+              SmallIconButton(Icons.add_comment_outlined, tooltip: 'Neuer Chat', onPressed: () => s.sessionAction('new')),
+            ]),
+          ),
+          Expanded(
+            child: ai.history.isEmpty
+                ? _empty()
+                : ListView.separated(
+                    controller: _scroll,
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                    itemCount: ai.history.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 18),
+                    itemBuilder: (_, i) => _message(ai.history[i], live: i == ai.history.length - 1 && s.busy),
+                  ),
+          ),
+          if (s.busy && s.liveStatus.isNotEmpty && (ai.history.isEmpty || !ai.history.last.streaming))
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
+              child: Row(children: [
+                const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 1.6)),
+                const SizedBox(width: 10),
+                Expanded(child: Text(s.liveStatus, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: HyprTheme.textMuted))),
+              ]),
+            ),
+          _composer(ai),
+        ]);
+      },
+    );
+  }
+
+  Widget _empty() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text('Wobei kann ich helfen?', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: HyprTheme.textPrimary)),
+          const SizedBox(height: 6),
+          Text('Der Assistent läuft auf deinem Desktop und kann dort Befehle ausführen.',
+              textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: HyprTheme.textMuted)),
+          const SizedBox(height: 18),
+          for (final q in const ['Was ist gerade auf meinem Bildschirm?', 'Zeig Speicherplatz und Top-Prozesse'])
+            TextButton(onPressed: () => s.send(q), child: Text(q)),
+        ]),
+      ),
+    );
+  }
+
+  Widget _message(ChatMessageItem m, {required bool live}) {
+    if (m.isUser) {
+      return Align(
+        alignment: Alignment.centerRight,
+        child: Container(
+          constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.8),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(color: HyprTheme.bgElevated, borderRadius: BorderRadius.circular(18)),
+          child: SelectableText(m.text, style: TextStyle(fontSize: 14.5, height: 1.4, color: HyprTheme.textPrimary)),
+        ),
+      );
+    }
+    final details = m.steps.length + m.actions.length;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (details > 0 || m.thinking.isNotEmpty)
+          Theme(
+            data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+            child: ExpansionTile(
+              dense: true,
+              tilePadding: EdgeInsets.zero,
+              childrenPadding: const EdgeInsets.only(left: 4, bottom: 8),
+              expandedCrossAxisAlignment: CrossAxisAlignment.start,
+              title: Text(
+                live && s.liveStatus.isNotEmpty
+                    ? s.liveStatus
+                    : [
+                        if (m.thinking.isNotEmpty) 'Überlegungen',
+                        if (m.steps.isNotEmpty) '${m.steps.length} Schritte',
+                        if (m.actions.isNotEmpty) '${m.actions.length} Befehle',
+                      ].join(' · '),
+                style: TextStyle(fontSize: 12.5, color: HyprTheme.textMuted),
+              ),
+              children: [
+                if (m.thinking.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(m.thinking, style: TextStyle(fontSize: 12.5, fontStyle: FontStyle.italic, color: HyprTheme.textMuted)),
+                  ),
+                for (final a in m.actions)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: SelectableText(
+                      '\$ ${a['command'] ?? ''}${(a['output'] ?? '').toString().isNotEmpty ? '\n${a['output']}' : ''}',
+                      style: TextStyle(fontFamily: 'monospace', fontSize: 11.5, color: HyprTheme.textSecondary),
+                    ),
+                  ),
+                if (m.actions.isEmpty)
+                  for (final st in m.steps) Text(st.title, style: TextStyle(fontSize: 12, color: HyprTheme.textMuted)),
+              ],
+            ),
+          ),
+        if (m.text.trim().isNotEmpty)
+          GestureDetector(
+            onLongPress: () {
+              Clipboard.setData(ClipboardData(text: m.text));
+              toast(context, 'Antwort kopiert');
+            },
+            child: MarkdownMessageView(text: m.text, onRunCommand: widget.onRunInShell),
+          ),
+      ],
+    );
+  }
+
+  Widget _composer(HyprAiState ai) {
+    Widget option(String label, String key, bool on) => Padding(
+          padding: const EdgeInsets.only(right: 4),
+          child: FilterChip(
+            label: Text(label, style: const TextStyle(fontSize: 12)),
+            selected: on,
+            showCheckmark: false,
+            visualDensity: VisualDensity.compact,
+            side: BorderSide.none,
+            selectedColor: HyprTheme.bgActive,
+            backgroundColor: Colors.transparent,
+            onSelected: (v) => s.updateConfig({key: v, if (key == 'attach_screenshot' && v) 'screen_context': true}),
+          ),
+        );
+    return SafeArea(
+      top: false,
+      child: Container(
+        margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+        padding: const EdgeInsets.fromLTRB(14, 4, 4, 4),
+        decoration: BoxDecoration(color: HyprTheme.bgSurface, borderRadius: BorderRadius.circular(22)),
+        child: Column(children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            Expanded(
+              child: TextField(
+                controller: _input,
+                minLines: 1,
+                maxLines: 5,
+                textInputAction: TextInputAction.send,
+                onSubmitted: (_) => _send(),
+                decoration: const InputDecoration(
+                  hintText: 'Nachricht',
+                  filled: false,
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  contentPadding: EdgeInsets.symmetric(vertical: 12),
+                ),
+              ),
+            ),
+            IconButton(
+              onPressed: s.busy ? null : _send,
+              icon: Icon(Icons.arrow_upward_rounded, color: s.busy ? HyprTheme.textMuted : HyprTheme.accent),
+            ),
+          ]),
+          Row(children: [
+            option('Kontext', 'screen_context', ai.screenContext),
+            option('Bild', 'attach_screenshot', ai.screenContext && ai.attachScreenshot),
+            option('Befehle', 'system_actions', ai.systemActions),
+            const Spacer(),
+            TextButton(
+              onPressed: _showModels,
+              child: Text(ai.model.isEmpty ? 'Modell' : ai.model,
+                  maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: HyprTheme.textMuted)),
+            ),
+          ]),
+        ]),
+      ),
+    );
+  }
+
+  // ------------------------------------------------------------- sheets
+  void _showSessions() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) {
+        var results = <ChatSessionInfo>[];
+        var query = '';
+        Timer? debounce;
+        return StatefulBuilder(builder: (ctx, setSheet) {
+          final items = query.isEmpty ? s.ai.sessions : results;
+          return SizedBox(
+            height: MediaQuery.sizeOf(ctx).height * 0.7,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(16, 0, 16, MediaQuery.viewInsetsOf(ctx).bottom + 12),
+              child: Column(children: [
+                TextField(
+                  decoration: const InputDecoration(hintText: 'Chats durchsuchen', prefixIcon: Icon(Icons.search_rounded, size: 20)),
+                  onChanged: (v) {
+                    debounce?.cancel();
+                    debounce = Timer(const Duration(milliseconds: 280), () async {
+                      final q = v.trim();
+                      final found = q.isEmpty ? <ChatSessionInfo>[] : await s.api.searchSessions(q);
+                      setSheet(() {
+                        query = q;
+                        results = found;
+                      });
+                    });
+                  },
+                ),
+                const SizedBox(height: 8),
+                Expanded(
+                  child: items.isEmpty
+                      ? Hint(query.isEmpty ? 'Noch keine Chats' : 'Keine Treffer')
+                      : ListView(children: [
+                          for (final c in items)
+                            ListTile(
+                              selected: c.id == s.ai.sessionId,
+                              selectedTileColor: HyprTheme.bgElevated,
+                              title: Text(c.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                              subtitle: (c.match.isNotEmpty || c.preview.isNotEmpty)
+                                  ? Text(c.match.isNotEmpty ? c.match : c.preview,
+                                      maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: HyprTheme.textMuted))
+                                  : null,
+                              trailing: SmallIconButton(Icons.delete_outline_rounded, onPressed: () async {
+                                await s.sessionAction('delete', id: c.id);
+                                setSheet(() => results = results.where((e) => e.id != c.id).toList());
+                              }),
+                              onTap: () {
+                                Navigator.pop(ctx);
+                                if (c.id != s.ai.sessionId) s.sessionAction('switch', id: c.id);
+                              },
+                            ),
+                        ]),
+                ),
+              ]),
+            ),
+          );
+        });
+      },
+    );
+  }
+
+  void _showModels() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) {
+        var provider = s.ai.provider;
+        var syncing = false;
+        return StatefulBuilder(builder: (ctx, setSheet) {
+          final models = s.ai.modelsFor(provider);
+          return SizedBox(
+            height: MediaQuery.sizeOf(ctx).height * 0.65,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Row(children: [
+                  Expanded(
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(children: [
+                        for (final p in HyprTheme.providerLabels.entries)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: ChoiceChip(
+                              label: Text(p.value),
+                              selected: provider == p.key,
+                              showCheckmark: false,
+                              side: BorderSide.none,
+                              onSelected: (_) => setSheet(() => provider = p.key),
+                            ),
+                          ),
+                      ]),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: syncing
+                        ? null
+                        : () async {
+                            setSheet(() => syncing = true);
+                            try {
+                              s.setAi(await s.api.syncModels());
+                            } catch (_) {}
+                            setSheet(() => syncing = false);
+                          },
+                    icon: Icon(Icons.sync_rounded, color: HyprTheme.textSecondary),
+                  ),
+                ]),
+                const SizedBox(height: 6),
+                Expanded(
+                  child: ListView(children: [
+                    for (final m in models)
+                      ListTile(
+                        selected: provider == s.ai.provider && m['id'] == s.ai.model,
+                        selectedTileColor: HyprTheme.bgElevated,
+                        title: Text(m['label'] ?? m['id']!),
+                        subtitle: m['label'] != m['id'] ? Text(m['id']!, style: TextStyle(fontSize: 12, color: HyprTheme.textMuted)) : null,
+                        onTap: () {
+                          Navigator.pop(ctx);
+                          s.updateConfig({'provider': provider, 'model': m['id']});
+                        },
+                      ),
+                  ]),
+                ),
+              ]),
+            ),
+          );
+        });
+      },
+    );
+  }
+
+  void _showMemory() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) {
+        var memories = <Map<String, dynamic>>[];
+        var loaded = false;
+        final title = TextEditingController();
+        final body = TextEditingController();
+        return StatefulBuilder(builder: (ctx, setSheet) {
+          Future<void> load() async {
+            final list = await s.api.fetchMemories();
+            setSheet(() {
+              memories = list;
+              loaded = true;
+            });
+          }
+
+          if (!loaded) load();
+          return SizedBox(
+            height: MediaQuery.sizeOf(ctx).height * 0.75,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(16, 0, 16, MediaQuery.viewInsetsOf(ctx).bottom + 12),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Text('Notizen in ~/ai-memory, die der Assistent immer kennt.', style: TextStyle(fontSize: 13, color: HyprTheme.textMuted)),
+                const SizedBox(height: 10),
+                Expanded(
+                  child: ListView(children: [
+                    for (final m in memories)
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text((m['title'] ?? m['filename']).toString()),
+                        subtitle: Text((m['content'] ?? '').toString(), maxLines: 3, overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12, color: HyprTheme.textMuted)),
+                        trailing: SmallIconButton(Icons.delete_outline_rounded, onPressed: () async {
+                          await s.api.deleteMemory((m['filename'] ?? '').toString());
+                          await load();
+                        }),
+                      ),
+                  ]),
+                ),
+                TextField(controller: title, decoration: const InputDecoration(hintText: 'Thema')),
+                const SizedBox(height: 6),
+                TextField(controller: body, minLines: 1, maxLines: 4, decoration: const InputDecoration(hintText: 'Inhalt (Markdown)')),
+                const SizedBox(height: 8),
+                FilledButton(
+                  onPressed: () async {
+                    if (title.text.trim().isEmpty || body.text.trim().isEmpty) return;
+                    await s.api.saveMemory(title.text.trim(), body.text.trim());
+                    title.clear();
+                    body.clear();
+                    await load();
+                  },
+                  child: const Text('Merken'),
+                ),
+              ]),
+            ),
+          );
+        });
+      },
+    );
+  }
+}

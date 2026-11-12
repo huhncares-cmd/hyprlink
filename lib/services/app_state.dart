@@ -1,0 +1,190 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+import '../theme/hypr_theme.dart';
+import 'hypr_api_client.dart';
+import 'native.dart';
+
+/// Shared state of the signed-in app: assistant, media, vault and the 2 s live poll.
+class AppState extends ChangeNotifier {
+  final HyprApiClient api;
+  final VoidCallback onSessionLost;
+
+  AppState(this.api, {required this.onSessionLost});
+
+  HyprAiState ai = const HyprAiState();
+  String liveStatus = '';
+  bool sending = false;
+  Map<String, dynamic> media = const {};
+  bool vaultOpen = false;
+  final _messages = StreamController<String>.broadcast();
+  Timer? _timer;
+  bool _polling = false;
+
+  /// Short user-facing notices (desktop pushes etc.).
+  Stream<String> get messages => _messages.stream;
+
+  bool get busy => sending || ai.busy;
+
+  void start() {
+    refresh();
+    _timer = Timer.periodic(const Duration(seconds: 2), (_) => poll());
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _messages.close();
+    super.dispose();
+  }
+
+  void notice(String text) => _messages.add(text);
+
+  void setAi(HyprAiState state) {
+    ai = state;
+    notifyListeners();
+  }
+
+  void setVault(bool open) {
+    if (!open) api.shellToken = '';
+    vaultOpen = open;
+    notifyListeners();
+  }
+
+  /// Handles 401 / changed certificate centrally; returns false when the session is gone.
+  bool _check(Map<String, dynamic> res) {
+    if (res['_status'] == 401) {
+      onSessionLost();
+      return false;
+    }
+    if (res['_status'] == 403 && res['requires_2fa'] == true && vaultOpen) setVault(false);
+    return true;
+  }
+
+  Future<void> refresh() async {
+    try {
+      final res = await api.request('GET', '/api/v1/status');
+      if (!_check(res)) return;
+      ai = HyprAiState.fromJson(res);
+      if (res['media'] is Map) media = Map<String, dynamic>.from(res['media'] as Map);
+      notifyListeners();
+    } on CertificateMismatch {
+      onSessionLost();
+    } catch (_) {}
+  }
+
+  Future<void> poll() async {
+    if (_polling) return;
+    _polling = true;
+    try {
+      final phone = await Native.phoneStatus();
+      final res = await api.fetchLive({
+        if ((phone['battery'] as int? ?? -1) >= 0) 'battery': '${phone['battery']}',
+        if (phone['charging'] is bool) 'charging': phone['charging'] == true ? '1' : '0',
+        if (phone['model'] != null) 'model': '${phone['model']}',
+      });
+      if (!_check(res)) return;
+      if (res['media'] is Map) media = Map<String, dynamic>.from(res['media'] as Map);
+      if (res['desktop_push'] is Map) await _handlePushes(Map<String, dynamic>.from(res['desktop_push'] as Map));
+
+      final busyNow = res['busy'] == true;
+      final live = res['live'];
+      if (live is Map && (live['session_id'] ?? ai.sessionId) == ai.sessionId) {
+        liveStatus = (live['live_status'] ?? '').toString();
+        if (live['history'] is List) {
+          ai = ai.withHistory(
+            (live['history'] as List).whereType<Map>().map((m) => ChatMessageItem.fromJson(Map<String, dynamic>.from(m))).toList(),
+            busy: true,
+          );
+        }
+      }
+      if (!busyNow && (sending || ai.busy)) {
+        sending = false;
+        liveStatus = '';
+        await refresh();
+      }
+      notifyListeners();
+    } on CertificateMismatch {
+      onSessionLost();
+    } catch (_) {
+      // desktop temporarily unreachable
+    } finally {
+      _polling = false;
+    }
+  }
+
+  Future<void> _handlePushes(Map<String, dynamic> push) async {
+    final clip = (push['pending_clipboard'] ?? '').toString();
+    if (clip.isNotEmpty) {
+      await Clipboard.setData(ClipboardData(text: clip));
+      notice('Zwischenablage vom Desktop übernommen');
+    }
+    if (push['pending_ping'] != null) {
+      HapticFeedback.heavyImpact();
+      await Native.ring();
+      notice('Ping vom Desktop');
+    }
+    if (push['pending_file'] is Map) {
+      final file = Map<String, dynamic>.from(push['pending_file'] as Map);
+      final bytes = await api.downloadPushedFile((file['id'] ?? '').toString());
+      if (bytes != null) {
+        final saved = await Native.saveToDownloads((file['name'] ?? 'datei').toString(), bytes);
+        notice('Gespeichert: ${saved ?? file['name']}');
+      }
+    }
+  }
+
+  Future<void> send(String prompt) async {
+    final text = prompt.trim();
+    if (text.isEmpty || busy) return;
+    sending = true;
+    liveStatus = 'Wird gesendet…';
+    ai = ai.withHistory([...ai.history, ChatMessageItem(role: 'user', text: text)], busy: true);
+    notifyListeners();
+    try {
+      final res = await api.sendChat(text, ai.sessionId);
+      if (res['ok'] != true) {
+        sending = false;
+        liveStatus = '';
+        notice((res['error'] ?? 'Senden fehlgeschlagen').toString());
+        await refresh();
+      }
+    } catch (e) {
+      sending = false;
+      liveStatus = '';
+      notice('Senden fehlgeschlagen: $e');
+      notifyListeners();
+    }
+  }
+
+  Future<void> sessionAction(String action, {String? id}) async {
+    try {
+      setAi(await api.sessionAction(action, id: id));
+    } catch (e) {
+      notice('Aktion fehlgeschlagen: $e');
+    }
+  }
+
+  Future<void> updateConfig(Map<String, dynamic> patch) async {
+    try {
+      setAi(await api.updateConfig(patch));
+    } catch (e) {
+      notice('Einstellung nicht gespeichert: $e');
+    }
+  }
+
+  Future<void> controlMedia({int? volume, String? action}) async {
+    HapticFeedback.selectionClick();
+    try {
+      final res = await api.controlMedia(volume: volume, action: action);
+      if (res['ok'] == true) {
+        media = res;
+        notifyListeners();
+      }
+    } catch (_) {}
+  }
+
+  static String providerLabel(String id) => HyprTheme.providerLabels[id] ?? id;
+}

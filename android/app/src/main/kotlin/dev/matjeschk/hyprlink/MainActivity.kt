@@ -95,6 +95,8 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, BiometricVault.CHANNEL)
             .setMethodCallHandler(BiometricVault(this))
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SecureStore.CHANNEL)
+            .setMethodCallHandler(SecureStore(this))
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dev.matjeschk.hyprlink/media")
             .setMethodCallHandler { call, result ->
                 when (call.method) {

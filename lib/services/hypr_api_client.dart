@@ -4,80 +4,57 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import '../theme/hypr_theme.dart';
+import 'session_store.dart';
+import 'sha256.dart';
+
+/// The desktop presented a different TLS certificate than the pinned one.
+class CertificateMismatch implements Exception {
+  final String seen;
+  const CertificateMismatch(this.seen);
+  @override
+  String toString() => 'Das Zertifikat des Desktops hat sich geändert.';
+}
 
 class DiscoveredHost {
   final String ip;
-  final int port;
   final String baseUrl;
   final String hostname;
   final String username;
-  final String version;
+  final String fingerprint;
   final int latencyMs;
 
   const DiscoveredHost({
     required this.ip,
-    required this.port,
     required this.baseUrl,
     required this.hostname,
     required this.username,
-    this.version = '1.1.0',
-    this.latencyMs = 0,
-  });
-}
-
-class HyprHealthInfo {
-  final bool ok;
-  final String hostname;
-  final String username;
-  final String authMode;
-  final String version;
-  final bool busy;
-  final String? error;
-
-  const HyprHealthInfo({
-    required this.ok,
-    this.hostname = '',
-    this.username = '',
-    this.authMode = 'linux_pam',
-    this.version = '',
-    this.busy = false,
-    this.error,
+    required this.fingerprint,
+    required this.latencyMs,
   });
 }
 
 class AgentStepEntry {
-  final String type; // "status", "thinking", "command", "memory"
+  final String type;
   final String title;
   final String detail;
-  final String status;
   final String time;
 
-  const AgentStepEntry({
-    required this.type,
-    required this.title,
-    this.detail = '',
-    this.status = '',
-    this.time = '',
-  });
+  const AgentStepEntry({required this.type, required this.title, this.detail = '', this.time = ''});
 
-  factory AgentStepEntry.fromJson(Map<String, dynamic> j) {
-    return AgentStepEntry(
-      type: (j['type'] ?? 'status').toString(),
-      title: (j['title'] ?? j['description'] ?? j['status'] ?? '').toString(),
-      detail: (j['detail'] ?? j['output'] ?? j['command'] ?? '').toString(),
-      status: (j['status'] ?? '').toString(),
-      time: (j['time'] ?? '').toString(),
-    );
-  }
+  factory AgentStepEntry.fromJson(Map<String, dynamic> j) => AgentStepEntry(
+        type: (j['type'] ?? 'status').toString(),
+        title: (j['title'] ?? '').toString(),
+        detail: (j['detail'] ?? '').toString(),
+        time: (j['time'] ?? '').toString(),
+      );
 }
 
 class ChatMessageItem {
   final String role;
   final String text;
   final String time;
-  final String model;
   final String thinking;
-  final List<String> commands;
+  final bool streaming;
   final List<Map<String, dynamic>> actions;
   final List<AgentStepEntry> steps;
 
@@ -85,251 +62,117 @@ class ChatMessageItem {
     required this.role,
     required this.text,
     this.time = '',
-    this.model = '',
     this.thinking = '',
-    this.commands = const [],
+    this.streaming = false,
     this.actions = const [],
     this.steps = const [],
   });
 
   bool get isUser => role == 'user';
 
-  factory ChatMessageItem.fromJson(Map<String, dynamic> j) {
-    final List<String> cmds = [];
-    final List<Map<String, dynamic>> acts = [];
-    final rawActs = j['actions'] ?? j['commands'];
-    if (rawActs is List) {
-      for (final c in rawActs) {
-        if (c is Map) {
-          final m = Map<String, dynamic>.from(c);
-          acts.add(m);
-          if (m['command'] != null) {
-            cmds.add(m['command'].toString());
-          }
-        } else if (c != null) {
-          cmds.add(c.toString());
-        }
-      }
-    }
-
-    final List<AgentStepEntry> parsedSteps = [];
-    if (j['steps'] is List) {
-      for (final s in (j['steps'] as List)) {
-        if (s is Map) {
-          parsedSteps.add(
-            AgentStepEntry.fromJson(Map<String, dynamic>.from(s)),
-          );
-        }
-      }
-    }
-
-    return ChatMessageItem(
-      role: (j['role'] ?? 'assistant').toString(),
-      text: (j['text'] ?? j['content'] ?? '').toString(),
-      time: (j['time'] ?? j['timestamp'] ?? '').toString(),
-      model: (j['model'] ?? '').toString(),
-      thinking: (j['thinking'] ?? '').toString(),
-      commands: cmds,
-      actions: acts,
-      steps: parsedSteps,
-    );
-  }
+  factory ChatMessageItem.fromJson(Map<String, dynamic> j) => ChatMessageItem(
+        role: (j['role'] ?? 'assistant').toString(),
+        text: (j['text'] ?? '').toString(),
+        time: (j['timestamp'] ?? '').toString(),
+        thinking: (j['thinking'] ?? '').toString(),
+        streaming: j['streaming'] == true,
+        actions: _maps(j['actions']),
+        steps: _maps(j['steps']).map(AgentStepEntry.fromJson).toList(),
+      );
 }
 
 class ChatSessionInfo {
   final String id;
   final String title;
   final double updated;
-  final int count;
   final String preview;
   final String match;
 
-  const ChatSessionInfo({
-    required this.id,
-    this.title = 'Neuer Chat',
-    this.updated = 0,
-    this.count = 0,
-    this.preview = '',
-    this.match = '',
-  });
+  const ChatSessionInfo({required this.id, this.title = 'Neuer Chat', this.updated = 0, this.preview = '', this.match = ''});
 
-  factory ChatSessionInfo.fromJson(Map<String, dynamic> j) {
-    return ChatSessionInfo(
-      id: (j['id'] ?? '').toString(),
-      title: (j['title'] ?? 'Neuer Chat').toString(),
-      updated: (j['updated'] is num) ? (j['updated'] as num).toDouble() : 0,
-      count: (j['count'] is num) ? (j['count'] as num).toInt() : 0,
-      preview: (j['preview'] ?? '').toString(),
-      match: (j['match'] ?? '').toString(),
-    );
-  }
+  factory ChatSessionInfo.fromJson(Map<String, dynamic> j) => ChatSessionInfo(
+        id: (j['id'] ?? '').toString(),
+        title: (j['title'] ?? 'Neuer Chat').toString(),
+        updated: (j['updated'] is num) ? (j['updated'] as num).toDouble() : 0,
+        preview: (j['preview'] ?? '').toString(),
+        match: (j['match'] ?? '').toString(),
+      );
 
-  static List<ChatSessionInfo> listFrom(dynamic raw) {
-    if (raw is! List) return const [];
-    return raw
-        .whereType<Map>()
-        .map((e) => ChatSessionInfo.fromJson(Map<String, dynamic>.from(e)))
-        .where((e) => e.id.isNotEmpty)
-        .toList();
-  }
+  static List<ChatSessionInfo> listFrom(dynamic raw) =>
+      _maps(raw).map(ChatSessionInfo.fromJson).where((s) => s.id.isNotEmpty).toList();
 }
 
 class HyprAiState {
   final String provider;
   final String model;
-  final String baseUrl;
-  final String apiKey;
-  final Map<String, String> apiKeys;
   final Map<String, String> providerModels;
   final bool screenContext;
   final bool attachScreenshot;
   final bool systemActions;
-  final bool oauthConnected;
-  final String oauthEmail;
-  final String oauthPlan;
   final bool busy;
-  final String liveStatus;
   final List<ChatMessageItem> history;
   final Map<String, List<Map<String, String>>> models;
-  final Map<String, dynamic> user;
-  final List<Map<String, dynamic>> kdeDevices;
   final String sessionId;
   final String sessionTitle;
   final List<ChatSessionInfo> sessions;
 
   const HyprAiState({
     this.provider = 'openai_oauth',
-    this.model = 'gpt-6.1-sol',
-    this.baseUrl = 'https://api.openai.com/v1',
-    this.apiKey = '',
-    this.apiKeys = const {},
+    this.model = '',
     this.providerModels = const {},
     this.screenContext = true,
     this.attachScreenshot = true,
     this.systemActions = true,
-    this.oauthConnected = false,
-    this.oauthEmail = '',
-    this.oauthPlan = '',
     this.busy = false,
-    this.liveStatus = '',
     this.history = const [],
     this.models = const {},
-    this.user = const {},
-    this.kdeDevices = const [],
     this.sessionId = '',
     this.sessionTitle = 'Neuer Chat',
     this.sessions = const [],
   });
 
-  List<Map<String, String>> modelsForProvider(String prov) {
-    final dyn = models[prov];
-    if (dyn != null && dyn.isNotEmpty) {
-      return dyn;
-    }
-    return HyprTheme.fallbackModels[prov] ??
-        HyprTheme.fallbackModels['openai_api']!;
-  }
+  HyprAiState withHistory(List<ChatMessageItem> history, {bool? busy}) => HyprAiState(
+        provider: provider,
+        model: model,
+        providerModels: providerModels,
+        screenContext: screenContext,
+        attachScreenshot: attachScreenshot,
+        systemActions: systemActions,
+        busy: busy ?? this.busy,
+        history: history,
+        models: models,
+        sessionId: sessionId,
+        sessionTitle: sessionTitle,
+        sessions: sessions,
+      );
+
+  List<Map<String, String>> modelsFor(String prov) => models[prov] ?? const [];
 
   factory HyprAiState.fromJson(Map<String, dynamic> data) {
-    if (data['theme'] is Map) {
-      HyprTheme.applyServerPalette(
-        Map<String, dynamic>.from(data['theme'] as Map),
-      );
-    }
-
-    final cfg = (data['config'] is Map)
-        ? Map<String, dynamic>.from(data['config'] as Map)
-        : <String, dynamic>{};
-    final oauth = (data['oauth'] is Map)
-        ? Map<String, dynamic>.from(data['oauth'] as Map)
-        : <String, dynamic>{};
-
-    final Map<String, String> keysMap = {};
-    if (cfg['api_keys'] is Map) {
-      (cfg['api_keys'] as Map).forEach((k, v) {
-        keysMap[k.toString()] = (v ?? '').toString();
-      });
-    }
-
-    final Map<String, String> provModelsMap = {};
-    if (cfg['provider_models'] is Map) {
-      (cfg['provider_models'] as Map).forEach((k, v) {
-        provModelsMap[k.toString()] = (v ?? '').toString();
-      });
-    }
-
-    final List<ChatMessageItem> histList = [];
-    if (data['history'] is List) {
-      for (final item in (data['history'] as List)) {
-        if (item is Map) {
-          histList.add(
-            ChatMessageItem.fromJson(Map<String, dynamic>.from(item)),
-          );
-        }
-      }
-    }
-
-    final Map<String, List<Map<String, String>>> parsedModels = {};
+    if (data['theme'] is Map) HyprTheme.applyServerPalette(Map<String, dynamic>.from(data['theme'] as Map));
+    final cfg = data['config'] is Map ? Map<String, dynamic>.from(data['config'] as Map) : <String, dynamic>{};
+    final session = data['session'] is Map ? Map<String, dynamic>.from(data['session'] as Map) : <String, dynamic>{};
+    final models = <String, List<Map<String, String>>>{};
     if (data['models'] is Map) {
-      (data['models'] as Map).forEach((provKey, listVal) {
-        if (listVal is List) {
-          final List<Map<String, String>> mList = [];
-          for (final entry in listVal) {
-            if (entry is Map) {
-              final id = (entry['id'] ?? '').toString();
-              final label = (entry['label'] ?? id).toString();
-              if (id.isNotEmpty) {
-                mList.add({'id': id, 'label': label});
-              }
-            }
-          }
-          if (mList.isNotEmpty) {
-            parsedModels[provKey.toString()] = mList;
-          }
-        }
+      (data['models'] as Map).forEach((prov, list) {
+        models[prov.toString()] = _maps(list)
+            .map((m) => {'id': (m['id'] ?? '').toString(), 'label': (m['label'] ?? m['id'] ?? '').toString()})
+            .where((m) => m['id']!.isNotEmpty)
+            .toList();
       });
     }
-
-    final List<Map<String, dynamic>> kdeList = [];
-    if (data['kde_devices'] is List) {
-      for (final d in (data['kde_devices'] as List)) {
-        if (d is Map) {
-          kdeList.add(Map<String, dynamic>.from(d));
-        }
-      }
-    }
-
-    final prov = (cfg['provider'] ?? 'openai_oauth').toString();
-    final session = (data['session'] is Map)
-        ? Map<String, dynamic>.from(data['session'] as Map)
-        : <String, dynamic>{};
     return HyprAiState(
-      provider: prov,
-      model: (cfg['model'] ?? provModelsMap[prov] ?? 'gpt-6.1-sol').toString(),
-      baseUrl: (cfg['base_url'] ?? 'https://api.openai.com/v1').toString(),
-      apiKey: (cfg['api_key'] ?? keysMap[prov] ?? '').toString(),
-      apiKeys: keysMap,
-      providerModels: provModelsMap,
-      screenContext: cfg['screen_context'] is bool
-          ? (cfg['screen_context'] as bool)
-          : true,
-      attachScreenshot: cfg['attach_screenshot'] is bool
-          ? (cfg['attach_screenshot'] as bool)
-          : true,
-      systemActions: cfg['system_actions'] is bool
-          ? (cfg['system_actions'] as bool)
-          : true,
-      oauthConnected: oauth['connected'] == true,
-      oauthEmail: (oauth['email'] ?? '').toString(),
-      oauthPlan: (oauth['plan'] ?? '').toString(),
-      busy: data['busy'] == true,
-      liveStatus: (data['live_status'] ?? '').toString(),
-      history: histList,
-      models: parsedModels,
-      user: data['user'] is Map
-          ? Map<String, dynamic>.from(data['user'] as Map)
+      provider: (cfg['provider'] ?? 'openai_oauth').toString(),
+      model: (cfg['model'] ?? '').toString(),
+      providerModels: (cfg['provider_models'] is Map)
+          ? (cfg['provider_models'] as Map).map((k, v) => MapEntry(k.toString(), v.toString()))
           : const {},
-      kdeDevices: kdeList,
+      screenContext: cfg['screen_context'] != false,
+      attachScreenshot: cfg['attach_screenshot'] != false,
+      systemActions: cfg['system_actions'] != false,
+      busy: data['busy'] == true,
+      history: _maps(data['history']).map(ChatMessageItem.fromJson).toList(),
+      models: models,
       sessionId: (session['id'] ?? '').toString(),
       sessionTitle: (session['title'] ?? 'Neuer Chat').toString(),
       sessions: ChatSessionInfo.listFrom(data['sessions']),
@@ -337,1134 +180,346 @@ class HyprAiState {
   }
 }
 
-class HyprSessionStore {
-  static File _resolveSessionFile() {
-    final candidates = <String>[
-      '/data/user/0/dev.matjeschk.hyprlink/files/hyprlink_session.json',
-      '/data/data/dev.matjeschk.hyprlink/files/hyprlink_session.json',
-      if (Platform.environment['HOME'] != null)
-        '${Platform.environment['HOME']}/.config/hyprlink/hyprlink_session.json',
-      '${Directory.systemTemp.path}/hyprlink_session.json',
-    ];
+List<Map<String, dynamic>> _maps(dynamic raw) =>
+    raw is List ? raw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList() : const [];
 
-    for (final path in candidates) {
-      try {
-        final f = File(path);
-        final dir = f.parent;
-        if (!dir.existsSync()) {
-          dir.createSync(recursive: true);
-        }
-        return f;
-      } catch (_) {
-        continue;
-      }
-    }
-    return File('${Directory.systemTemp.path}/hyprlink_session.json');
-  }
-
-  static File _resolveSshVaultFile() {
-    final candidates = <String>[
-      '/data/user/0/dev.matjeschk.hyprlink/files/hyprlink_ssh_vault.json',
-      '/data/data/dev.matjeschk.hyprlink/files/hyprlink_ssh_vault.json',
-      if (Platform.environment['HOME'] != null)
-        '${Platform.environment['HOME']}/.config/hyprlink/hyprlink_ssh_vault.json',
-      '${Directory.systemTemp.path}/hyprlink_ssh_vault.json',
-    ];
-
-    for (final path in candidates) {
-      try {
-        final f = File(path);
-        final dir = f.parent;
-        if (!dir.existsSync()) {
-          dir.createSync(recursive: true);
-        }
-        return f;
-      } catch (_) {
-        continue;
-      }
-    }
-    return File('${Directory.systemTemp.path}/hyprlink_ssh_vault.json');
-  }
-
-  static Future<String> loadSshKey() async {
-    try {
-      final vf = _resolveSshVaultFile();
-      if (await vf.exists()) {
-        final raw = await vf.readAsString();
-        final decoded = jsonDecode(raw);
-        if (decoded is Map) {
-          final k = (decoded['ssh_key'] ?? '').toString().trim();
-          if (k.isNotEmpty) return k;
-        }
-      }
-    } catch (_) {}
-    try {
-      final f = _resolveSessionFile();
-      if (await f.exists()) {
-        final raw = await f.readAsString();
-        final decoded = jsonDecode(raw);
-        if (decoded is Map) {
-          return (decoded['ssh_key'] ?? '').toString().trim();
-        }
-      }
-    } catch (_) {}
-    return '';
-  }
-
-  static Future<void> saveSshKey(String sshKey) async {
-    final trimmed = sshKey.trim();
-    if (trimmed.isEmpty) return;
-    try {
-      final vf = _resolveSshVaultFile();
-      await vf.writeAsString(
-        jsonEncode({
-          'ssh_key': trimmed,
-          'saved_at': DateTime.now().toIso8601String(),
-        }),
-      );
-    } catch (_) {}
-    try {
-      final prev = await load();
-      final f = _resolveSessionFile();
-      prev['ssh_key'] = trimmed;
-      await f.writeAsString(jsonEncode(prev));
-    } catch (_) {}
-  }
-
-  static Future<Map<String, dynamic>> load() async {
-    Map<String, dynamic> map = {};
-    try {
-      final f = _resolveSessionFile();
-      if (await f.exists()) {
-        final raw = await f.readAsString();
-        final decoded = jsonDecode(raw);
-        if (decoded is Map) {
-          map = Map<String, dynamic>.from(decoded);
-        }
-      }
-    } catch (_) {}
-    final storedKey = await loadSshKey();
-    if (storedKey.isNotEmpty) {
-      map['ssh_key'] = storedKey;
-    }
-    return map;
-  }
-
-  static Future<void> save({
-    required String baseUrl,
-    required String username,
-    required String token,
-    String hostname = '',
-    String? shellToken,
-    String? sshKey,
-  }) async {
-    try {
-      final prev = await load();
-      final effectiveSshKey =
-          (sshKey != null && sshKey.trim().isNotEmpty)
-              ? sshKey.trim()
-              : (prev['ssh_key'] ?? '').toString().trim();
-      if (effectiveSshKey.isNotEmpty) {
-        await saveSshKey(effectiveSshKey);
-      }
-      final f = _resolveSessionFile();
-      await f.writeAsString(
-        jsonEncode({
-          'base_url': baseUrl,
-          'username': username,
-          'token': token,
-          'hostname': hostname,
-          'shell_token': shellToken ?? (prev['shell_token'] ?? ''),
-          'ssh_key': effectiveSshKey,
-          'saved_at': DateTime.now().toIso8601String(),
-        }),
-      );
-    } catch (_) {}
-  }
-
-  static Future<void> clear() async {
-    try {
-      final prev = await load();
-      final preservedSshKey = (prev['ssh_key'] ?? '').toString().trim();
-      if (preservedSshKey.isNotEmpty) {
-        await saveSshKey(preservedSshKey);
-      }
-      final f = _resolveSessionFile();
-      await f.writeAsString(
-        jsonEncode({
-          'base_url': (prev['base_url'] ?? '').toString(),
-          'username': (prev['username'] ?? '').toString(),
-          'hostname': (prev['hostname'] ?? '').toString(),
-          'token': '',
-          'shell_token': '',
-          'ssh_key': preservedSshKey,
-          'saved_at': DateTime.now().toIso8601String(),
-        }),
-      );
-    } catch (_) {}
-  }
-}
-
+/// HTTPS client for mobile-bridge.py. The desktop uses a self-signed certificate whose
+/// SHA-256 fingerprint is pinned on first login (trust on first use).
 class HyprApiClient {
-  String baseUrl;
-  String username;
-  String token;
-  String hostname;
-  String shellToken;
-  String savedSshKey;
+  StoredSession session;
+  String shellToken = '';
+  String lastFingerprint = '';
+  bool _allowUnpinned = false;
+  late final HttpClient _http = _client(pinned: true);
 
-  late final HttpClient _inputHttpClient = HttpClient()
-    ..connectionTimeout = const Duration(seconds: 2)
-    ..idleTimeout = const Duration(seconds: 30)
-    ..maxConnectionsPerHost = 4;
+  HyprApiClient(this.session);
 
-  HyprApiClient({
-    this.baseUrl = HyprTheme.defaultServerUrl,
-    this.username = HyprTheme.defaultLinuxUser,
-    this.token = '',
-    this.hostname = HyprTheme.defaultHostname,
-    this.shellToken = '',
-    this.savedSshKey = '',
-  });
+  String get baseUrl => session.baseUrl;
+  String get token => session.token;
+  String get hostname => session.hostname;
+  bool get isVaultOpen => shellToken.isNotEmpty;
 
-  bool get isShellUnlocked => shellToken.startsWith('qs_shell_');
+  HttpClient _client({required bool pinned}) {
+    final client = HttpClient(context: SecurityContext(withTrustedRoots: false))
+      ..connectionTimeout = const Duration(seconds: 6)
+      ..idleTimeout = const Duration(seconds: 20)
+      ..maxConnectionsPerHost = 6;
+    client.badCertificateCallback = (cert, host, port) {
+      final fp = sha256Fingerprint(cert.der);
+      lastFingerprint = fp;
+      if (!pinned) return true; // discovery only reads /health
+      return session.certPin.isEmpty ? _allowUnpinned : fp == session.certPin;
+    };
+    return client;
+  }
 
   static String normalizeBaseUrl(String raw) {
-    var trimmed = raw.trim();
-    if (trimmed.isEmpty) {
-      return HyprTheme.defaultServerUrl;
-    }
-    if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) {
-      trimmed = 'http://$trimmed';
-    }
-    while (trimmed.endsWith('/')) {
-      trimmed = trimmed.substring(0, trimmed.length - 1);
-    }
-    if (trimmed.endsWith('/api/v1')) {
-      trimmed = trimmed.substring(0, trimmed.length - 7);
-    }
-    final uri = Uri.tryParse(trimmed);
-    if (uri != null && !uri.hasPort && uri.scheme == 'http') {
-      trimmed = '${uri.scheme}://${uri.host}:${HyprTheme.defaultPort}';
-    }
-    return trimmed;
+    var url = raw.trim();
+    if (url.isEmpty) return '';
+    url = url.replaceFirst(RegExp(r'^http://'), 'https://');
+    if (!url.startsWith('https://')) url = 'https://$url';
+    url = url.replaceFirst(RegExp(r'/+$'), '').replaceFirst(RegExp(r'/api/v1$'), '');
+    final uri = Uri.tryParse(url);
+    if (uri != null && !uri.hasPort) url = 'https://${uri.host}:${HyprTheme.defaultPort}';
+    return url;
   }
 
-  Uri _buildUri(String endpoint, [Map<String, String>? query]) {
-    final cleanBase = normalizeBaseUrl(baseUrl);
-    final uri = Uri.parse('$cleanBase$endpoint');
-    if (query != null && query.isNotEmpty) {
-      return uri.replace(queryParameters: query);
-    }
-    return uri;
-  }
-
-  Future<Map<String, dynamic>> _requestJson(
+  Future<Map<String, dynamic>> request(
     String method,
-    String endpoint, {
+    String path, {
     Map<String, dynamic>? body,
     Map<String, String>? query,
     Duration timeout = const Duration(seconds: 15),
-    bool includeAuth = true,
   }) async {
-    final client = HttpClient();
-    client.connectionTimeout = timeout;
+    var uri = Uri.parse('${session.baseUrl}$path');
+    if (query != null) uri = uri.replace(queryParameters: query);
     try {
-      final uri = _buildUri(endpoint, query);
-      final HttpClientRequest req = await client
-          .openUrl(method, uri)
-          .timeout(timeout);
-      req.headers.set(HttpHeaders.acceptHeader, 'application/json');
-      if (includeAuth && token.isNotEmpty) {
-        req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
-      }
-      if (shellToken.isNotEmpty) {
-        req.headers.set('X-Shell-Token', shellToken);
-      }
+      final req = await _http.openUrl(method, uri).timeout(timeout);
+      _headers(req);
       if (body != null) {
-        final encoded = utf8.encode(jsonEncode(body));
-        req.headers.set(
-          HttpHeaders.contentTypeHeader,
-          'application/json; charset=utf-8',
-        );
-        req.contentLength = encoded.length;
-        req.add(encoded);
+        final bytes = utf8.encode(jsonEncode(body));
+        req.headers.contentType = ContentType.json;
+        req.contentLength = bytes.length;
+        req.add(bytes);
       }
-      final HttpClientResponse resp = await req.close().timeout(timeout);
-      final String rawBody = await resp.transform(utf8.decoder).join();
-      Map<String, dynamic> decoded = {};
-      if (rawBody.trim().isNotEmpty) {
-        final dynamic j = jsonDecode(rawBody);
-        if (j is Map) {
-          decoded = Map<String, dynamic>.from(j);
-        }
-      }
-      decoded['_http_status'] = resp.statusCode;
-      if (resp.statusCode >= 400 && decoded['ok'] == null) {
-        decoded['ok'] = false;
-      }
-      return decoded;
-    } finally {
-      client.close(force: false);
-    }
-  }
-
-  Future<HyprHealthInfo> checkHealth([String? overrideUrl]) async {
-    if (overrideUrl != null) {
-      baseUrl = normalizeBaseUrl(overrideUrl);
-    }
-    try {
-      final res = await _requestJson(
-        'GET',
-        '/api/v1/health',
-        timeout: const Duration(seconds: 2),
-        includeAuth: false,
-      );
-      if (res['ok'] == true &&
-          res['service'] == 'quickshell-ai-mobile-bridge') {
-        final h = (res['hostname'] ?? HyprTheme.defaultHostname).toString();
-        final u = (res['username'] ?? HyprTheme.defaultLinuxUser).toString();
-        hostname = h;
-        return HyprHealthInfo(
-          ok: true,
-          hostname: h,
-          username: u,
-          authMode: (res['auth_mode'] ?? 'linux_pam').toString(),
-          version: (res['version'] ?? '1.1.0').toString(),
-          busy: res['busy'] == true,
-        );
-      }
-      return HyprHealthInfo(
-        ok: false,
-        error: (res['error'] ?? 'Unexpected server response').toString(),
-      );
-    } catch (e) {
-      return HyprHealthInfo(
-        ok: false,
-        error: 'Cannot reach $baseUrl',
-      );
-    }
-  }
-
-  /// Probes a single IP:port for the Quickshell / HyprLink service.
-  static Future<DiscoveredHost?> _probeHostIp(
-    String ip, {
-    int port = HyprTheme.defaultPort,
-    Duration timeout = const Duration(milliseconds: 420),
-  }) async {
-    final sw = Stopwatch()..start();
-    final client = HttpClient();
-    client.connectionTimeout = timeout;
-    try {
-      final uri = Uri.parse('http://$ip:$port/api/v1/health');
-      final req = await client.getUrl(uri).timeout(timeout);
-      req.headers.set(HttpHeaders.acceptHeader, 'application/json');
       final resp = await req.close().timeout(timeout);
-      if (resp.statusCode != 200) return null;
-      final body = await resp.transform(utf8.decoder).join().timeout(timeout);
-      final data = jsonDecode(body);
-      if (data is Map && data['service'] == 'quickshell-ai-mobile-bridge') {
-        sw.stop();
-        return DiscoveredHost(
-          ip: ip,
-          port: port,
-          baseUrl: 'http://$ip:$port',
-          hostname: (data['hostname'] ?? 'arch-linux').toString(),
-          username: (data['username'] ?? 'user').toString(),
-          version: (data['version'] ?? '1.1.0').toString(),
-          latencyMs: sw.elapsedMilliseconds,
-        );
+      final text = await resp.transform(utf8.decoder).join().timeout(timeout);
+      final decoded = text.trim().isEmpty ? <String, dynamic>{} : jsonDecode(text);
+      final map = decoded is Map ? Map<String, dynamic>.from(decoded) : <String, dynamic>{};
+      map['_status'] = resp.statusCode;
+      if (resp.statusCode >= 400) map['ok'] = false;
+      return map;
+    } on HandshakeException {
+      if (session.certPin.isNotEmpty && lastFingerprint.isNotEmpty && lastFingerprint != session.certPin) {
+        throw CertificateMismatch(lastFingerprint);
       }
+      rethrow;
+    }
+  }
+
+  void _headers(HttpClientRequest req) {
+    req.headers.set(HttpHeaders.acceptHeader, 'application/json');
+    if (session.token.isNotEmpty) req.headers.set(HttpHeaders.authorizationHeader, 'Bearer ${session.token}');
+    if (shellToken.isNotEmpty) req.headers.set('X-Shell-Token', shellToken);
+  }
+
+  Future<Uint8List?> getBytes(String path, {Map<String, String>? query, Duration timeout = const Duration(seconds: 60)}) async {
+    var uri = Uri.parse('${session.baseUrl}$path');
+    if (query != null) uri = uri.replace(queryParameters: query);
+    try {
+      final req = await _http.getUrl(uri).timeout(timeout);
+      _headers(req);
+      final resp = await req.close().timeout(timeout);
+      if (resp.statusCode != 200) {
+        await resp.drain<void>();
+        return null;
+      }
+      final builder = BytesBuilder(copy: false);
+      await for (final chunk in resp.timeout(timeout)) {
+        builder.add(chunk);
+      }
+      return builder.takeBytes();
+    } on HandshakeException {
+      return null;
+    } on SocketException {
+      return null;
+    } on TimeoutException {
+      return null;
+    }
+  }
+
+  // ---------------------------------------------------------------- login
+  /// Probes a host without trusting it yet; returns the health info and certificate fingerprint.
+  static Future<DiscoveredHost?> probe(String baseUrl, {Duration timeout = const Duration(milliseconds: 900)}) async {
+    final url = normalizeBaseUrl(baseUrl);
+    if (url.isEmpty) return null;
+    final api = HyprApiClient(StoredSession(baseUrl: url));
+    final client = api._client(pinned: false)..connectionTimeout = timeout;
+    final sw = Stopwatch()..start();
+    try {
+      final req = await client.getUrl(Uri.parse('$url/api/v1/health')).timeout(timeout);
+      final resp = await req.close().timeout(timeout);
+      final data = jsonDecode(await resp.transform(utf8.decoder).join().timeout(timeout));
+      if (data is! Map || data['service'] != 'quickshell-ai-mobile-bridge') return null;
+      return DiscoveredHost(
+        ip: Uri.parse(url).host,
+        baseUrl: url,
+        hostname: (data['hostname'] ?? '').toString(),
+        username: (data['username'] ?? '').toString(),
+        fingerprint: api.lastFingerprint,
+        latencyMs: sw.elapsedMilliseconds,
+      );
     } catch (_) {
       return null;
     } finally {
       client.close(force: true);
     }
-    return null;
   }
 
-  /// Automatically scans the local Wi-Fi / LAN `/24` subnet(s) on port 8765
-  /// to discover all devices supporting the HyprLink / Quickshell bridge.
-  Future<List<DiscoveredHost>> scanLocalNetwork({
-    void Function(double progress, List<DiscoveredHost> found)? onProgress,
-  }) async {
-    final Set<String> prefixes = <String>{};
-
-    // 1. Detect active local IPv4 network interfaces on the phone/device
-    try {
-      final interfaces = await NetworkInterface.list(
-        type: InternetAddressType.IPv4,
-        includeLoopback: false,
-      );
-      for (final iface in interfaces) {
-        for (final addr in iface.addresses) {
-          final parts = addr.address.split('.');
-          if (parts.length == 4 && !addr.address.startsWith('127.')) {
-            prefixes.add('${parts[0]}.${parts[1]}.${parts[2]}');
-          }
-        }
-      }
-    } catch (_) {}
-
-    // 2. Also include the currently configured URL's subnet + known home subnets
-    final currentUri = Uri.tryParse(normalizeBaseUrl(baseUrl));
-    if (currentUri != null) {
-      final hp = currentUri.host.split('.');
-      if (hp.length == 4 && !currentUri.host.startsWith('127.')) {
-        prefixes.add('${hp[0]}.${hp[1]}.${hp[2]}');
+  /// Scans the phone's /24 networks for bridges on the default port.
+  static Future<List<DiscoveredHost>> scan({String? hint}) async {
+    final prefixes = <String>{};
+    for (final iface in await NetworkInterface.list(type: InternetAddressType.IPv4)) {
+      for (final addr in iface.addresses) {
+        final p = addr.address.split('.');
+        if (p.length == 4 && !addr.isLoopback) prefixes.add('${p[0]}.${p[1]}.${p[2]}');
       }
     }
-    if (prefixes.isEmpty) {
-      prefixes.add('192.168.179');
-      prefixes.add('192.168.50');
-    }
-
-    final Map<String, DiscoveredHost> discovered = {};
-
-    // Fast priority check on current host & common low host IDs first
-    final priorityIps = <String>[
-      if (currentUri != null && currentUri.host.isNotEmpty) currentUri.host,
-      for (final p in prefixes) ...[
-        '$p.9',
-        '$p.181',
-        '$p.131',
-        '$p.1',
-        '$p.2',
-        '$p.10',
-        '$p.20',
-        '$p.100',
-      ],
+    final ips = <String>[
+      if (hint != null && Uri.tryParse(hint)?.host.isNotEmpty == true) Uri.parse(hint).host,
+      for (final p in prefixes)
+        for (var i = 1; i < 255; i++) '$p.$i',
     ];
-
-    final prioResults = await Future.wait(
-      priorityIps.toSet().map((ip) => _probeHostIp(ip)),
-    );
-    for (final h in prioResults) {
-      if (h != null) {
-        discovered[h.baseUrl] = h;
+    final found = <String, DiscoveredHost>{};
+    for (var i = 0; i < ips.length; i += 48) {
+      final batch = ips.sublist(i, (i + 48).clamp(0, ips.length));
+      for (final host in await Future.wait(batch.map((ip) => probe('$ip:${HyprTheme.defaultPort}', timeout: const Duration(milliseconds: 500))))) {
+        if (host != null) found[host.baseUrl] = host;
       }
     }
-    if (onProgress != null) {
-      onProgress(0.15, discovered.values.toList());
-    }
-
-    // Full /24 sweep in parallel batches of 42 IPs
-    final allIps = <String>[];
-    for (final prefix in prefixes) {
-      for (int i = 1; i <= 254; i++) {
-        allIps.add('$prefix.$i');
-      }
-    }
-
-    const int batchSize = 42;
-    for (int start = 0; start < allIps.length; start += batchSize) {
-      final end = (start + batchSize < allIps.length)
-          ? start + batchSize
-          : allIps.length;
-      final batch = allIps.sublist(start, end);
-      final results = await Future.wait(
-        batch.map(
-          (ip) => _probeHostIp(
-            ip,
-            timeout: const Duration(milliseconds: 350),
-          ),
-        ),
-      );
-      for (final h in results) {
-        if (h != null) {
-          discovered[h.baseUrl] = h;
-        }
-      }
-      if (onProgress != null) {
-        onProgress(end / allIps.length, discovered.values.toList());
-      }
-    }
-
-    final sorted = discovered.values.toList()
-      ..sort((a, b) => a.latencyMs.compareTo(b.latencyMs));
-    return sorted;
+    return found.values.toList()..sort((a, b) => a.latencyMs.compareTo(b.latencyMs));
   }
 
-  Future<Map<String, dynamic>> loginWithPam({
-    required String serverUrl,
-    required String linuxUsername,
-    required String linuxPassword,
+  /// Logs in with the Linux account. The certificate seen during this login gets pinned.
+  Future<Map<String, dynamic>> login({
+    required String baseUrl,
+    required String username,
+    required String password,
+    required String expectedFingerprint,
   }) async {
-    baseUrl = normalizeBaseUrl(serverUrl);
-    username = linuxUsername.trim();
-    final res = await _requestJson(
-      'POST',
-      '/api/v1/auth/login',
-      body: {
-        'username': username,
-        'password': linuxPassword,
-      },
-      includeAuth: false,
-      timeout: const Duration(seconds: 10),
-    );
-    if (res['ok'] == true && res['token'] != null) {
-      token = res['token'].toString();
-      hostname = (res['hostname'] ?? hostname).toString();
-      username = (res['username'] ?? username).toString();
-      await HyprSessionStore.save(
-        baseUrl: baseUrl,
-        username: username,
-        token: token,
-        hostname: hostname,
-      );
+    session = session.copyWith(baseUrl: normalizeBaseUrl(baseUrl), username: username.trim(), token: '', certPin: '');
+    _allowUnpinned = true;
+    try {
+      final res = await request('POST', '/api/v1/auth/login', body: {'username': username.trim(), 'password': password});
+      if (res['ok'] == true && res['token'] != null) {
+        if (expectedFingerprint.isNotEmpty && lastFingerprint != expectedFingerprint) {
+          return {'ok': false, 'error': 'Zertifikat hat sich während der Anmeldung geändert.'};
+        }
+        session = session.copyWith(
+          token: res['token'].toString(),
+          hostname: (res['hostname'] ?? '').toString(),
+          certPin: lastFingerprint,
+        );
+        await SessionStore.save(session);
+      }
+      return res;
+    } finally {
+      _allowUnpinned = false;
     }
-    return res;
   }
 
-  Future<void> logout({bool revokeAll = false}) async {
-    if (revokeAll && token.isNotEmpty) {
+  Future<void> logout({bool everywhere = false}) async {
+    if (everywhere) {
       try {
-        await _requestJson('POST', '/api/v1/auth/logout', body: {});
+        await request('POST', '/api/v1/auth/logout', body: {});
       } catch (_) {}
     }
-    token = '';
     shellToken = '';
-    await HyprSessionStore.clear();
+    session = session.copyWith(token: '', certPin: '');
+    await SessionStore.save(session);
   }
 
-  Future<HyprAiState> fetchStatus() async {
-    final res = await _requestJson(
-      'GET',
-      '/api/v1/status',
-      timeout: const Duration(seconds: 15),
-    );
-    if (res['_http_status'] == 401) {
-      throw const HttpException('UNAUTHORIZED');
-    }
-    if (res['theme'] is Map) {
-      HyprTheme.applyServerPalette(
-        Map<String, dynamic>.from(res['theme'] as Map),
-      );
-    }
-    return HyprAiState.fromJson(res);
+  Future<void> rememberSshKey(String key) async {
+    session = session.copyWith(sshKey: key.trim());
+    await SessionStore.save(session);
   }
 
-  Future<void> syncDesktopTheme() async {
+  // ------------------------------------------------------------ assistant
+  Future<HyprAiState> fetchStatus() async => HyprAiState.fromJson(await request('GET', '/api/v1/status'));
+
+  Future<Map<String, dynamic>> fetchLive(Map<String, String> phone) =>
+      request('GET', '/api/v1/live', query: phone, timeout: const Duration(seconds: 8));
+
+  Future<Map<String, dynamic>> sendChat(String prompt, String sessionId) => request('POST', '/api/v1/chat',
+      body: {'prompt': prompt, 'async': true, if (sessionId.isNotEmpty) 'session_id': sessionId});
+
+  Future<HyprAiState> sessionAction(String action, {String? id}) async =>
+      HyprAiState.fromJson(await request('POST', '/api/v1/sessions', body: {'action': action, 'id': ?id}));
+
+  Future<List<ChatSessionInfo>> searchSessions(String q) async =>
+      ChatSessionInfo.listFrom((await request('GET', '/api/v1/sessions', query: {'q': q}))['sessions']);
+
+  Future<HyprAiState> updateConfig(Map<String, dynamic> patch) async =>
+      HyprAiState.fromJson(await request('POST', '/api/v1/config', body: patch));
+
+  Future<HyprAiState> syncModels() async =>
+      HyprAiState.fromJson(await request('POST', '/api/v1/models/fetch', body: {}, timeout: const Duration(seconds: 50)));
+
+  Future<List<Map<String, dynamic>>> fetchMemories() async => _maps((await request('GET', '/api/v1/memory'))['memories']);
+
+  Future<void> saveMemory(String title, String content) => request('POST', '/api/v1/memory', body: {'title': title, 'content': content});
+
+  Future<void> deleteMemory(String filename) => request('POST', '/api/v1/memory/delete', body: {'filename': filename});
+
+  // ---------------------------------------------------------------- input
+  Future<void> sendMouse({double dx = 0, double dy = 0, double scrollY = 0, String button = '', String action = 'click', double? normX, double? normY}) async {
     try {
-      final res = await _requestJson(
-        'GET',
-        '/api/v1/theme',
-        timeout: const Duration(seconds: 5),
-      );
-      if (res['theme'] is Map) {
-        HyprTheme.applyServerPalette(
-          Map<String, dynamic>.from(res['theme'] as Map),
-        );
-      }
+      await request('POST', '/api/v1/input/mouse', timeout: const Duration(seconds: 3), body: {
+        if (dx != 0) 'dx': dx,
+        if (dy != 0) 'dy': dy,
+        if (scrollY != 0) 'scroll_y': scrollY,
+        if (button.isNotEmpty) ...{'button': button, 'action': action},
+        'norm_x': ?normX,
+        'norm_y': ?normY,
+      });
     } catch (_) {}
   }
 
-  Future<Map<String, dynamic>> fetchLive({
-    int? battery,
-    bool? charging,
-    String? model,
-  }) async {
-    final query = <String, String>{};
-    if (battery != null && battery >= 0) query['battery'] = battery.toString();
-    if (charging != null) query['charging'] = charging ? '1' : '0';
-    if (model != null && model.isNotEmpty) query['model'] = model;
-    return _requestJson(
-      'GET',
-      '/api/v1/live',
-      query: query.isEmpty ? null : query,
-      timeout: const Duration(seconds: 6),
-    );
-  }
-
-  Future<Map<String, dynamic>> sendChatAsync({
-    required String prompt,
-    String? sessionId,
-    String? provider,
-    String? model,
-    bool? screenContext,
-    bool? attachScreenshot,
-    bool? systemActions,
-    bool kdeNotify = false,
-  }) async {
-    final Map<String, dynamic> payload = {
-      'prompt': prompt,
-      'async': true,
-      'kde_notify': kdeNotify,
-      if (sessionId != null && sessionId.isNotEmpty) 'session_id': sessionId,
-    };
-    if (provider != null) payload['provider'] = provider;
-    if (model != null) payload['model'] = model;
-    if (screenContext != null) payload['screen_context'] = screenContext;
-    if (attachScreenshot != null) {
-      payload['attach_screenshot'] = attachScreenshot;
-    }
-    if (systemActions != null) payload['system_actions'] = systemActions;
-
-    return _requestJson(
-      'POST',
-      '/api/v1/chat',
-      body: payload,
-      timeout: const Duration(seconds: 30),
-    );
-  }
-
-  Future<List<ChatSessionInfo>> searchSessions(String query) async {
-    final res = await _requestJson(
-      'GET',
-      '/api/v1/sessions',
-      query: {'q': query},
-    );
-    return ChatSessionInfo.listFrom(res['sessions']);
-  }
-
-  Future<HyprAiState> sessionAction(
-    String action, {
-    String? id,
-    String? title,
-  }) async {
-    final res = await _requestJson(
-      'POST',
-      '/api/v1/sessions',
-      body: {
-        'action': action,
-        if (id != null) 'id': id,
-        if (title != null) 'title': title,
-      },
-    );
-    return HyprAiState.fromJson(res);
-  }
-
-  Future<HyprAiState> clearChat() async {
-    final res = await _requestJson('POST', '/api/v1/clear', body: {});
-    return HyprAiState.fromJson(res);
-  }
-
-  Future<HyprAiState> updateConfig(Map<String, dynamic> patch) async {
-    final res = await _requestJson(
-      'POST',
-      '/api/v1/config',
-      body: patch,
-      timeout: const Duration(seconds: 15),
-    );
-    return HyprAiState.fromJson(res);
-  }
-
-  Future<HyprAiState> syncModels() async {
-    final res = await _requestJson(
-      'POST',
-      '/api/v1/models/fetch',
-      body: {},
-      timeout: const Duration(seconds: 50),
-    );
-    return HyprAiState.fromJson(res);
-  }
-
-  // ---------------------------------------------------------------------------
-  // AI Markdown Memory (`~/ai-memory/`)
-  // ---------------------------------------------------------------------------
-  Future<Map<String, dynamic>> fetchMemories() async {
-    return _requestJson('GET', '/api/v1/memory');
-  }
-
-  Future<Map<String, dynamic>> saveMemory({
-    required String title,
-    required String content,
-  }) async {
-    return _requestJson(
-      'POST',
-      '/api/v1/memory',
-      body: {'title': title, 'content': content},
-    );
-  }
-
-  Future<Map<String, dynamic>> deleteMemory(String filename) async {
-    return _requestJson(
-      'POST',
-      '/api/v1/memory/delete',
-      body: {'filename': filename},
-    );
-  }
-
-  // ---------------------------------------------------------------------------
-  // KDE Connect Replacement: Mouse & Keyboard Input (Persistent Keep-Alive)
-  // ---------------------------------------------------------------------------
-  Future<void> _postInputFast(
-    String path,
-    Map<String, dynamic> body,
-  ) async {
-    final uri = _buildUri(path);
-    final req = await _inputHttpClient.postUrl(uri);
-    req.persistentConnection = true;
-    req.headers.set(
-      HttpHeaders.contentTypeHeader,
-      'application/json; charset=utf-8',
-    );
-    if (token.isNotEmpty) {
-      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
-    }
-    final payloadBytes = utf8.encode(jsonEncode(body));
-    req.contentLength = payloadBytes.length;
-    req.add(payloadBytes);
-    final resp = await req.close().timeout(const Duration(seconds: 2));
-    await resp.drain<void>();
-  }
-
-  Future<void> sendMouse({
-    double dx = 0,
-    double dy = 0,
-    double scrollY = 0,
-    double scrollX = 0,
-    String button = '',
-    String action = 'click',
-    double? normX,
-    double? normY,
-  }) async {
+  Future<void> sendKeyboard({String? text, String? key, List<String> mods = const [], bool enter = false}) async {
     try {
-      await _postInputFast(
-        '/api/v1/input/mouse',
-        {
-          if (dx != 0) 'dx': dx,
-          if (dy != 0) 'dy': dy,
-          if (scrollY != 0) 'scroll_y': scrollY,
-          if (scrollX != 0) 'scroll_x': scrollX,
-          if (button.isNotEmpty) 'button': button,
-          if (button.isNotEmpty) 'action': action,
-          if (normX != null) 'norm_x': normX,
-          if (normY != null) 'norm_y': normY,
-        },
-      );
+      await request('POST', '/api/v1/input/keyboard', timeout: const Duration(seconds: 5), body: {
+        if (text != null && text.isNotEmpty) 'text': text,
+        if (key != null && key.isNotEmpty) 'key': key,
+        if (mods.isNotEmpty) 'mods': mods,
+        if (enter) 'enter': true,
+      });
     } catch (_) {}
   }
 
-  Future<void> sendKeyboard({
-    String? text,
-    String? key,
-    List<String> mods = const [],
-    bool enter = false,
-  }) async {
-    try {
-      await _postInputFast(
-        '/api/v1/input/keyboard',
-        {
-          if (text != null && text.isNotEmpty) 'text': text,
-          if (key != null && key.isNotEmpty) 'key': key,
-          if (mods.isNotEmpty) 'mods': mods,
-          if (enter) 'enter': true,
-        },
-      );
-    } catch (_) {}
-  }
+  // ---------------------------------------------------- files & clipboard
+  Future<Map<String, dynamic>> listFiles([String? dir]) =>
+      request('GET', '/api/v1/files', query: (dir != null && dir.isNotEmpty) ? {'dir': dir} : null);
 
-  // ---------------------------------------------------------------------------
-  // KDE Connect Replacement: File Sharing & Clipboard
-  // ---------------------------------------------------------------------------
-  Future<Map<String, dynamic>> listFiles({String? dir}) async {
-    return _requestJson(
-      'GET',
-      '/api/v1/files',
-      query: (dir != null && dir.isNotEmpty) ? {'dir': dir} : null,
-      timeout: const Duration(seconds: 10),
-    );
-  }
+  Future<Map<String, dynamic>> uploadFile(String name, Uint8List bytes, {bool open = false}) => request('POST', '/api/v1/files/upload',
+      body: {'filename': name, 'data_base64': base64Encode(bytes), 'open': open}, timeout: const Duration(seconds: 90));
 
-  Future<Map<String, dynamic>> uploadFile({
-    required String filename,
-    Uint8List? bytes,
-    String? textContent,
-    bool openAfterUpload = false,
-  }) async {
-    final body = <String, dynamic>{
-      'filename': filename,
-      'open': openAfterUpload,
-    };
-    if (bytes != null) {
-      body['data_base64'] = base64Encode(bytes);
-    }
-    if (textContent != null) {
-      body['text'] = textContent;
-    }
-    return _requestJson(
-      'POST',
-      '/api/v1/files/upload',
-      body: body,
-      timeout: const Duration(seconds: 40),
-    );
-  }
+  Future<Uint8List?> downloadFile(String path) => getBytes('/api/v1/files/download', query: {'path': path});
 
-  Future<Uint8List?> downloadFileBytes(String remotePath) async {
-    final client = HttpClient();
-    client.connectionTimeout = const Duration(seconds: 15);
-    try {
-      final uri = _buildUri('/api/v1/files/download', {'path': remotePath});
-      final req = await client.getUrl(uri);
-      if (token.isNotEmpty) {
-        req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
-      }
-      if (shellToken.isNotEmpty) {
-        req.headers.set('X-Shell-Token', shellToken);
-      }
-      final resp = await req.close().timeout(const Duration(seconds: 30));
-      if (resp.statusCode == 200) {
-        final builder = BytesBuilder(copy: false);
-        await for (final chunk in resp) {
-          builder.add(chunk);
-        }
-        return builder.takeBytes();
-      }
-    } catch (_) {
-      // Fallback to POST JSON base64 download below
-    } finally {
-      client.close(force: false);
-    }
+  Future<Uint8List?> downloadPushedFile(String id) => getBytes('/api/v1/push/file', query: {'id': id});
 
-    try {
-      final res = await _requestJson(
-        'POST',
-        '/api/v1/files/download',
-        body: {'path': remotePath},
-        timeout: const Duration(seconds: 35),
-      );
-      if (res['ok'] == true && res['data_base64'] != null) {
-        return base64Decode(res['data_base64'].toString());
-      }
-    } catch (_) {}
-    return null;
-  }
+  Future<Map<String, dynamic>> openOnDesktop(String path) => request('POST', '/api/v1/files/open', body: {'path': path});
 
-  Future<String?> downloadFileToDevice(
-    String remotePath,
-    String fileName,
-  ) async {
-    final bytes = await downloadFileBytes(remotePath);
-    if (bytes == null) return null;
+  Future<Map<String, dynamic>> shareToDesktop({String? text, String? subject, String? filename, Uint8List? bytes, bool open = true}) =>
+      request('POST', '/api/v1/share', timeout: const Duration(seconds: 90), body: {
+        'open_on_desktop': open,
+        if (text != null && text.trim().isNotEmpty) 'text': text.trim(),
+        if (subject != null && subject.trim().isNotEmpty) 'subject': subject.trim(),
+        'filename': ?filename,
+        if (bytes != null) 'data_base64': base64Encode(bytes),
+      });
 
-    final safeName = fileName.replaceAll(RegExp(r'[^a-zA-Z0-9._ -]'), '_');
-    final targetDirs = <String>[
-      '/storage/emulated/0/Download/HyprLink',
-      '/storage/emulated/0/Download',
-      '/sdcard/Download/HyprLink',
-      '/sdcard/Download',
-      if (Platform.environment['HOME'] != null)
-        '${Platform.environment['HOME']}/Downloads',
-      '/data/user/0/dev.matjeschk.hyprlink/files',
-      Directory.systemTemp.path,
-    ];
+  Future<Map<String, dynamic>> fetchClipboard() => request('GET', '/api/v1/clipboard');
 
-    for (final d in targetDirs) {
-      try {
-        final dir = Directory(d);
-        if (!await dir.exists()) {
-          await dir.create(recursive: true);
-        }
-        final out = File('${dir.path}/$safeName');
-        await out.writeAsBytes(bytes, flush: true);
-        return out.path;
-      } catch (_) {
-        continue;
-      }
-    }
-    return null;
-  }
+  Future<Map<String, dynamic>> clipboardAction(String action, [String? id]) =>
+      request('POST', '/api/v1/clipboard', body: {'action': action, 'id': ?id});
 
-  Future<Map<String, dynamic>> openOnDesktop(String pathOrUrl) async {
-    return _requestJson(
-      'POST',
-      '/api/v1/files/open',
-      body: {'path': pathOrUrl},
-      timeout: const Duration(seconds: 6),
-    );
-  }
+  Future<Map<String, dynamic>> sendClipboard(String text) => request('POST', '/api/v1/clipboard', body: {'text': text});
 
-  Future<Map<String, dynamic>> shareToDesktop({
-    String? text,
-    String? subject,
-    String? filename,
-    Uint8List? bytes,
-    bool openOnDesktop = true,
-  }) async {
-    final body = <String, dynamic>{
-      'open_on_desktop': openOnDesktop,
-      if (text != null && text.trim().isNotEmpty) 'text': text.trim(),
-      if (subject != null && subject.trim().isNotEmpty)
-        'subject': subject.trim(),
-      if (filename != null && filename.trim().isNotEmpty)
-        'filename': filename.trim(),
-      if (bytes != null) 'data_base64': base64Encode(bytes),
-    };
-    return _requestJson(
-      'POST',
-      '/api/v1/share',
-      body: body,
-      timeout: const Duration(seconds: 35),
-    );
-  }
-
-  Future<String> getDesktopClipboard() async {
-    final res = await _requestJson('GET', '/api/v1/clipboard');
-    return (res['text'] ?? '').toString();
-  }
-
-  Future<Map<String, dynamic>> fetchClipboardData() async {
-    return _requestJson('GET', '/api/v1/clipboard');
-  }
-
-  Future<Map<String, dynamic>> manageClipboardEntry({
-    required String action,
-    String? id,
-  }) async {
-    return _requestJson(
-      'POST',
-      '/api/v1/clipboard',
-      body: {
-        'action': action,
-        if (id != null && id.isNotEmpty) 'id': id,
-      },
-    );
-  }
-
-  Future<bool> sendDesktopClipboard(String text, {bool notify = true}) async {
-    final res = await _requestJson(
-      'POST',
-      '/api/v1/clipboard',
-      body: {'text': text, 'notify': notify},
-    );
-    return res['ok'] == true;
-  }
-
-  // ---------------------------------------------------------------------------
-  // Safe Desktop Actions & 2-Factor (PAM + SSH Key) Full Shell Vault
-  // ---------------------------------------------------------------------------
-  Future<Map<String, dynamic>> runSafeDesktopAction(String action) async {
-    final res = await _requestJson(
-      'POST',
-      '/api/v1/desktop/action',
-      body: {'action': action},
-      timeout: const Duration(seconds: 8),
-    );
-    if (res['theme'] is Map) {
-      HyprTheme.applyServerPalette(
-        Map<String, dynamic>.from(res['theme'] as Map),
-      );
-    }
+  // ------------------------------------------------------------- desktop
+  Future<Map<String, dynamic>> desktopAction(String action) async {
+    final res = await request('POST', '/api/v1/desktop/action', body: {'action': action});
+    if (res['theme'] is Map) HyprTheme.applyServerPalette(Map<String, dynamic>.from(res['theme'] as Map));
     return res;
   }
 
-  Future<Map<String, dynamic>> fetchMediaState() async {
-    return _requestJson(
-      'GET',
-      '/api/v1/media',
-      timeout: const Duration(seconds: 5),
-    );
-  }
+  Future<Map<String, dynamic>> fetchMedia() => request('GET', '/api/v1/media', timeout: const Duration(seconds: 5));
 
-  Future<Map<String, dynamic>> controlMedia({
-    int? volume,
-    String? action,
-  }) async {
-    return _requestJson(
-      'POST',
-      '/api/v1/media',
-      body: {
-        if (volume != null) 'volume': volume,
-        if (action != null && action.isNotEmpty) 'action': action,
-      },
-      timeout: const Duration(seconds: 5),
-    );
-  }
+  Future<Map<String, dynamic>> controlMedia({int? volume, String? action}) =>
+      request('POST', '/api/v1/media', body: {'volume': ?volume, if (action != null && action.isNotEmpty) 'action': action});
 
-  Future<Map<String, dynamic>> fetchWindowsAndProcesses() async {
-    return _requestJson(
-      'GET',
-      '/api/v1/windows',
-      timeout: const Duration(seconds: 6),
-    );
-  }
+  Future<int> fetchBrightness() async => ((await request('GET', '/api/v1/display'))['brightness'] as num?)?.toInt() ?? -1;
 
-  Future<Map<String, dynamic>> windowOrProcessAction({
-    required String action,
-    String? address,
-    int? workspace,
-    int? pid,
-    bool force = false,
-  }) async {
-    return _requestJson(
-      'POST',
-      '/api/v1/windows/action',
-      body: {
-        'action': action,
-        if (address != null && address.isNotEmpty) 'address': address,
-        if (workspace != null) 'workspace': workspace,
-        if (pid != null) 'pid': pid,
-        'force': force,
-      },
-      timeout: const Duration(seconds: 6),
-    );
-  }
+  Future<void> setBrightness(int value) => request('POST', '/api/v1/display', body: {'brightness': value});
 
-  Future<Map<String, dynamic>> fetchShellSessionState() async {
-    return _requestJson('GET', '/api/v1/shell/state');
-  }
+  Future<Map<String, dynamic>> fetchWindows() => request('GET', '/api/v1/windows');
 
-  Future<Map<String, dynamic>> clearShellSession() async {
-    return _requestJson(
-      'POST',
-      '/api/v1/shell/clear',
-      body: {
-        if (shellToken.isNotEmpty) 'shell_token': shellToken,
-      },
-    );
-  }
+  Future<Map<String, dynamic>> windowAction(String action, {String? address, int? workspace, int? pid}) =>
+      request('POST', '/api/v1/windows/action', body: {'action': action, 'address': ?address, 'workspace': ?workspace, 'pid': ?pid});
 
-  Future<void> persistSshKey(String sshKey) async {
-    final trimmed = sshKey.trim();
-    if (trimmed.isEmpty) return;
-    savedSshKey = trimmed;
-    await HyprSessionStore.saveSshKey(trimmed);
-  }
+  Future<Map<String, dynamic>> fetchSystem() => request('GET', '/api/v1/system');
 
-  Future<Map<String, dynamic>> unlockShellVault({
-    required String linuxPassword,
-    required String sshKey,
-  }) async {
-    final effectiveKey = sshKey.trim();
-    if (effectiveKey.isNotEmpty) {
-      savedSshKey = effectiveKey;
-      await HyprSessionStore.saveSshKey(effectiveKey);
-    }
-    final res = await _requestJson(
-      'POST',
-      '/api/v1/shell/unlock',
-      body: {
-        'username': username,
-        'password': linuxPassword,
-        'ssh_key': effectiveKey,
-      },
-      timeout: const Duration(seconds: 10),
-    );
-    if (res['ok'] == true && res['shell_token'] != null) {
-      shellToken = res['shell_token'].toString();
-      await HyprSessionStore.save(
-        baseUrl: baseUrl,
-        username: username,
-        token: token,
-        hostname: hostname,
-        shellToken: shellToken,
-        sshKey: savedSshKey,
-      );
-    }
+  Future<Uint8List?> screenshot() => getBytes('/api/v1/screenshot.jpg', timeout: const Duration(seconds: 15));
+
+  // --------------------------------------------------------------- vault
+  Future<Map<String, dynamic>> shellState() => request('GET', '/api/v1/shell/state');
+
+  Future<Map<String, dynamic>> unlockVault(String password, String sshKey) async {
+    final res = await request('POST', '/api/v1/shell/unlock', body: {'username': session.username, 'password': password, 'ssh_key': sshKey});
+    if (res['ok'] == true) shellToken = res['shell_token'].toString();
     return res;
   }
 
-  /// Unlocks the vault with a biometric-protected device secret instead of
-  /// Linux password + SSH key.
-  Future<Map<String, dynamic>> unlockShellVaultWithDevice({
-    required String deviceId,
-    required String deviceSecret,
-  }) async {
-    final res = await _requestJson(
-      'POST',
-      '/api/v1/shell/unlock',
-      body: {'device_id': deviceId, 'device_secret': deviceSecret},
-      timeout: const Duration(seconds: 10),
-    );
-    if (res['ok'] == true && res['shell_token'] != null) {
-      shellToken = res['shell_token'].toString();
-    }
+  Future<Map<String, dynamic>> unlockVaultWithDevice(String deviceId, String secret) async {
+    final res = await request('POST', '/api/v1/shell/unlock', body: {'device_id': deviceId, 'device_secret': secret});
+    if (res['ok'] == true) shellToken = res['shell_token'].toString();
     return res;
   }
 
-  /// Registers this phone for biometric quick unlock (vault must be unlocked).
-  Future<Map<String, dynamic>> enrollVaultDevice() async {
-    return _requestJson(
-      'POST',
-      '/api/v1/vault/enroll',
-      body: {'name': 'HyprLink (${Platform.operatingSystem})'},
-    );
+  Future<Map<String, dynamic>> enrollVaultDevice() => request('POST', '/api/v1/vault/enroll', body: {'name': 'HyprLink (Android)'});
+
+  Future<void> revokeVaultDevice(String deviceId) async {
+    try {
+      await request('POST', '/api/v1/vault/revoke', body: {'device_id': deviceId});
+    } catch (_) {}
   }
 
-  Future<Map<String, dynamic>> revokeVaultDevice(String deviceId) async {
+  Future<void> lockVault() async {
     try {
-      return await _requestJson(
-        'POST',
-        '/api/v1/vault/revoke',
-        body: {'device_id': deviceId},
-      );
-    } catch (_) {
-      return {'ok': false};
-    }
-  }
-
-  Future<void> lockShellVault() async {
-    try {
-      await _requestJson('POST', '/api/v1/shell/lock', body: {});
+      await request('POST', '/api/v1/shell/lock', body: {});
     } catch (_) {}
     shellToken = '';
-    await HyprSessionStore.save(
-      baseUrl: baseUrl,
-      username: username,
-      token: token,
-      hostname: hostname,
-      shellToken: '',
-      sshKey: savedSshKey,
-    );
   }
 
-  Future<Map<String, dynamic>> runCommand(
-    String command, {
-    String? cwd,
-    int timeoutSeconds = 25,
-  }) async {
-    return _requestJson(
-      'POST',
-      '/api/v1/command',
-      body: {
-        'command': command,
-        if (cwd != null && cwd.isNotEmpty) 'cwd': cwd,
-        if (shellToken.isNotEmpty) 'shell_token': shellToken,
-        'timeout': timeoutSeconds,
-      },
-      timeout: Duration(seconds: timeoutSeconds + 5),
-    );
-  }
-
-  Future<Map<String, dynamic>> fetchSystemInfo() async {
-    return _requestJson(
-      'GET',
-      '/api/v1/system',
-      timeout: const Duration(seconds: 10),
-    );
-  }
-
-  Future<Map<String, dynamic>> fetchCalendar() async {
-    return _requestJson(
-      'GET',
-      '/api/v1/calendar',
-      timeout: const Duration(seconds: 25),
-    );
-  }
-
-  Future<Uint8List?> fetchScreenshotBytes() async {
-    final client = HttpClient();
-    client.connectionTimeout = const Duration(seconds: 10);
-    try {
-      final uri = _buildUri('/api/v1/screenshot.jpg');
-      final req = await client.getUrl(uri);
-      if (token.isNotEmpty) {
-        req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
-      }
-      final resp = await req.close().timeout(const Duration(seconds: 12));
-      if (resp.statusCode != 200) {
-        return null;
-      }
-      final builder = BytesBuilder(copy: false);
-      await for (final chunk in resp) {
-        builder.add(chunk);
-      }
-      return builder.takeBytes();
-    } catch (_) {
-      return null;
-    } finally {
-      client.close(force: false);
-    }
-  }
+  Future<Map<String, dynamic>> runCommand(String command) =>
+      request('POST', '/api/v1/command', body: {'command': command, 'timeout': 25}, timeout: const Duration(seconds: 32));
 }

@@ -108,106 +108,12 @@ class HyprTheme {
   static Color get danger => p.danger;
 
   static const int defaultPort = 8765;
-  static const String defaultServerUrl = 'http://192.168.179.9:8765';
-  static const String defaultLinuxUser = 'huhncares';
-  static const String defaultHostname = 'hc-arch';
 
-  static const List<Map<String, String>> providers = [
-    {'id': 'openai_oauth', 'label': 'OAuth'},
-    {'id': 'openai_api', 'label': 'OpenAI'},
-    {'id': 'gemini_api', 'label': 'Gemini'},
-    {'id': 'custom', 'label': 'Custom'},
-  ];
-
-  static const Map<String, List<Map<String, String>>> fallbackModels = {
-    'gemini_api': [
-      {
-        'id': 'google-ai-mode',
-        'label': 'Google AI Mode · Browser Session',
-      },
-      {
-        'id': 'gemini-search',
-        'label': 'Google AI Search · Web Grounding',
-      },
-      {
-        'id': 'gemini-3.5-flash',
-        'label': 'Gemini 3.5 Flash',
-      },
-      {
-        'id': 'gemini-3-flash-preview',
-        'label': 'Gemini 3 Flash Preview',
-      },
-      {
-        'id': 'gemini-4-argon',
-        'label': 'Gemini 4 Argon',
-      },
-    ],
-    'openai_oauth': [
-      {
-        'id': 'gpt-5.3-codex',
-        'label': 'GPT-5.3 Codex',
-      },
-      {
-        'id': 'gpt-6.1-sol',
-        'label': 'GPT-6.1 Sol',
-      },
-      {
-        'id': 'gpt-6-astra',
-        'label': 'GPT-6 Astra',
-      },
-      {
-        'id': 'gpt-6.1-terra',
-        'label': 'GPT-6.1 Terra',
-      },
-      {
-        'id': 'gpt-5.4',
-        'label': 'GPT-5.4',
-      },
-      {
-        'id': 'gpt-5-mini',
-        'label': 'GPT-5 Mini',
-      },
-    ],
-    'openai_api': [
-      {
-        'id': 'gpt-6.1-sol',
-        'label': 'GPT-6.1 Sol',
-      },
-      {
-        'id': 'gpt-6-astra',
-        'label': 'GPT-6 Astra',
-      },
-      {
-        'id': 'gpt-5.3-codex',
-        'label': 'GPT-5.3 Codex',
-      },
-      {
-        'id': 'gpt-5.4',
-        'label': 'GPT-5.4',
-      },
-      {
-        'id': 'o4-mini',
-        'label': 'o4-mini',
-      },
-    ],
-    'custom': [
-      {
-        'id': 'kimi-k2.6',
-        'label': 'Moonshot · Kimi K2.6',
-      },
-      {
-        'id': 'openai/gpt-6.1-sol',
-        'label': 'OpenRouter · GPT-6.1 Sol',
-      },
-      {
-        'id': 'google/gemini-3.5-flash',
-        'label': 'OpenRouter · Gemini 3.5 Flash',
-      },
-      {
-        'id': 'anthropic/claude-sonnet-4',
-        'label': 'OpenRouter · Claude Sonnet',
-      },
-    ],
+  static const Map<String, String> providerLabels = {
+    'openai_oauth': 'ChatGPT',
+    'openai_api': 'OpenAI',
+    'gemini_api': 'Gemini',
+    'custom': 'Eigene API',
   };
 
   static ThemeData buildTheme([HyprPalette? customPalette]) {
@@ -241,14 +147,49 @@ class HyprTheme {
         color: pal.bgSurface,
         elevation: 0,
         margin: EdgeInsets.zero,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: pal.borderSubtle, width: 1),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      ),
+      navigationBarTheme: NavigationBarThemeData(
+        backgroundColor: pal.bgBase,
+        indicatorColor: pal.bgElevated,
+        surfaceTintColor: Colors.transparent,
+        height: 64,
+        labelTextStyle: WidgetStatePropertyAll(TextStyle(fontSize: 12, color: pal.textSecondary)),
+        iconTheme: WidgetStateProperty.resolveWith(
+          (s) => IconThemeData(size: 22, color: s.contains(WidgetState.selected) ? pal.textPrimary : pal.textMuted),
         ),
       ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: pal.accent,
+          foregroundColor: pal.bgBase,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          textStyle: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: pal.textPrimary,
+          side: BorderSide.none,
+          backgroundColor: pal.bgElevated,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        ),
+      ),
+      listTileTheme: ListTileThemeData(
+        iconColor: pal.textSecondary,
+        textColor: pal.textPrimary,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: pal.bgSurface,
+        surfaceTintColor: Colors.transparent,
+        showDragHandle: true,
+        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      ),
+      dialogTheme: DialogThemeData(backgroundColor: pal.bgSurface, surfaceTintColor: Colors.transparent),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: pal.bgBase,
+        fillColor: pal.bgElevated,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 14,
           vertical: 12,
@@ -257,7 +198,7 @@ class HyprTheme {
         labelStyle: TextStyle(color: pal.textSecondary, fontSize: 13),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: pal.borderSubtle, width: 1),
+          borderSide: BorderSide.none,
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
@@ -274,7 +215,6 @@ class HyprTheme {
         contentTextStyle: TextStyle(color: pal.textPrimary, fontSize: 13),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),
-          side: BorderSide(color: pal.borderFocus),
         ),
         behavior: SnackBarBehavior.floating,
       ),
