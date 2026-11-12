@@ -64,6 +64,7 @@ class _AssistantTabState extends State<AssistantTab> {
                 child: InkWell(
                   borderRadius: BorderRadius.circular(8),
                   onTap: _showSessions,
+                  onLongPress: ai.sessionId.isEmpty ? null : () => _renameSession(ai.sessionId, ai.sessionTitle),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(vertical: 8),
                     child: Row(children: [
@@ -249,6 +250,33 @@ class _AssistantTabState extends State<AssistantTab> {
   }
 
   // ------------------------------------------------------------- sheets
+  /// Asks for a new chat title; returns true if it was saved.
+  Future<bool> _renameSession(String id, String current) async {
+    final ctrl = TextEditingController(text: current)..selection = TextSelection(baseOffset: 0, extentOffset: current.length);
+    final title = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Chat umbenennen'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          maxLength: 80,
+          decoration: const InputDecoration(hintText: 'Titel'),
+          onSubmitted: (v) => Navigator.pop(ctx, v),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Abbrechen')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text), child: const Text('Speichern')),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    final t = title?.trim() ?? '';
+    if (t.isEmpty || t == current) return false;
+    await s.sessionAction('rename', id: id, title: t);
+    return true;
+  }
+
   void _showSessions() {
     showModalBottomSheet<void>(
       context: context,
@@ -292,10 +320,17 @@ class _AssistantTabState extends State<AssistantTab> {
                                   ? Text(c.match.isNotEmpty ? c.match : c.preview,
                                       maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: HyprTheme.textMuted))
                                   : null,
-                              trailing: SmallIconButton(Icons.delete_outline_rounded, onPressed: () async {
-                                await s.sessionAction('delete', id: c.id);
-                                setSheet(() => results = results.where((e) => e.id != c.id).toList());
-                              }),
+                              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                                SmallIconButton(Icons.edit_outlined, tooltip: 'Umbenennen', onPressed: () async {
+                                  if (!await _renameSession(c.id, c.title)) return;
+                                  final found = query.isEmpty ? <ChatSessionInfo>[] : await s.api.searchSessions(query);
+                                  setSheet(() => results = found);
+                                }),
+                                SmallIconButton(Icons.delete_outline_rounded, tooltip: 'Löschen', onPressed: () async {
+                                  await s.sessionAction('delete', id: c.id);
+                                  setSheet(() => results = results.where((e) => e.id != c.id).toList());
+                                }),
+                              ]),
                               onTap: () {
                                 Navigator.pop(ctx);
                                 if (c.id != s.ai.sessionId) s.sessionAction('switch', id: c.id);

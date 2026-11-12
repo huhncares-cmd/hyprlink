@@ -159,9 +159,9 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  Future<void> sessionAction(String action, {String? id}) async {
+  Future<void> sessionAction(String action, {String? id, String? title}) async {
     try {
-      setAi(await api.sessionAction(action, id: id));
+      setAi(await api.sessionAction(action, id: id, title: title));
     } catch (e) {
       notice('Aktion fehlgeschlagen: $e');
     }

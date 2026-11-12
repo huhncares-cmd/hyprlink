@@ -393,8 +393,8 @@ class HyprApiClient {
   Future<Map<String, dynamic>> sendChat(String prompt, String sessionId) => request('POST', '/api/v1/chat',
       body: {'prompt': prompt, 'async': true, if (sessionId.isNotEmpty) 'session_id': sessionId});
 
-  Future<HyprAiState> sessionAction(String action, {String? id}) async =>
-      HyprAiState.fromJson(await request('POST', '/api/v1/sessions', body: {'action': action, 'id': ?id}));
+  Future<HyprAiState> sessionAction(String action, {String? id, String? title}) async =>
+      HyprAiState.fromJson(await request('POST', '/api/v1/sessions', body: {'action': action, 'id': ?id, 'title': ?title}));
 
   Future<List<ChatSessionInfo>> searchSessions(String q) async =>
       ChatSessionInfo.listFrom((await request('GET', '/api/v1/sessions', query: {'q': q}))['sessions']);
