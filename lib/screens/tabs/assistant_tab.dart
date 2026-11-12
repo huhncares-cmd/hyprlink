@@ -68,6 +68,8 @@ class _AssistantTabState extends State<AssistantTab> {
                   child: Padding(
                     padding: const EdgeInsets.symmetric(vertical: 8),
                     child: Row(children: [
+                      Icon(Icons.forum_rounded, size: 18, color: HyprTheme.accent),
+                      const SizedBox(width: 10),
                       Flexible(
                         child: Text(ai.sessionTitle, maxLines: 1, overflow: TextOverflow.ellipsis,
                             style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: HyprTheme.textPrimary)),
@@ -77,8 +79,8 @@ class _AssistantTabState extends State<AssistantTab> {
                   ),
                 ),
               ),
-              SmallIconButton(Icons.menu_book_outlined, tooltip: 'Gedächtnis', onPressed: _showMemory),
-              SmallIconButton(Icons.add_comment_outlined, tooltip: 'Neuer Chat', onPressed: () => s.sessionAction('new')),
+              SmallIconButton(Icons.psychology_outlined, tooltip: 'Gedächtnis', onPressed: _showMemory),
+              SmallIconButton(Icons.add_comment_rounded, color: HyprTheme.accent, tooltip: 'Neuer Chat', onPressed: () => s.sessionAction('new')),
             ]),
           ),
           Expanded(
@@ -108,17 +110,40 @@ class _AssistantTabState extends State<AssistantTab> {
   }
 
   Widget _empty() {
+    Widget suggestion(IconData icon, String q) => Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Material(
+            color: HyprTheme.bgSurface,
+            borderRadius: BorderRadius.circular(14),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: () => s.send(q),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                child: Row(children: [
+                  Icon(icon, size: 18, color: HyprTheme.accent),
+                  const SizedBox(width: 12),
+                  Expanded(child: Text(q, style: TextStyle(fontSize: 13.5, height: 1.2, color: HyprTheme.textPrimary))),
+                  Icon(Icons.north_east_rounded, size: 16, color: HyprTheme.textMuted),
+                ]),
+              ),
+            ),
+          ),
+        );
     return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Text('Wobei kann ich helfen?', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: HyprTheme.textPrimary)),
+          IconBadge(Icons.auto_awesome_rounded, size: 56),
+          const SizedBox(height: 14),
+          Text('Wobei kann ich helfen?', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: HyprTheme.textPrimary)),
           const SizedBox(height: 6),
           Text('Der Assistent läuft auf deinem Desktop und kann dort Befehle ausführen.',
               textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: HyprTheme.textMuted)),
-          const SizedBox(height: 18),
-          for (final q in const ['Was ist gerade auf meinem Bildschirm?', 'Zeig Speicherplatz und Top-Prozesse'])
-            TextButton(onPressed: () => s.send(q), child: Text(q)),
+          const SizedBox(height: 20),
+          suggestion(Icons.monitor_rounded, 'Was ist gerade auf meinem Bildschirm?'),
+          suggestion(Icons.storage_rounded, 'Zeig Speicherplatz und Top-Prozesse'),
+          suggestion(Icons.window_rounded, 'Liste alle offenen Fenster auf'),
         ]),
       ),
     );
@@ -131,7 +156,11 @@ class _AssistantTabState extends State<AssistantTab> {
         child: Container(
           constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.8),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          decoration: BoxDecoration(color: HyprTheme.bgElevated, borderRadius: BorderRadius.circular(18)),
+          decoration: BoxDecoration(
+            color: HyprTheme.accent.withValues(alpha: 0.18),
+            borderRadius: const BorderRadius.only(
+              topLeft: Radius.circular(18), topRight: Radius.circular(18), bottomLeft: Radius.circular(18), bottomRight: Radius.circular(6)),
+          ),
           child: SelectableText(m.text, style: TextStyle(fontSize: 14.5, height: 1.4, color: HyprTheme.textPrimary)),
         ),
       );
@@ -190,25 +219,17 @@ class _AssistantTabState extends State<AssistantTab> {
   }
 
   Widget _composer(HyprAiState ai) {
-    Widget option(String label, String key, bool on) => Padding(
-          padding: const EdgeInsets.only(right: 4),
-          child: FilterChip(
-            label: Text(label, style: const TextStyle(fontSize: 12)),
-            selected: on,
-            showCheckmark: false,
-            visualDensity: VisualDensity.compact,
-            side: BorderSide.none,
-            selectedColor: HyprTheme.bgActive,
-            backgroundColor: Colors.transparent,
-            onSelected: (v) => s.updateConfig({key: v, if (key == 'attach_screenshot' && v) 'screen_context': true}),
-          ),
-        );
+    void toggle(String key, bool v) => s.updateConfig({key: v, if (key == 'attach_screenshot' && v) 'screen_context': true});
     return SafeArea(
       top: false,
       child: Container(
         margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-        padding: const EdgeInsets.fromLTRB(14, 4, 4, 4),
-        decoration: BoxDecoration(color: HyprTheme.bgSurface, borderRadius: BorderRadius.circular(22)),
+        padding: const EdgeInsets.fromLTRB(14, 4, 4, 0),
+        decoration: BoxDecoration(
+          color: HyprTheme.bgSurface,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: HyprTheme.borderSubtle.withValues(alpha: 0.7)),
+        ),
         child: Column(children: [
           Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
             Expanded(
@@ -228,22 +249,62 @@ class _AssistantTabState extends State<AssistantTab> {
                 ),
               ),
             ),
-            IconButton(
-              onPressed: s.busy ? null : _send,
-              icon: Icon(Icons.arrow_upward_rounded, color: s.busy ? HyprTheme.textMuted : HyprTheme.accent),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4, right: 2),
+              child: IconButton.filled(
+                style: IconButton.styleFrom(
+                  backgroundColor: HyprTheme.accent,
+                  foregroundColor: HyprTheme.bgBase,
+                  disabledBackgroundColor: HyprTheme.bgElevated,
+                  fixedSize: const Size(40, 40),
+                ),
+                padding: EdgeInsets.zero,
+                onPressed: s.busy ? null : _send,
+                icon: s.busy
+                    ? SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: HyprTheme.accent))
+                    : const Icon(Icons.arrow_upward_rounded, size: 22),
+              ),
             ),
           ]),
-          Row(children: [
-            option('Kontext', 'screen_context', ai.screenContext),
-            option('Bild', 'attach_screenshot', ai.screenContext && ai.attachScreenshot),
-            option('Befehle', 'system_actions', ai.systemActions),
-            const Spacer(),
-            TextButton(
-              onPressed: _showModels,
-              child: Text(ai.model.isEmpty ? 'Modell' : ai.model,
-                  maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: HyprTheme.textMuted)),
-            ),
-          ]),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(0, 2, 10, 8),
+            child: Row(children: [
+              Expanded(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(children: [
+                    OptionChip(label: 'Kontext', icon: Icons.monitor_rounded, selected: ai.screenContext, onChanged: (v) => toggle('screen_context', v)),
+                    const SizedBox(width: 6),
+                    OptionChip(label: 'Bild', icon: Icons.image_outlined, selected: ai.screenContext && ai.attachScreenshot, onChanged: (v) => toggle('attach_screenshot', v)),
+                    const SizedBox(width: 6),
+                    OptionChip(label: 'Befehle', icon: Icons.terminal_rounded, selected: ai.systemActions, onChanged: (v) => toggle('system_actions', v)),
+                  ]),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Material(
+                color: HyprTheme.bgElevated,
+                shape: const StadiumBorder(),
+                child: InkWell(
+                  customBorder: const StadiumBorder(),
+                  onTap: _showModels,
+                  child: Container(
+                    height: 32,
+                    constraints: const BoxConstraints(maxWidth: 150),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(Icons.auto_awesome_rounded, size: 15, color: HyprTheme.accent),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(ai.model.isEmpty ? 'Modell' : ai.model,
+                            maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, height: 1.0, color: HyprTheme.textSecondary)),
+                      ),
+                    ]),
+                  ),
+                ),
+              ),
+            ]),
+          ),
         ]),
       ),
     );

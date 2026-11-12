@@ -128,7 +128,9 @@ class FilesTabState extends State<FilesTab> {
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
           Section(
+            icon: Icons.content_paste_rounded,
             title: 'Zwischenablage',
+            subtitle: 'Tippen kopiert auf Handy und PC',
             actions: [
               if (_clips.isNotEmpty) SmallIconButton(Icons.clear_all_rounded, tooltip: 'Leeren', onPressed: () => _clipAction('clear')),
             ],
@@ -136,24 +138,51 @@ class FilesTabState extends State<FilesTab> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Row(children: [
-                  Expanded(child: OutlinedButton(onPressed: _pullClipboard, child: const Text('Vom PC holen'))),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46)),
+                      onPressed: _pullClipboard,
+                      icon: Icon(Icons.download_rounded, size: 18, color: HyprTheme.accent),
+                      label: const Text('Vom PC'),
+                    ),
+                  ),
                   const SizedBox(width: 8),
-                  Expanded(child: OutlinedButton(onPressed: _pushClipboard, child: const Text('An PC senden'))),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46)),
+                      onPressed: _pushClipboard,
+                      icon: Icon(Icons.upload_rounded, size: 18, color: HyprTheme.accent),
+                      label: const Text('An den PC'),
+                    ),
+                  ),
                 ]),
                 const SizedBox(height: 6),
                 for (final c in _clips.take(12))
                   ListTile(
                     dense: true,
                     contentPadding: const EdgeInsets.only(left: 4),
-                    leading: c['pinned'] == true ? Icon(Icons.push_pin_rounded, size: 16, color: HyprTheme.accent) : null,
-                    minLeadingWidth: 16,
+                    leading: Icon(c['pinned'] == true ? Icons.push_pin_rounded : Icons.notes_rounded,
+                        size: 18, color: c['pinned'] == true ? HyprTheme.accent : HyprTheme.textMuted),
+                    minLeadingWidth: 18,
                     title: Text((c['text'] ?? '').toString().replaceAll(RegExp(r'\s+'), ' '), maxLines: 1, overflow: TextOverflow.ellipsis),
                     trailing: PopupMenuButton<String>(
                       icon: Icon(Icons.more_horiz_rounded, size: 18, color: HyprTheme.textMuted),
                       onSelected: (a) => _clipAction(a, c['id'].toString()),
                       itemBuilder: (_) => [
-                        PopupMenuItem(value: 'pin', child: Text(c['pinned'] == true ? 'Lösen' : 'Anheften')),
-                        const PopupMenuItem(value: 'delete', child: Text('Löschen')),
+                        PopupMenuItem(
+                            value: 'pin',
+                            child: Row(children: [
+                              Icon(Icons.push_pin_outlined, size: 18, color: HyprTheme.textSecondary),
+                              const SizedBox(width: 12),
+                              Text(c['pinned'] == true ? 'Lösen' : 'Anheften'),
+                            ])),
+                        PopupMenuItem(
+                            value: 'delete',
+                            child: Row(children: [
+                              Icon(Icons.delete_outline_rounded, size: 18, color: HyprTheme.danger),
+                              const SizedBox(width: 12),
+                              Text('Löschen', style: TextStyle(color: HyprTheme.danger)),
+                            ])),
                       ],
                     ),
                     onTap: () async {
@@ -168,16 +197,30 @@ class FilesTabState extends State<FilesTab> {
           ),
           const SizedBox(height: 12),
           Section(
+            icon: Icons.upload_file_rounded,
+            tint: HyprTheme.accentCyan,
             title: 'Datei an den PC',
+            subtitle: 'Landet in ~/Downloads/HyprLink',
             child: Row(children: [
               Expanded(
-                child: FilledButton(
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(46)),
                   onPressed: _uploading ? null : () => _sendFile(),
-                  child: Text(_uploading ? 'Sende…' : 'Datei wählen'),
+                  icon: _uploading
+                      ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.attach_file_rounded, size: 18),
+                  label: Text(_uploading ? 'Sende…' : 'Datei wählen'),
                 ),
               ),
               const SizedBox(width: 8),
-              OutlinedButton(onPressed: _uploading ? null : () => _sendFile(open: true), child: const Text('Senden & öffnen')),
+              Expanded(
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46)),
+                  onPressed: _uploading ? null : () => _sendFile(open: true),
+                  icon: Icon(Icons.open_in_new_rounded, size: 18, color: HyprTheme.accent),
+                  label: const Text('Am PC öffnen'),
+                ),
+              ),
             ]),
           ),
           const SizedBox(height: 12),
@@ -198,7 +241,10 @@ class FilesTabState extends State<FilesTab> {
     final home = _dir.split('/').take(3).join('/');
     String label(String path) => path.startsWith(home) ? '~${path.substring(home.length)}' : path;
     return Section(
+      icon: Icons.folder_open_rounded,
+      tint: HyprTheme.warning,
       title: label(_dir).isEmpty ? 'Desktop' : label(_dir),
+      subtitle: '${_dirs.length} Ordner · ${_files.length} Dateien',
       actions: [
         SmallIconButton(Icons.arrow_upward_rounded, tooltip: 'Übergeordneter Ordner', onPressed: _parent.isEmpty ? null : () => openDir(_parent)),
         SmallIconButton(Icons.lock_outline_rounded, tooltip: 'Sperren', onPressed: () async {
@@ -210,8 +256,14 @@ class FilesTabState extends State<FilesTab> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Wrap(spacing: 6, runSpacing: 6, children: [
-            for (final q in const [('HyprLink', '~/Downloads/HyprLink'), ('Downloads', '~/Downloads'), ('Dokumente', '~/Documents'), ('Bilder', '~/Pictures'), ('Home', '~')])
-              KeyChip(q.$1, mono: false, onTap: () => openDir(q.$2)),
+            for (final q in const [
+              ('Home', '~', Icons.home_rounded),
+              ('Downloads', '~/Downloads', Icons.download_rounded),
+              ('HyprLink', '~/Downloads/HyprLink', Icons.phone_android_rounded),
+              ('Dokumente', '~/Documents', Icons.description_rounded),
+              ('Bilder', '~/Pictures', Icons.image_rounded),
+            ])
+              KeyChip(q.$1, icon: q.$3, mono: false, onTap: () => openDir(q.$2)),
           ]),
           const SizedBox(height: 8),
           if (_dirs.isEmpty && _files.isEmpty) const Hint('Ordner ist leer'),
@@ -219,7 +271,7 @@ class FilesTabState extends State<FilesTab> {
             ListTile(
               dense: true,
               contentPadding: EdgeInsets.zero,
-              leading: Icon(Icons.folder_outlined, color: HyprTheme.textMuted),
+              leading: Icon(Icons.folder_rounded, color: HyprTheme.warning),
               title: Text((d['name'] ?? '').toString()),
               onTap: () => openDir((d['path'] ?? '').toString()),
             ),
@@ -227,7 +279,7 @@ class FilesTabState extends State<FilesTab> {
             ListTile(
               dense: true,
               contentPadding: EdgeInsets.zero,
-              leading: Icon(Icons.insert_drive_file_outlined, color: HyprTheme.textMuted),
+              leading: Icon(_fileIcon((f['name'] ?? '').toString()), color: HyprTheme.accent),
               title: Text((f['name'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
               subtitle: Text(formatBytes((f['size'] as num?) ?? 0), style: TextStyle(fontSize: 12, color: HyprTheme.textMuted)),
               trailing: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -239,5 +291,19 @@ class FilesTabState extends State<FilesTab> {
         ],
       ),
     );
+  }
+
+  static IconData _fileIcon(String name) {
+    final ext = name.contains('.') ? name.split('.').last.toLowerCase() : '';
+    if (const ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'heic'].contains(ext)) return Icons.image_outlined;
+    if (const ['mp4', 'mkv', 'webm', 'mov', 'avi'].contains(ext)) return Icons.movie_outlined;
+    if (const ['mp3', 'flac', 'wav', 'ogg', 'm4a', 'opus'].contains(ext)) return Icons.audiotrack_outlined;
+    if (const ['pdf'].contains(ext)) return Icons.picture_as_pdf_outlined;
+    if (const ['zip', 'tar', 'gz', 'xz', 'zst', '7z', 'rar'].contains(ext)) return Icons.inventory_2_outlined;
+    if (const ['py', 'dart', 'js', 'ts', 'kt', 'c', 'cpp', 'h', 'hpp', 'rs', 'go', 'java', 'sh', 'lua', 'qml', 'json', 'yaml', 'toml'].contains(ext)) {
+      return Icons.code_rounded;
+    }
+    if (const ['txt', 'md', 'log', 'csv', 'doc', 'docx', 'odt'].contains(ext)) return Icons.article_outlined;
+    return Icons.insert_drive_file_outlined;
   }
 }

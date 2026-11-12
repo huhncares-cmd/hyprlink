@@ -209,6 +209,30 @@ class HyprTheme {
           borderSide: BorderSide(color: pal.danger, width: 1),
         ),
       ),
+      switchTheme: SwitchThemeData(
+        thumbColor: WidgetStateProperty.resolveWith((st) => st.contains(WidgetState.selected) ? pal.bgBase : pal.textMuted),
+        trackColor: WidgetStateProperty.resolveWith((st) => st.contains(WidgetState.selected) ? pal.accent : pal.bgElevated),
+        trackOutlineColor: WidgetStateProperty.resolveWith((st) => st.contains(WidgetState.selected) ? pal.accent : pal.borderFocus),
+        thumbIcon: WidgetStateProperty.resolveWith((st) =>
+            st.contains(WidgetState.selected) ? Icon(Icons.check_rounded, size: 14, color: pal.accent) : null),
+      ),
+      sliderTheme: SliderThemeData(
+        activeTrackColor: pal.accent,
+        inactiveTrackColor: pal.bgElevated,
+        thumbColor: pal.accent,
+        overlayColor: pal.accent.withValues(alpha: 0.14),
+        trackHeight: 5,
+        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 8),
+        // ignore: deprecated_member_use
+        year2023: false,
+      ),
+      progressIndicatorTheme: ProgressIndicatorThemeData(color: pal.accent, linearTrackColor: pal.bgElevated, circularTrackColor: Colors.transparent),
+      iconButtonTheme: IconButtonThemeData(style: IconButton.styleFrom(foregroundColor: pal.textSecondary)),
+      popupMenuTheme: PopupMenuThemeData(
+        color: pal.bgElevated,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      ),
       dividerColor: pal.borderSubtle,
       snackBarTheme: SnackBarThemeData(
         backgroundColor: pal.bgElevated,

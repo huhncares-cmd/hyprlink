@@ -224,11 +224,14 @@ class DesktopMediaService : Service() {
         return Notification.Action.Builder(Icon.createWithResource(this, icon), label, pending).build()
     }
 
+    // Opens the app straight on the media player (MainActivity forwards it to Flutter).
     private fun openAppIntent(): PendingIntent = PendingIntent.getActivity(
         this,
         0,
-        Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-        PendingIntent.FLAG_IMMUTABLE,
+        Intent(this, MainActivity::class.java)
+            .setAction(MainActivity.ACTION_OPEN_MEDIA)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
     private fun sendAction(action: String) {

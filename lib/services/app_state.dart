@@ -18,6 +18,9 @@ class AppState extends ChangeNotifier {
   String liveStatus = '';
   bool sending = false;
   Map<String, dynamic> media = const {};
+  DateTime mediaAt = DateTime.now();
+  Uint8List? mediaArt;
+  String _artKey = '';
   bool vaultOpen = false;
   final _messages = StreamController<String>.broadcast();
   Timer? _timer;
@@ -68,7 +71,7 @@ class AppState extends ChangeNotifier {
       final res = await api.request('GET', '/api/v1/status');
       if (!_check(res)) return;
       ai = HyprAiState.fromJson(res);
-      if (res['media'] is Map) media = Map<String, dynamic>.from(res['media'] as Map);
+      if (res['media'] is Map) _setMedia(Map<String, dynamic>.from(res['media'] as Map));
       notifyListeners();
     } on CertificateMismatch {
       onSessionLost();
@@ -86,7 +89,7 @@ class AppState extends ChangeNotifier {
         if (phone['model'] != null) 'model': '${phone['model']}',
       });
       if (!_check(res)) return;
-      if (res['media'] is Map) media = Map<String, dynamic>.from(res['media'] as Map);
+      if (res['media'] is Map) _setMedia(Map<String, dynamic>.from(res['media'] as Map));
       if (res['desktop_push'] is Map) await _handlePushes(Map<String, dynamic>.from(res['desktop_push'] as Map));
 
       final busyNow = res['busy'] == true;
@@ -175,15 +178,43 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  Future<void> controlMedia({int? volume, String? action}) async {
+  Future<void> controlMedia({int? volume, String? action, double? position}) async {
     HapticFeedback.selectionClick();
     try {
-      final res = await api.controlMedia(volume: volume, action: action);
+      final res = await api.controlMedia(volume: volume, action: action, position: position);
       if (res['ok'] == true) {
-        media = res;
+        _setMedia(res);
         notifyListeners();
       }
     } catch (_) {}
+  }
+
+  bool get hasMedia => (media['title'] ?? '').toString().isNotEmpty;
+
+  /// Playback position, advanced locally between polls while playing.
+  double get mediaPosition {
+    final pos = (media['position_sec'] as num?)?.toDouble() ?? 0;
+    final len = (media['length_sec'] as num?)?.toDouble() ?? 0;
+    if (media['playing'] != true) return pos;
+    final now = pos + DateTime.now().difference(mediaAt).inMilliseconds / 1000;
+    return len > 0 ? now.clamp(0, len) : now;
+  }
+
+  void _setMedia(Map<String, dynamic> m) {
+    media = m;
+    mediaAt = DateTime.now();
+    final key = '${m['art_url'] ?? ''}|${m['title'] ?? ''}';
+    if (key == _artKey) return;
+    _artKey = key;
+    if ((m['art_url'] ?? '').toString().isEmpty) {
+      mediaArt = null;
+      return;
+    }
+    api.mediaArt(key.hashCode.toRadixString(16)).then((bytes) {
+      if (_artKey != key) return;
+      mediaArt = bytes;
+      notifyListeners();
+    });
   }
 
   static String providerLabel(String id) => HyprTheme.providerLabels[id] ?? id;

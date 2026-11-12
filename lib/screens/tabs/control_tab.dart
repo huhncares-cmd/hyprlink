@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../services/app_state.dart';
-import '../../services/desktop_media.dart';
 import '../../theme/hypr_theme.dart';
+import '../../widgets/media_player.dart';
 import '../../widgets/ui.dart';
 
 /// Trackpad, keyboard, media and laptop controls.
@@ -23,7 +23,6 @@ class _ControlTabState extends State<ControlTab> {
   double _dx = 0, _dy = 0, _scroll = 0;
   double? _volumeDrag;
   int _brightness = -1;
-  bool _notify = true;
   final _text = TextEditingController();
 
   AppState get s => widget.state;
@@ -33,9 +32,6 @@ class _ControlTabState extends State<ControlTab> {
     super.initState();
     s.api.fetchBrightness().then((v) {
       if (mounted) setState(() => _brightness = v);
-    });
-    DesktopMediaNotification.isEnabled().then((v) {
-      if (mounted) setState(() => _notify = v);
     });
   }
 
@@ -78,31 +74,61 @@ class _ControlTabState extends State<ControlTab> {
 
   @override
   Widget build(BuildContext context) {
+    Widget mouseButton(IconData icon, String label, VoidCallback onTap) => Expanded(
+          child: Material(
+            color: HyprTheme.bgElevated,
+            borderRadius: BorderRadius.circular(14),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: onTap,
+              child: SizedBox(
+                height: 48,
+                child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  Icon(icon, size: 18, color: HyprTheme.accent),
+                  const SizedBox(width: 8),
+                  Text(label, style: TextStyle(fontSize: 13.5, height: 1.0, fontWeight: FontWeight.w600, color: HyprTheme.textPrimary)),
+                ]),
+              ),
+            ),
+          ),
+        );
+
     return ListView(
       physics: _touching ? const NeverScrollableScrollPhysics() : null,
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
-        _trackpad(),
-        const SizedBox(height: 10),
-        Row(children: [
-          Expanded(flex: 4, child: OutlinedButton(onPressed: () => _click('left'), child: const Text('Links'))),
-          const SizedBox(width: 8),
-          Expanded(flex: 2, child: OutlinedButton(onPressed: () => _click('middle'), child: const Text('Mitte'))),
-          const SizedBox(width: 8),
-          Expanded(flex: 4, child: OutlinedButton(onPressed: () => _click('right'), child: const Text('Rechts'))),
-        ]),
-        Row(children: [
-          Text('Tempo', style: TextStyle(fontSize: 13, color: HyprTheme.textMuted)),
-          Expanded(
-            child: Slider(value: _speed, min: 0.5, max: 3.5, onChanged: (v) => setState(() => _speed = v)),
-          ),
-        ]),
-        const SizedBox(height: 6),
         Section(
+          icon: Icons.touch_app_rounded,
+          title: 'Trackpad',
+          subtitle: 'Tippen · Doppeltippen · Halten für Rechtsklick',
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            _trackpad(),
+            const SizedBox(height: 10),
+            Row(children: [
+              mouseButton(Icons.mouse_rounded, 'Links', () => _click('left')),
+              const SizedBox(width: 8),
+              mouseButton(Icons.radio_button_checked_rounded, 'Mitte', () => _click('middle')),
+              const SizedBox(width: 8),
+              mouseButton(Icons.ads_click_rounded, 'Rechts', () => _click('right')),
+            ]),
+            const SizedBox(height: 4),
+            LabeledSlider(
+              icon: Icons.speed_rounded,
+              value: _speed,
+              min: 0.5,
+              max: 3.5,
+              valueLabel: '${_speed.toStringAsFixed(1)}×',
+              onChanged: (v) => setState(() => _speed = v),
+            ),
+          ]),
+        ),
+        const SizedBox(height: 12),
+        Section(
+          icon: Icons.keyboard_rounded,
+          tint: HyprTheme.accentCyan,
           title: 'Tastatur',
           actions: [
-            Text('Enter', style: TextStyle(fontSize: 12, color: HyprTheme.textMuted)),
-            Switch(value: _sendEnter, onChanged: (v) => setState(() => _sendEnter = v)),
+            OptionChip(label: 'Enter', icon: Icons.keyboard_return_rounded, selected: _sendEnter, onChanged: (v) => setState(() => _sendEnter = v)),
           ],
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -111,31 +137,61 @@ class _ControlTabState extends State<ControlTab> {
                 controller: _text,
                 decoration: InputDecoration(
                   hintText: 'Text an den Desktop senden',
-                  suffixIcon: SmallIconButton(Icons.send_rounded, onPressed: _type),
+                  prefixIcon: Icon(Icons.text_fields_rounded, size: 20, color: HyprTheme.textMuted),
+                  suffixIcon: SmallIconButton(Icons.send_rounded, color: HyprTheme.accent, onPressed: _type),
                 ),
                 onSubmitted: (_) => _type(),
               ),
               const SizedBox(height: 12),
               Wrap(spacing: 6, runSpacing: 6, children: [
-                for (final k in const [('Esc', 'esc'), ('Tab', 'tab'), ('⌫', 'backspace'), ('Enter', 'enter'), ('Space', 'space'), ('Super', 'super'), ('←', 'left'), ('↓', 'down'), ('↑', 'up'), ('→', 'right'), ('F11', 'f11')])
-                  KeyChip(k.$1, onTap: () => _key(k.$2)),
-                KeyChip('Strg+C', onTap: () => _key('c', ['ctrl'])),
-                KeyChip('Strg+V', onTap: () => _key('v', ['ctrl'])),
-                KeyChip('Strg+Z', onTap: () => _key('z', ['ctrl'])),
-                KeyChip('Alt+Tab', onTap: () => _key('tab', ['alt'])),
-              ]),
-              const SizedBox(height: 12),
-              Row(children: [
-                Text('Workspace', style: TextStyle(fontSize: 13, color: HyprTheme.textMuted)),
-                const SizedBox(width: 10),
-                for (var ws = 1; ws <= 5; ws++)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: KeyChip('$ws', onTap: () => s.api.desktopAction('workspace_$ws')),
-                  ),
+                KeyChip('Esc', onTap: () => _key('esc')),
+                KeyChip('Tab', icon: Icons.keyboard_tab_rounded, onTap: () => _key('tab')),
+                KeyChip('', icon: Icons.backspace_outlined, onTap: () => _key('backspace')),
+                KeyChip('', icon: Icons.keyboard_return_rounded, onTap: () => _key('enter')),
+                KeyChip('', icon: Icons.space_bar_rounded, onTap: () => _key('space')),
+                KeyChip('Super', icon: Icons.grid_view_rounded, mono: false, onTap: () => _key('super')),
+                KeyChip('', icon: Icons.keyboard_arrow_left_rounded, onTap: () => _key('left')),
+                KeyChip('', icon: Icons.keyboard_arrow_down_rounded, onTap: () => _key('down')),
+                KeyChip('', icon: Icons.keyboard_arrow_up_rounded, onTap: () => _key('up')),
+                KeyChip('', icon: Icons.keyboard_arrow_right_rounded, onTap: () => _key('right')),
+                KeyChip('F11', onTap: () => _key('f11')),
+                KeyChip('Strg+C', icon: Icons.copy_rounded, mono: false, onTap: () => _key('c', ['ctrl'])),
+                KeyChip('Strg+V', icon: Icons.paste_rounded, mono: false, onTap: () => _key('v', ['ctrl'])),
+                KeyChip('Strg+Z', icon: Icons.undo_rounded, mono: false, onTap: () => _key('z', ['ctrl'])),
+                KeyChip('Alt+Tab', icon: Icons.swap_horiz_rounded, mono: false, onTap: () => _key('tab', ['alt'])),
               ]),
             ],
           ),
+        ),
+        const SizedBox(height: 12),
+        Section(
+          icon: Icons.space_dashboard_rounded,
+          tint: HyprTheme.warning,
+          title: 'Workspaces',
+          child: Row(children: [
+            for (var ws = 1; ws <= 5; ws++) ...[
+              if (ws > 1) const SizedBox(width: 8),
+              Expanded(
+                child: Material(
+                  color: HyprTheme.bgElevated,
+                  borderRadius: BorderRadius.circular(14),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      s.api.desktopAction('workspace_$ws');
+                    },
+                    child: SizedBox(
+                      height: 46,
+                      child: Center(
+                        child: Text('$ws', style: TextStyle(fontSize: 16, height: 1.0, fontWeight: FontWeight.w700, color: HyprTheme.textPrimary)),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ]),
         ),
         const SizedBox(height: 12),
         ListenableBuilder(listenable: s, builder: (context, _) => _mediaSection()),
@@ -149,10 +205,10 @@ class _ControlTabState extends State<ControlTab> {
     }
 
     return Container(
-      height: 300,
-      decoration: BoxDecoration(color: HyprTheme.bgSurface, borderRadius: BorderRadius.circular(20)),
+      height: 280,
+      decoration: BoxDecoration(color: HyprTheme.bgElevated.withValues(alpha: 0.55), borderRadius: BorderRadius.circular(16)),
       clipBehavior: Clip.antiAlias,
-      child: Row(children: [
+      child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Expanded(
           child: Listener(
             behavior: HitTestBehavior.opaque,
@@ -170,7 +226,7 @@ class _ControlTabState extends State<ControlTab> {
               onDoubleTap: () => _click('left', 'double_click'),
               onLongPress: () => _click('right'),
               child: Center(
-                child: Text('Tippen · Doppeltippen · Halten', style: TextStyle(fontSize: 12, color: HyprTheme.textMuted.withValues(alpha: 0.6))),
+                child: Icon(Icons.pan_tool_alt_outlined, size: 34, color: HyprTheme.textMuted.withValues(alpha: 0.35)),
               ),
             ),
           ),
@@ -186,8 +242,8 @@ class _ControlTabState extends State<ControlTab> {
           },
           child: Container(
             width: 44,
-            color: HyprTheme.bgElevated.withValues(alpha: 0.6),
-            child: Icon(Icons.unfold_more_rounded, size: 18, color: HyprTheme.textMuted),
+            color: HyprTheme.accent.withValues(alpha: 0.12),
+            child: Icon(Icons.unfold_more_rounded, size: 20, color: HyprTheme.accent),
           ),
         ),
       ]),
@@ -196,73 +252,68 @@ class _ControlTabState extends State<ControlTab> {
 
   Widget _mediaSection() {
     final m = s.media;
-    final playing = m['playing'] == true;
     final title = (m['title'] ?? '').toString();
     final artist = (m['artist'] ?? '').toString();
     final muted = m['muted'] == true;
     final volume = (_volumeDrag ?? ((m['volume'] as num?)?.toDouble() ?? 0)).clamp(0.0, 150.0);
 
     return Section(
+      icon: Icons.laptop_rounded,
+      tint: HyprTheme.success,
       title: 'Laptop',
+      subtitle: 'Lautstärke, Helligkeit und Wiedergabe',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(children: [
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(title.isEmpty ? 'Keine Wiedergabe' : title,
-                    maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, color: HyprTheme.textPrimary)),
-                if (artist.isNotEmpty)
-                  Text(artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: HyprTheme.textMuted)),
-              ]),
-            ),
-            SmallIconButton(Icons.skip_previous_rounded, onPressed: () => s.controlMedia(action: 'prev')),
-            IconButton.filledTonal(
-              onPressed: () => s.controlMedia(action: 'play_pause'),
-              icon: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded),
-            ),
-            SmallIconButton(Icons.skip_next_rounded, onPressed: () => s.controlMedia(action: 'next')),
-          ]),
-          const SizedBox(height: 4),
-          Row(children: [
-            SmallIconButton(muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
-                color: muted ? HyprTheme.danger : null, onPressed: () => s.controlMedia(action: 'mute')),
-            Expanded(
-              child: Slider(
-                value: volume,
-                max: 150,
-                onChanged: (v) => setState(() => _volumeDrag = v),
-                onChangeEnd: (v) {
-                  setState(() => _volumeDrag = null);
-                  s.controlMedia(volume: v.round());
-                },
-              ),
-            ),
-            SizedBox(width: 40, child: Text('${volume.round()}%', textAlign: TextAlign.right, style: TextStyle(fontSize: 12, color: HyprTheme.textMuted))),
-          ]),
-          if (_brightness >= 0)
-            Row(children: [
-              const SmallIconButton(Icons.brightness_6_rounded),
-              Expanded(
-                child: Slider(
-                  value: _brightness.toDouble().clamp(1, 100),
-                  min: 1,
-                  max: 100,
-                  onChanged: (v) => setState(() => _brightness = v.round()),
-                  onChangeEnd: (v) => s.api.setBrightness(v.round()),
-                ),
-              ),
-              SizedBox(width: 40, child: Text('$_brightness%', textAlign: TextAlign.right, style: TextStyle(fontSize: 12, color: HyprTheme.textMuted))),
-            ]),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            dense: true,
-            title: Text('Wiedergabe als Benachrichtigung', style: TextStyle(fontSize: 13, color: HyprTheme.textSecondary)),
-            value: _notify,
-            onChanged: (v) {
-              setState(() => _notify = v);
-              DesktopMediaNotification.setEnabled(v);
+          LabeledSlider(
+            icon: muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+            iconColor: muted ? HyprTheme.danger : HyprTheme.accent,
+            onIconTap: () => s.controlMedia(action: 'mute'),
+            value: volume,
+            max: 150,
+            valueLabel: '${volume.round()}%',
+            onChanged: (v) => setState(() => _volumeDrag = v),
+            onChangeEnd: (v) {
+              setState(() => _volumeDrag = null);
+              s.controlMedia(volume: v.round());
             },
+          ),
+          if (_brightness >= 0)
+            LabeledSlider(
+              icon: Icons.brightness_6_rounded,
+              iconColor: HyprTheme.warning,
+              value: _brightness.toDouble(),
+              min: 1,
+              max: 100,
+              valueLabel: '$_brightness%',
+              onChanged: (v) => setState(() => _brightness = v.round()),
+              onChangeEnd: (v) => s.api.setBrightness(v.round()),
+            ),
+          const SizedBox(height: 8),
+          Material(
+            color: HyprTheme.bgElevated,
+            borderRadius: BorderRadius.circular(14),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: () => MediaPlayerSheet.show(context, s),
+              child: Padding(
+                padding: const EdgeInsets.all(10),
+                child: Row(children: [
+                  MediaArt(state: s, size: 46, radius: 10),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(title.isEmpty ? 'Keine Wiedergabe' : title,
+                          maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 14, height: 1.2, fontWeight: FontWeight.w600, color: HyprTheme.textPrimary)),
+                      Text(artist.isNotEmpty ? artist : 'Player öffnen',
+                          maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, height: 1.3, color: HyprTheme.textMuted)),
+                    ]),
+                  ),
+                  Icon(Icons.chevron_right_rounded, color: HyprTheme.textMuted),
+                ]),
+              ),
+            ),
           ),
         ],
       ),

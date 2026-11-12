@@ -8,6 +8,7 @@ import '../services/desktop_media.dart';
 import '../services/hypr_api_client.dart';
 import '../services/native.dart';
 import '../theme/hypr_theme.dart';
+import '../widgets/media_player.dart';
 import '../widgets/ui.dart';
 import 'tabs/assistant_tab.dart';
 import 'tabs/control_tab.dart';
@@ -49,6 +50,16 @@ class _HomeScreenState extends State<HomeScreen> {
     Native.files.invokeMethod<dynamic>('consumeSharedIntent').then((initial) {
       if (initial is Map) WidgetsBinding.instance.addPostFrameCallback((_) => _onShare(initial));
     });
+    // Tapping the media notification lands on the player.
+    DesktopMediaNotification.listenForOpen(_openPlayer).then((coldStart) {
+      if (coldStart) WidgetsBinding.instance.addPostFrameCallback((_) => _openPlayer());
+    });
+  }
+
+  void _openPlayer() {
+    if (!mounted) return;
+    Navigator.of(context).popUntil((r) => r.isFirst);
+    MediaPlayerSheet.show(context, _state);
   }
 
   @override
@@ -136,37 +147,64 @@ class _HomeScreenState extends State<HomeScreen> {
         appBar: AppBar(
           backgroundColor: HyprTheme.bgBase,
           surfaceTintColor: Colors.transparent,
-          title: Text(widget.api.hostname.isEmpty ? 'HyprLink' : widget.api.hostname,
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: HyprTheme.textPrimary)),
+          titleSpacing: 16,
+          title: Row(children: [
+            IconBadge(Icons.laptop_chromebook_rounded, size: 36),
+            const SizedBox(width: 12),
+            Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              Text(widget.api.hostname.isEmpty ? 'HyprLink' : widget.api.hostname,
+                  style: TextStyle(fontSize: 17, height: 1.2, fontWeight: FontWeight.w700, color: HyprTheme.textPrimary)),
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                Container(width: 7, height: 7, decoration: BoxDecoration(color: HyprTheme.success, shape: BoxShape.circle)),
+                const SizedBox(width: 6),
+                Text('Verbunden · HyprLink', style: TextStyle(fontSize: 12, height: 1.2, color: HyprTheme.textMuted)),
+              ]),
+            ]),
+          ]),
           actions: [
             PopupMenuButton<String>(
               icon: Icon(Icons.more_vert_rounded, color: HyprTheme.textSecondary),
               onSelected: (v) {
                 if (v == 'refresh') _state.refresh();
+                if (v == 'player') _openPlayer();
                 if (v == 'logout') _logout();
                 if (v == 'logout_all') _logout(everywhere: true);
               },
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: 'refresh', child: Text('Aktualisieren')),
-                PopupMenuItem(value: 'logout', child: Text('Abmelden')),
-                PopupMenuItem(value: 'logout_all', child: Text('Alle Geräte abmelden')),
+              itemBuilder: (_) => [
+                _menuItem('refresh', Icons.refresh_rounded, 'Aktualisieren'),
+                _menuItem('player', Icons.music_note_rounded, 'Wiedergabe'),
+                const PopupMenuDivider(),
+                _menuItem('logout', Icons.logout_rounded, 'Abmelden'),
+                _menuItem('logout_all', Icons.devices_other_rounded, 'Alle Geräte abmelden', danger: true),
               ],
             ),
+            const SizedBox(width: 4),
           ],
         ),
         body: IndexedStack(index: _tab, children: tabs),
-        bottomNavigationBar: NavigationBar(
-          selectedIndex: _tab,
-          onDestinationSelected: (i) => setState(() => _tab = i),
-          labelBehavior: NavigationDestinationLabelBehavior.onlyShowSelected,
-          destinations: const [
-            NavigationDestination(icon: Icon(Icons.touch_app_outlined), selectedIcon: Icon(Icons.touch_app_rounded), label: 'Steuerung'),
-            NavigationDestination(icon: Icon(Icons.folder_outlined), selectedIcon: Icon(Icons.folder_rounded), label: 'Dateien'),
-            NavigationDestination(icon: Icon(Icons.computer_outlined), selectedIcon: Icon(Icons.computer_rounded), label: 'PC'),
-            NavigationDestination(icon: Icon(Icons.chat_bubble_outline_rounded), selectedIcon: Icon(Icons.chat_bubble_rounded), label: 'Assistent'),
-          ],
-        ),
+        bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [
+          NowPlayingBar(state: _state),
+          HyprNavBar(
+            selected: _tab,
+            onSelected: (i) => setState(() => _tab = i),
+            items: const [
+              (Icons.touch_app_outlined, Icons.touch_app_rounded, 'Steuerung'),
+              (Icons.folder_outlined, Icons.folder_rounded, 'Dateien'),
+              (Icons.terminal_outlined, Icons.terminal_rounded, 'PC'),
+              (Icons.auto_awesome_outlined, Icons.auto_awesome_rounded, 'Assistent'),
+            ],
+          ),
+        ]),
       ),
     );
   }
+
+  PopupMenuItem<String> _menuItem(String value, IconData icon, String label, {bool danger = false}) => PopupMenuItem(
+        value: value,
+        child: Row(children: [
+          Icon(icon, size: 20, color: danger ? HyprTheme.danger : HyprTheme.textSecondary),
+          const SizedBox(width: 12),
+          Text(label, style: TextStyle(color: danger ? HyprTheme.danger : HyprTheme.textPrimary)),
+        ]),
+      );
 }

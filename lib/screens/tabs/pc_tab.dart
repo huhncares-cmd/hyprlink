@@ -169,24 +169,34 @@ class PcTabState extends State<PcTab> {
           ),
           const SizedBox(height: 12),
           Section(
+            icon: Icons.bolt_rounded,
+            tint: HyprTheme.warning,
             title: 'Schnellaktionen',
-            child: Wrap(spacing: 6, runSpacing: 6, children: [
+            child: ActionGrid(tiles: [
               for (final a in const [
-                ('Leiser', 'volume_down'),
-                ('Stumm', 'volume_mute'),
-                ('Lauter', 'volume_up'),
-                ('Play/Pause', 'media_play_pause'),
-                ('Weiter', 'media_next'),
-                ('Sperren', 'lock_screen'),
-                ('Monitore an', 'monitors_on'),
-                ('Theme', 'toggle_theme'),
-                ('Shell neu laden', 'reload_bar'),
+                ('Leiser', 'volume_down', Icons.volume_down_rounded),
+                ('Stumm', 'volume_mute', Icons.volume_off_rounded),
+                ('Lauter', 'volume_up', Icons.volume_up_rounded),
+                ('Play/Pause', 'media_play_pause', Icons.play_arrow_rounded),
+                ('Weiter', 'media_next', Icons.skip_next_rounded),
+                ('Sperren', 'lock_screen', Icons.lock_rounded),
+                ('Monitore', 'monitors_on', Icons.monitor_rounded),
+                ('Theme', 'toggle_theme', Icons.contrast_rounded),
+                ('Shell neu', 'reload_bar', Icons.restart_alt_rounded),
+                ('KI-Leiste', 'toggle_ai', Icons.auto_awesome_rounded),
+                ('Kalender', 'toggle_calendar', Icons.calendar_month_rounded),
+                ('Vollbild', 'fullscreen', Icons.fullscreen_rounded),
               ])
-                KeyChip(a.$1, mono: false, onTap: () async {
-                  HapticFeedback.selectionClick();
-                  final res = await s.api.desktopAction(a.$2);
-                  if (context.mounted && res['ok'] != true) toast(context, 'Fehlgeschlagen');
-                }),
+                ActionTile(
+                  icon: a.$3,
+                  label: a.$1,
+                  tint: a.$2 == 'lock_screen' ? HyprTheme.danger : null,
+                  onTap: () async {
+                    HapticFeedback.selectionClick();
+                    final res = await s.api.desktopAction(a.$2);
+                    if (context.mounted && res['ok'] != true) toast(context, 'Fehlgeschlagen');
+                  },
+                ),
             ]),
           ),
           const SizedBox(height: 12),
@@ -196,7 +206,10 @@ class PcTabState extends State<PcTab> {
           const SizedBox(height: 12),
           if (_system.isNotEmpty)
             Section(
+              icon: Icons.memory_rounded,
+              tint: HyprTheme.success,
               title: _system['hostname']?.toString() ?? 'System',
+              subtitle: 'Systemstatus',
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 for (final row in [
                   ('Kernel', _system['kernel']),
@@ -222,7 +235,9 @@ class PcTabState extends State<PcTab> {
   Widget _shell() {
     final mono = TextStyle(fontFamily: 'monospace', fontSize: 12, height: 1.35, color: HyprTheme.textPrimary);
     return Section(
+      icon: Icons.terminal_rounded,
       title: 'Shell',
+      subtitle: _prompt,
       actions: [
         SmallIconButton(Icons.cleaning_services_outlined, tooltip: 'Leeren', onPressed: () => run('clear')),
         SmallIconButton(Icons.lock_outline_rounded, tooltip: 'Sperren', onPressed: () async {
@@ -284,10 +299,11 @@ class PcTabState extends State<PcTab> {
 
   Widget _liveView() {
     return Section(
+      icon: Icons.monitor_rounded,
+      tint: HyprTheme.accentCyan,
       title: 'Bildschirm',
       actions: [
-        Text('Live', style: TextStyle(fontSize: 12, color: HyprTheme.textMuted)),
-        Switch(value: _live, onChanged: _toggleLive),
+        OptionChip(label: 'Live', icon: Icons.videocam_outlined, selected: _live, onChanged: _toggleLive),
         SmallIconButton(Icons.refresh_rounded, onPressed: _capture),
         SmallIconButton(Icons.fullscreen_rounded, tooltip: 'Vollbild', onPressed: _openFullscreen),
       ],
@@ -308,7 +324,10 @@ class PcTabState extends State<PcTab> {
 
   Widget _windowsSection() {
     return Section(
+      icon: Icons.web_asset_rounded,
+      tint: HyprTheme.accent,
       title: 'Fenster',
+      subtitle: '${_windows.length} offen',
       actions: [SmallIconButton(Icons.refresh_rounded, onPressed: refresh)],
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -318,8 +337,14 @@ class PcTabState extends State<PcTab> {
             ListTile(
               dense: true,
               contentPadding: EdgeInsets.zero,
-              leading: Text('${w['workspace']}', style: TextStyle(fontFamily: 'monospace', color: HyprTheme.textMuted)),
-              minLeadingWidth: 16,
+              leading: Container(
+                width: 28,
+                height: 28,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: HyprTheme.accent.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(8)),
+                child: Text('${w['workspace']}', style: TextStyle(fontSize: 13, height: 1.0, fontWeight: FontWeight.w700, color: HyprTheme.accent)),
+              ),
+              minLeadingWidth: 28,
               title: Text((w['title'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
               subtitle: Text((w['class'] ?? '').toString(), style: TextStyle(fontSize: 12, color: HyprTheme.textMuted)),
               onTap: () => _windowAction('focus', address: w['address'].toString()),
@@ -341,6 +366,8 @@ class PcTabState extends State<PcTab> {
               ListTile(
                 dense: true,
                 contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.memory_rounded, size: 20, color: HyprTheme.textMuted),
+                minLeadingWidth: 28,
                 title: Text((p['name'] ?? '').toString()),
                 subtitle: Text('CPU ${p['cpu']} % · ${p['rss_mb']} MB', style: TextStyle(fontSize: 12, color: HyprTheme.textMuted)),
                 trailing: ListenableBuilder(

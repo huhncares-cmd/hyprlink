@@ -128,7 +128,10 @@ class _VaultGateState extends State<VaultGate> {
     if (widget.state.vaultOpen) return widget.child;
     final quick = _bio.available && _bio.enrolled;
     return Section(
+      icon: Icons.lock_rounded,
+      tint: HyprTheme.warning,
       title: 'Gesperrt',
+      subtitle: 'Zweite Freigabe nötig',
       actions: [if (quick) SmallIconButton(Icons.link_off_rounded, tooltip: 'Fingerabdruck entfernen', onPressed: _removeBiometrics)],
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -162,7 +165,11 @@ class _VaultGateState extends State<VaultGate> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        TextField(controller: _password, obscureText: true, decoration: const InputDecoration(hintText: 'Linux-Passwort')),
+        TextField(
+          controller: _password,
+          obscureText: true,
+          decoration: InputDecoration(hintText: 'Linux-Passwort', prefixIcon: Icon(Icons.password_rounded, size: 20, color: HyprTheme.textMuted)),
+        ),
         const SizedBox(height: 8),
         TextField(
           controller: _sshKey,
@@ -171,14 +178,16 @@ class _VaultGateState extends State<VaultGate> {
           style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
           decoration: InputDecoration(
             hintText: 'Privater SSH-Schlüssel',
+            prefixIcon: Icon(Icons.key_rounded, size: 20, color: HyprTheme.textMuted),
             suffixIcon: SmallIconButton(Icons.folder_open_rounded, tooltip: 'Aus Datei', onPressed: _pickKeyFile),
           ),
         ),
         const SizedBox(height: 12),
-        FilledButton(
+        FilledButton.icon(
           onPressed: _busy ? null : _unlockWithPassword,
           style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(46)),
-          child: Text(_busy ? 'Prüfe…' : 'Entsperren'),
+          icon: const Icon(Icons.lock_open_rounded, size: 18),
+          label: Text(_busy ? 'Prüfe…' : 'Entsperren'),
         ),
       ],
     );

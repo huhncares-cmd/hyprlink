@@ -26,15 +26,27 @@ class MainActivity : FlutterActivity() {
     private var pendingPickResult: MethodChannel.Result? = null
     private var methodChannel: MethodChannel? = null
     private var pendingSharePayload: Map<String, Any?>? = null
+    private var mediaChannel: MethodChannel? = null
+    private var pendingOpenMedia = false
+
+    companion object {
+        const val ACTION_OPEN_MEDIA = "dev.matjeschk.hyprlink.OPEN_MEDIA"
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (intent?.action == ACTION_OPEN_MEDIA) pendingOpenMedia = true
         handleIncomingShareIntent(intent, notifyFlutter = false)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (intent.action == ACTION_OPEN_MEDIA) {
+            val channel = mediaChannel
+            if (channel != null) channel.invokeMethod("openMedia", null) else pendingOpenMedia = true
+            return
+        }
         handleIncomingShareIntent(intent, notifyFlutter = true)
     }
 
@@ -97,9 +109,13 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler(BiometricVault(this))
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SecureStore.CHANNEL)
             .setMethodCallHandler(SecureStore(this))
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dev.matjeschk.hyprlink/media")
-            .setMethodCallHandler { call, result ->
+        mediaChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dev.matjeschk.hyprlink/media")
+        mediaChannel?.setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "consumeOpenMedia" -> {
+                        result.success(pendingOpenMedia)
+                        pendingOpenMedia = false
+                    }
                     "start" -> {
                         DesktopMediaService.configure(
                             this,

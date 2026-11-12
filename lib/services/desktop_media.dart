@@ -37,6 +37,21 @@ class DesktopMediaNotification {
     }
   }
 
+  /// Called when the user taps the media notification while the app runs; also returns
+  /// whether the app was cold-started from that notification.
+  static Future<bool> listenForOpen(void Function() onOpen) async {
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'openMedia') onOpen();
+    });
+    try {
+      return await _channel.invokeMethod<bool>('consumeOpenMedia') ?? false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
   static Future<bool> isEnabled() async {
     try {
       return await _channel.invokeMethod<bool>('isEnabled') ?? true;

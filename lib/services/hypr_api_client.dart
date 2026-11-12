@@ -475,8 +475,10 @@ class HyprApiClient {
 
   Future<Map<String, dynamic>> fetchMedia() => request('GET', '/api/v1/media', timeout: const Duration(seconds: 5));
 
-  Future<Map<String, dynamic>> controlMedia({int? volume, String? action}) =>
-      request('POST', '/api/v1/media', body: {'volume': ?volume, if (action != null && action.isNotEmpty) 'action': action});
+  Future<Map<String, dynamic>> controlMedia({int? volume, String? action, double? position}) =>
+      request('POST', '/api/v1/media', body: {'volume': ?volume, 'position': ?position, if (action != null && action.isNotEmpty) 'action': action});
+
+  Future<Uint8List?> mediaArt(String key) => getBytes('/api/v1/media/art', query: {'k': key}, timeout: const Duration(seconds: 10));
 
   Future<int> fetchBrightness() async => ((await request('GET', '/api/v1/display'))['brightness'] as num?)?.toInt() ?? -1;
 
