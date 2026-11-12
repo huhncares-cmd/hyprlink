@@ -10,7 +10,6 @@ class StoredSession {
   final String hostname;
   final String token;
   final String certPin;
-  final String sshKey;
 
   const StoredSession({
     this.baseUrl = '',
@@ -18,17 +17,15 @@ class StoredSession {
     this.hostname = '',
     this.token = '',
     this.certPin = '',
-    this.sshKey = '',
   });
 
-  StoredSession copyWith({String? baseUrl, String? username, String? hostname, String? token, String? certPin, String? sshKey}) {
+  StoredSession copyWith({String? baseUrl, String? username, String? hostname, String? token, String? certPin}) {
     return StoredSession(
       baseUrl: baseUrl ?? this.baseUrl,
       username: username ?? this.username,
       hostname: hostname ?? this.hostname,
       token: token ?? this.token,
       certPin: certPin ?? this.certPin,
-      sshKey: sshKey ?? this.sshKey,
     );
   }
 
@@ -38,7 +35,6 @@ class StoredSession {
         'hostname': hostname,
         'token': token,
         'cert_pin': certPin,
-        'ssh_key': sshKey,
       };
 
   factory StoredSession.fromJson(Map<String, dynamic> j) => StoredSession(
@@ -47,7 +43,6 @@ class StoredSession {
         hostname: (j['hostname'] ?? '').toString(),
         token: (j['token'] ?? '').toString(),
         certPin: (j['cert_pin'] ?? '').toString(),
-        sshKey: (j['ssh_key'] ?? '').toString(),
       );
 }
 
@@ -57,14 +52,17 @@ class SessionStore {
   static const _key = 'session';
   static const _legacyFiles = [
     '/data/user/0/dev.matjeschk.hyprlink/files/hyprlink_session.json',
-    '/data/user/0/dev.matjeschk.hyprlink/files/hyprlink_ssh_vault.json',
+    '/data/user/0/dev.matjeschk.hyprlink/files/hyprlink_ssh_vault.json', // deleted, never read for keys
   ];
 
   static Future<StoredSession> load() async {
     final raw = await Native.secureGet(_key);
     if (raw != null && raw.isNotEmpty) {
       try {
-        return StoredSession.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+        final json = jsonDecode(raw) as Map<String, dynamic>;
+        final session = StoredSession.fromJson(json);
+        if (json.containsKey('ssh_key')) await save(session); // drop SSH keys stored by older versions
+        return session;
       } on FormatException {
         // fall through
       }
@@ -74,7 +72,7 @@ class SessionStore {
 
   static Future<void> save(StoredSession session) => Native.secureSet(_key, jsonEncode(session.toJson()));
 
-  /// Older versions kept the session (incl. SSH key) as plain JSON files.
+  /// Older versions kept the session as plain JSON files; they are read for host/user and deleted.
   static Future<StoredSession> _migrateLegacy() async {
     var merged = <String, dynamic>{};
     for (final path in _legacyFiles) {
@@ -89,12 +87,11 @@ class SessionStore {
         // unreadable leftovers are simply dropped
       }
     }
-    // Old sessions used plain HTTP without a certificate pin: keep host/user/key, require a new login.
+    // Old sessions used plain HTTP without a certificate pin: keep host/user, require a new login.
     final session = StoredSession(
       baseUrl: (merged['base_url'] ?? '').toString().replaceFirst('http://', 'https://'),
       username: (merged['username'] ?? '').toString(),
       hostname: (merged['hostname'] ?? '').toString(),
-      sshKey: (merged['ssh_key'] ?? '').toString(),
     );
     if (merged.isNotEmpty) await save(session);
     return session;

@@ -379,11 +379,6 @@ class HyprApiClient {
     await SessionStore.save(session);
   }
 
-  Future<void> rememberSshKey(String key) async {
-    session = session.copyWith(sshKey: key.trim());
-    await SessionStore.save(session);
-  }
-
   // ------------------------------------------------------------ assistant
   Future<HyprAiState> fetchStatus() async => HyprAiState.fromJson(await request('GET', '/api/v1/status'));
 
@@ -498,19 +493,19 @@ class HyprApiClient {
   // --------------------------------------------------------------- vault
   Future<Map<String, dynamic>> shellState() => request('GET', '/api/v1/shell/state');
 
-  Future<Map<String, dynamic>> unlockVault(String password, String sshKey) async {
-    final res = await request('POST', '/api/v1/shell/unlock', body: {'username': session.username, 'password': password, 'ssh_key': sshKey});
+  /// Asks the desktop to trust this phone's public key; the user confirms the code there.
+  Future<Map<String, dynamic>> requestPairing(String name, String publicKey) =>
+      request('POST', '/api/v1/pair/request', body: {'name': name, 'public_key': publicKey});
+
+  Future<Map<String, dynamic>> pairStatus(String requestId) => request('GET', '/api/v1/pair/status', query: {'id': requestId});
+
+  Future<Map<String, dynamic>> vaultChallenge(String deviceId) => request('POST', '/api/v1/vault/challenge', body: {'device_id': deviceId});
+
+  Future<Map<String, dynamic>> unlockVault(String deviceId, String challengeId, String signature) async {
+    final res = await request('POST', '/api/v1/shell/unlock', body: {'device_id': deviceId, 'challenge_id': challengeId, 'signature': signature});
     if (res['ok'] == true) shellToken = res['shell_token'].toString();
     return res;
   }
-
-  Future<Map<String, dynamic>> unlockVaultWithDevice(String deviceId, String secret) async {
-    final res = await request('POST', '/api/v1/shell/unlock', body: {'device_id': deviceId, 'device_secret': secret});
-    if (res['ok'] == true) shellToken = res['shell_token'].toString();
-    return res;
-  }
-
-  Future<Map<String, dynamic>> enrollVaultDevice() => request('POST', '/api/v1/vault/enroll', body: {'name': 'HyprLink (Android)'});
 
   Future<void> revokeVaultDevice(String deviceId) async {
     try {
