@@ -88,10 +88,251 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _restoreSavedSshKey();
+    _initAndroidShareSheet();
     _refreshAll();
     _pollTimer = Timer.periodic(
       const Duration(seconds: 2),
       (_) => _pollLiveAndHistory(),
+    );
+  }
+
+  Future<void> _initAndroidShareSheet() async {
+    _fileChannel.setMethodCallHandler((call) async {
+      if (call.method == 'onSharedIntent' && call.arguments is Map) {
+        _handleIncomingSharePayload(Map<dynamic, dynamic>.from(call.arguments as Map));
+      }
+    });
+    try {
+      final initial = await _fileChannel.invokeMethod<dynamic>('consumeSharedIntent');
+      if (initial is Map && mounted) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            _handleIncomingSharePayload(Map<dynamic, dynamic>.from(initial));
+          }
+        });
+      }
+    } catch (_) {}
+  }
+
+  void _handleIncomingSharePayload(Map<dynamic, dynamic> payload) {
+    final text = (payload['text'] ?? '').toString().trim();
+    final subject = (payload['subject'] ?? '').toString().trim();
+    final filename = payload['filename']?.toString();
+    final rawBytes = payload['bytes'];
+    Uint8List? bytes;
+    if (rawBytes is Uint8List) {
+      bytes = rawBytes;
+    } else if (rawBytes is List) {
+      bytes = Uint8List.fromList(rawBytes.cast<int>());
+    }
+    if (text.isEmpty && bytes == null) return;
+
+    final hasUrl = RegExp(r'https?://\S+').hasMatch(text);
+    bool openOnDesktop = hasUrl;
+    bool sending = false;
+
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: HyprTheme.bgSurface,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setModalState) {
+            return Padding(
+              padding: EdgeInsets.only(
+                left: 16,
+                right: 16,
+                top: 16,
+                bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.share_rounded,
+                        color: HyprTheme.accent,
+                        size: 20,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Share to HyprLink PC (${widget.apiClient.hostname})',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: HyprTheme.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  if (subject.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Text(
+                        subject,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: HyprTheme.textPrimary,
+                        ),
+                      ),
+                    ),
+                  if (text.isNotEmpty)
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: HyprTheme.bgElevated,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: HyprTheme.borderSubtle),
+                      ),
+                      child: Text(
+                        text,
+                        maxLines: 4,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 11.5,
+                          color: HyprTheme.textSecondary,
+                        ),
+                      ),
+                    ),
+                  if (bytes != null) ...[
+                    if (text.isNotEmpty) const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: HyprTheme.bgElevated,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: HyprTheme.borderSubtle),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.insert_drive_file_rounded,
+                            color: HyprTheme.accent,
+                            size: 18,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              '${filename ?? "shared_file"} (${_formatBytes(bytes.length)})',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: HyprTheme.textPrimary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  SwitchListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      hasUrl
+                          ? 'Open URL directly in Desktop Browser'
+                          : 'Open file on Desktop after saving',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: HyprTheme.textPrimary,
+                      ),
+                    ),
+                    value: openOnDesktop,
+                    activeThumbColor: HyprTheme.accent,
+                    onChanged: (v) => setModalState(() => openOnDesktop = v),
+                  ),
+                  const SizedBox(height: 8),
+                  FilledButton.icon(
+                    onPressed: sending
+                        ? null
+                        : () async {
+                            setModalState(() => sending = true);
+                            try {
+                              final res = await widget.apiClient.shareToDesktop(
+                                text: text,
+                                subject: subject,
+                                filename: filename,
+                                bytes: bytes,
+                                openOnDesktop: openOnDesktop,
+                              );
+                              if (!mounted) return;
+                              Navigator.of(ctx).pop();
+                              if (res['ok'] == true) {
+                                if (text.isNotEmpty) {
+                                  setState(() {
+                                    _desktopClipboardPreview = text;
+                                  });
+                                }
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      openOnDesktop && res['opened'] != null
+                                          ? 'Shared & opened on desktop: ${res['opened']}'
+                                          : 'Shared to Arch desktop!',
+                                    ),
+                                  ),
+                                );
+                              } else {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      'Share failed: ${res['error'] ?? 'Unknown error'}',
+                                    ),
+                                  ),
+                                );
+                              }
+                            } catch (e) {
+                              if (!mounted) return;
+                              setModalState(() => sending = false);
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text('Share error: $e')),
+                              );
+                            }
+                          },
+                    style: FilledButton.styleFrom(
+                      backgroundColor: HyprTheme.accent,
+                      foregroundColor: HyprTheme.bgBase,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                    ),
+                    icon: sending
+                        ? SizedBox(
+                            width: 15,
+                            height: 15,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: HyprTheme.bgBase,
+                            ),
+                          )
+                        : const Icon(Icons.send_rounded, size: 17),
+                    label: Text(
+                      sending
+                          ? 'Sending to PC...'
+                          : (openOnDesktop
+                              ? 'Send & Open on PC'
+                              : 'Send to PC'),
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
     );
   }
 

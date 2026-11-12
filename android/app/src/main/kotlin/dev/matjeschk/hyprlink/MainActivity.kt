@@ -5,6 +5,7 @@ import android.content.ContentValues
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
@@ -19,12 +20,84 @@ class MainActivity : FlutterActivity() {
     private val channelName = "dev.matjeschk.hyprlink/files"
     private val pickFileRequestCode = 9042
     private var pendingPickResult: MethodChannel.Result? = null
+    private var methodChannel: MethodChannel? = null
+    private var pendingSharePayload: Map<String, Any?>? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        handleIncomingShareIntent(intent, notifyFlutter = false)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingShareIntent(intent, notifyFlutter = true)
+    }
+
+    private fun handleIncomingShareIntent(intent: Intent?, notifyFlutter: Boolean) {
+        if (intent == null) return
+        val action = intent.action ?: return
+        if (action != Intent.ACTION_SEND && action != Intent.ACTION_SEND_MULTIPLE) return
+
+        val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT) ?: ""
+        val sharedSubject = intent.getStringExtra(Intent.EXTRA_SUBJECT) ?: ""
+        var filename: String? = null
+        var fileBytes: ByteArray? = null
+
+        try {
+            val streamUri: Uri? = if (action == Intent.ACTION_SEND) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM)
+                }
+            } else {
+                val list: ArrayList<Uri>? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)
+                }
+                list?.firstOrNull()
+            }
+
+            if (streamUri != null) {
+                filename = resolveDisplayName(streamUri) ?: "shared_file"
+                fileBytes = contentResolver.openInputStream(streamUri)?.use { it.readBytes() }
+            }
+        } catch (_: Exception) {}
+
+        if (sharedText.isBlank() && fileBytes == null) return
+
+        val payload = mapOf<String, Any?>(
+            "text" to sharedText,
+            "subject" to sharedSubject,
+            "filename" to filename,
+            "bytes" to fileBytes,
+            "mimeType" to (intent.type ?: "")
+        )
+        // Clear action so configuration changes don't re-trigger the same share
+        intent.action = Intent.ACTION_MAIN
+
+        if (notifyFlutter && methodChannel != null) {
+            methodChannel?.invokeMethod("onSharedIntent", payload)
+        } else {
+            pendingSharePayload = payload
+        }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
-            .setMethodCallHandler { call, result ->
+        val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
+        methodChannel = channel
+        channel.setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "consumeSharedIntent" -> {
+                        val payload = pendingSharePayload
+                        pendingSharePayload = null
+                        result.success(payload)
+                    }
                     "pickFile" -> {
                         if (pendingPickResult != null) {
                             result.error("BUSY", "File picker already active", null)

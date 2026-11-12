@@ -1084,6 +1084,30 @@ class HyprApiClient {
     );
   }
 
+  Future<Map<String, dynamic>> shareToDesktop({
+    String? text,
+    String? subject,
+    String? filename,
+    Uint8List? bytes,
+    bool openOnDesktop = true,
+  }) async {
+    final body = <String, dynamic>{
+      'open_on_desktop': openOnDesktop,
+      if (text != null && text.trim().isNotEmpty) 'text': text.trim(),
+      if (subject != null && subject.trim().isNotEmpty)
+        'subject': subject.trim(),
+      if (filename != null && filename.trim().isNotEmpty)
+        'filename': filename.trim(),
+      if (bytes != null) 'data_base64': base64Encode(bytes),
+    };
+    return _requestJson(
+      'POST',
+      '/api/v1/share',
+      body: body,
+      timeout: const Duration(seconds: 35),
+    );
+  }
+
   Future<String> getDesktopClipboard() async {
     final res = await _requestJson('GET', '/api/v1/clipboard');
     return (res['text'] ?? '').toString();
