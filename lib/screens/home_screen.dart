@@ -771,6 +771,10 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  Future<void> _saveRemoteFileToDevice(String remotePath, String name) {
+    return _downloadRemoteFileToPhone({'path': remotePath, 'name': name});
+  }
+
   Future<void> _loadClipboardHistory() async {
     try {
       final res = await widget.apiClient.fetchClipboardData();
@@ -1240,6 +1244,9 @@ class _HomeScreenState extends State<HomeScreen> {
         models: _aiState.models,
         user: _aiState.user,
         kdeDevices: _aiState.kdeDevices,
+        sessionId: _aiState.sessionId,
+        sessionTitle: _aiState.sessionTitle,
+        sessions: _aiState.sessions,
       );
     });
     _scrollToBottom();
@@ -1247,6 +1254,7 @@ class _HomeScreenState extends State<HomeScreen> {
     try {
       await widget.apiClient.sendChatAsync(
         prompt: text,
+        sessionId: _aiState.sessionId,
         kdeNotify: _kdeNotifyOnReply,
       );
       await _pollLiveAndHistory();
@@ -1549,6 +1557,220 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Future<void> _runSessionAction(String action, {String? id}) async {
+    try {
+      final st = await widget.apiClient.sessionAction(action, id: id);
+      if (!mounted) return;
+      setState(() {
+        _aiState = st;
+        _lastHistoryLen = st.history.length;
+      });
+      _scrollToBottom();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Chat-Aktion fehlgeschlagen: $e')),
+      );
+    }
+  }
+
+  static String _formatAgo(double ts) {
+    if (ts <= 0) return '';
+    final dt = DateTime.fromMillisecondsSinceEpoch((ts * 1000).round());
+    final diff = DateTime.now().difference(dt);
+    if (diff.inMinutes < 1) return 'jetzt';
+    if (diff.inHours < 1) return '${diff.inMinutes} min';
+    if (diff.inDays < 1) return '${diff.inHours} h';
+    if (diff.inDays < 7) return '${diff.inDays} d';
+    return '${dt.day.toString().padLeft(2, '0')}.${dt.month.toString().padLeft(2, '0')}.${dt.year % 100}';
+  }
+
+  void _showSessionsSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: HyprTheme.bgSurface,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+      builder: (ctx) {
+        String query = '';
+        List<ChatSessionInfo> results = const [];
+        Timer? debounce;
+        return StatefulBuilder(
+          builder: (ctx, setModalState) {
+            final items = query.isEmpty ? _aiState.sessions : results;
+            return DraggableScrollableSheet(
+              expand: false,
+              initialChildSize: 0.7,
+              maxChildSize: 0.92,
+              minChildSize: 0.4,
+              builder: (_, scrollCtrl) {
+                return Padding(
+                  padding: EdgeInsets.only(
+                    left: 16,
+                    right: 16,
+                    top: 16,
+                    bottom: MediaQuery.of(ctx).viewInsets.bottom + 12,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                color: HyprTheme.textPrimary,
+                              ),
+                              decoration: InputDecoration(
+                                hintText: 'Chats durchsuchen',
+                                isDense: true,
+                                prefixIcon: Icon(
+                                  Icons.search_rounded,
+                                  size: 18,
+                                  color: HyprTheme.textMuted,
+                                ),
+                              ),
+                              onChanged: (v) {
+                                debounce?.cancel();
+                                debounce = Timer(
+                                  const Duration(milliseconds: 280),
+                                  () async {
+                                    final q = v.trim();
+                                    final found = q.isEmpty
+                                        ? const <ChatSessionInfo>[]
+                                        : await widget.apiClient
+                                            .searchSessions(q);
+                                    setModalState(() {
+                                      query = q;
+                                      results = found;
+                                    });
+                                  },
+                                );
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          FilledButton.icon(
+                            onPressed: () {
+                              Navigator.of(ctx).pop();
+                              _runSessionAction('new');
+                            },
+                            icon: const Icon(Icons.add_rounded, size: 18),
+                            label: const Text('Neu'),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Expanded(
+                        child: items.isEmpty
+                            ? Center(
+                                child: Text(
+                                  query.isEmpty
+                                      ? 'Noch keine gespeicherten Chats'
+                                      : 'Keine Treffer',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color: HyprTheme.textMuted,
+                                  ),
+                                ),
+                              )
+                            : ListView.builder(
+                                controller: scrollCtrl,
+                                itemCount: items.length,
+                                itemBuilder: (_, idx) {
+                                  final sess = items[idx];
+                                  final current = sess.id == _aiState.sessionId;
+                                  final subtitle = sess.match.isNotEmpty
+                                      ? sess.match
+                                      : sess.preview;
+                                  return ListTile(
+                                    dense: true,
+                                    contentPadding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                    ),
+                                    selected: current,
+                                    selectedTileColor: HyprTheme.bgElevated,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    title: Text(
+                                      sess.title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: current
+                                            ? FontWeight.w600
+                                            : FontWeight.w400,
+                                        color: HyprTheme.textPrimary,
+                                      ),
+                                    ),
+                                    subtitle: subtitle.isEmpty
+                                        ? null
+                                        : Text(
+                                            subtitle,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              color: HyprTheme.textMuted,
+                                            ),
+                                          ),
+                                    trailing: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          _formatAgo(sess.updated),
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: HyprTheme.textMuted,
+                                          ),
+                                        ),
+                                        IconButton(
+                                          visualDensity: VisualDensity.compact,
+                                          icon: Icon(
+                                            Icons.delete_outline_rounded,
+                                            size: 18,
+                                            color: HyprTheme.textMuted,
+                                          ),
+                                          onPressed: () async {
+                                            await _runSessionAction(
+                                              'delete',
+                                              id: sess.id,
+                                            );
+                                            setModalState(() {
+                                              results = results
+                                                  .where((e) => e.id != sess.id)
+                                                  .toList();
+                                            });
+                                          },
+                                        ),
+                                      ],
+                                    ),
+                                    onTap: () {
+                                      Navigator.of(ctx).pop();
+                                      if (!current) {
+                                        _runSessionAction('switch', id: sess.id);
+                                      }
+                                    },
+                                  );
+                                },
+                              ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            );
+          },
+        );
+      },
+    );
+  }
+
   void _showModelPickerSheet() {
     showModalBottomSheet<void>(
       context: context,
@@ -1812,6 +2034,24 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         actions: [
           if (_tabIndex == 3) ...[
+            IconButton(
+              tooltip: 'Chats',
+              onPressed: _showSessionsSheet,
+              icon: Icon(
+                Icons.history_rounded,
+                color: HyprTheme.textSecondary,
+                size: 20,
+              ),
+            ),
+            IconButton(
+              tooltip: 'Neuer Chat',
+              onPressed: () => _runSessionAction('new'),
+              icon: Icon(
+                Icons.add_comment_outlined,
+                color: HyprTheme.textSecondary,
+                size: 20,
+              ),
+            ),
             IconButton(
               tooltip: 'Markdown Memory (~/ai-memory)',
               onPressed: _showMemorySheet,

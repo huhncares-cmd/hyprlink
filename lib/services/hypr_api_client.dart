@@ -136,6 +136,44 @@ class ChatMessageItem {
   }
 }
 
+class ChatSessionInfo {
+  final String id;
+  final String title;
+  final double updated;
+  final int count;
+  final String preview;
+  final String match;
+
+  const ChatSessionInfo({
+    required this.id,
+    this.title = 'Neuer Chat',
+    this.updated = 0,
+    this.count = 0,
+    this.preview = '',
+    this.match = '',
+  });
+
+  factory ChatSessionInfo.fromJson(Map<String, dynamic> j) {
+    return ChatSessionInfo(
+      id: (j['id'] ?? '').toString(),
+      title: (j['title'] ?? 'Neuer Chat').toString(),
+      updated: (j['updated'] is num) ? (j['updated'] as num).toDouble() : 0,
+      count: (j['count'] is num) ? (j['count'] as num).toInt() : 0,
+      preview: (j['preview'] ?? '').toString(),
+      match: (j['match'] ?? '').toString(),
+    );
+  }
+
+  static List<ChatSessionInfo> listFrom(dynamic raw) {
+    if (raw is! List) return const [];
+    return raw
+        .whereType<Map>()
+        .map((e) => ChatSessionInfo.fromJson(Map<String, dynamic>.from(e)))
+        .where((e) => e.id.isNotEmpty)
+        .toList();
+  }
+}
+
 class HyprAiState {
   final String provider;
   final String model;
@@ -155,6 +193,9 @@ class HyprAiState {
   final Map<String, List<Map<String, String>>> models;
   final Map<String, dynamic> user;
   final List<Map<String, dynamic>> kdeDevices;
+  final String sessionId;
+  final String sessionTitle;
+  final List<ChatSessionInfo> sessions;
 
   const HyprAiState({
     this.provider = 'openai_oauth',
@@ -175,6 +216,9 @@ class HyprAiState {
     this.models = const {},
     this.user = const {},
     this.kdeDevices = const [],
+    this.sessionId = '',
+    this.sessionTitle = 'Neuer Chat',
+    this.sessions = const [],
   });
 
   List<Map<String, String>> modelsForProvider(String prov) {
@@ -256,6 +300,9 @@ class HyprAiState {
     }
 
     final prov = (cfg['provider'] ?? 'openai_oauth').toString();
+    final session = (data['session'] is Map)
+        ? Map<String, dynamic>.from(data['session'] as Map)
+        : <String, dynamic>{};
     return HyprAiState(
       provider: prov,
       model: (cfg['model'] ?? provModelsMap[prov] ?? 'gpt-6.1-sol').toString(),
@@ -283,6 +330,9 @@ class HyprAiState {
           ? Map<String, dynamic>.from(data['user'] as Map)
           : const {},
       kdeDevices: kdeList,
+      sessionId: (session['id'] ?? '').toString(),
+      sessionTitle: (session['title'] ?? 'Neuer Chat').toString(),
+      sessions: ChatSessionInfo.listFrom(data['sessions']),
     );
   }
 }
@@ -828,6 +878,7 @@ class HyprApiClient {
 
   Future<Map<String, dynamic>> sendChatAsync({
     required String prompt,
+    String? sessionId,
     String? provider,
     String? model,
     bool? screenContext,
@@ -839,6 +890,7 @@ class HyprApiClient {
       'prompt': prompt,
       'async': true,
       'kde_notify': kdeNotify,
+      if (sessionId != null && sessionId.isNotEmpty) 'session_id': sessionId,
     };
     if (provider != null) payload['provider'] = provider;
     if (model != null) payload['model'] = model;
@@ -854,6 +906,32 @@ class HyprApiClient {
       body: payload,
       timeout: const Duration(seconds: 30),
     );
+  }
+
+  Future<List<ChatSessionInfo>> searchSessions(String query) async {
+    final res = await _requestJson(
+      'GET',
+      '/api/v1/sessions',
+      query: {'q': query},
+    );
+    return ChatSessionInfo.listFrom(res['sessions']);
+  }
+
+  Future<HyprAiState> sessionAction(
+    String action, {
+    String? id,
+    String? title,
+  }) async {
+    final res = await _requestJson(
+      'POST',
+      '/api/v1/sessions',
+      body: {
+        'action': action,
+        if (id != null) 'id': id,
+        if (title != null) 'title': title,
+      },
+    );
+    return HyprAiState.fromJson(res);
   }
 
   Future<HyprAiState> clearChat() async {
