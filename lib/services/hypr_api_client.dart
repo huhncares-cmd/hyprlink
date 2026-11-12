@@ -809,10 +809,19 @@ class HyprApiClient {
     } catch (_) {}
   }
 
-  Future<Map<String, dynamic>> fetchLive() async {
+  Future<Map<String, dynamic>> fetchLive({
+    int? battery,
+    bool? charging,
+    String? model,
+  }) async {
+    final query = <String, String>{};
+    if (battery != null && battery >= 0) query['battery'] = battery.toString();
+    if (charging != null) query['charging'] = charging ? '1' : '0';
+    if (model != null && model.isNotEmpty) query['model'] = model;
     return _requestJson(
       'GET',
       '/api/v1/live',
+      query: query.isEmpty ? null : query,
       timeout: const Duration(seconds: 6),
     );
   }

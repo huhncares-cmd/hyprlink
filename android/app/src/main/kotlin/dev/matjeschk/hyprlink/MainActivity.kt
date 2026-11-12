@@ -2,8 +2,11 @@ package dev.matjeschk.hyprlink
 
 import android.app.Activity
 import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
+import android.media.RingtoneManager
 import android.net.Uri
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
@@ -97,6 +100,37 @@ class MainActivity : FlutterActivity() {
                         val payload = pendingSharePayload
                         pendingSharePayload = null
                         result.success(payload)
+                    }
+                    "getPhoneStatus" -> {
+                        try {
+                            val bm = getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+                            val level = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
+                            val charging = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                                bm?.isCharging ?: false
+                            } else {
+                                false
+                            }
+                            result.success(
+                                mapOf(
+                                    "battery" to level,
+                                    "charging" to charging,
+                                    "model" to Build.MODEL
+                                )
+                            )
+                        } catch (_: Exception) {
+                            result.success(mapOf("battery" to -1, "charging" to false, "model" to Build.MODEL))
+                        }
+                    }
+                    "ringFindMyPhone" -> {
+                        try {
+                            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+                            val ringtone = RingtoneManager.getRingtone(applicationContext, uri)
+                            ringtone?.play()
+                            result.success(true)
+                        } catch (_: Exception) {
+                            result.success(false)
+                        }
                     }
                     "pickFile" -> {
                         if (pendingPickResult != null) {

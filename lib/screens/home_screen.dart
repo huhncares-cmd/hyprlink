@@ -427,8 +427,66 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _pollLiveAndHistory() async {
     if (!mounted) return;
     try {
-      final liveRes = await widget.apiClient.fetchLive();
+      int? phoneBat;
+      bool? phoneChg;
+      String? phoneMdl;
+      try {
+        final pstat = await _fileChannel.invokeMethod<dynamic>('getPhoneStatus');
+        if (pstat is Map) {
+          final b = pstat['battery'];
+          if (b is int && b >= 0) phoneBat = b;
+          if (pstat['charging'] is bool) phoneChg = pstat['charging'] as bool;
+          if (pstat['model'] != null) phoneMdl = pstat['model'].toString();
+        }
+      } catch (_) {}
+
+      final liveRes = await widget.apiClient.fetchLive(
+        battery: phoneBat,
+        charging: phoneChg,
+        model: phoneMdl,
+      );
       if (!mounted) return;
+      if (liveRes['desktop_push'] is Map) {
+        final push = Map<String, dynamic>.from(liveRes['desktop_push'] as Map);
+        final pushedClip = (push['pending_clipboard'] ?? '').toString();
+        if (pushedClip.isNotEmpty) {
+          await Clipboard.setData(ClipboardData(text: pushedClip));
+          if (mounted) {
+            setState(() {
+              _desktopClipboardPreview = pushedClip;
+            });
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  'Clipboard vom Desktop empfangen (${pushedClip.length} Zeichen)',
+                ),
+              ),
+            );
+          }
+        }
+        if (push['pending_ping'] != null) {
+          HapticFeedback.heavyImpact();
+          try {
+            await _fileChannel.invokeMethod<dynamic>('ringFindMyPhone');
+          } catch (_) {}
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('󰄜 Find My Phone — Ping von deinem Arch Desktop!'),
+                duration: Duration(seconds: 4),
+              ),
+            );
+          }
+        }
+        if (push['pending_file'] is Map) {
+          final fobj = Map<String, dynamic>.from(push['pending_file'] as Map);
+          final fname = (fobj['name'] ?? '').toString();
+          final fpath = (fobj['path'] ?? '').toString();
+          if (fname.isNotEmpty && fpath.isNotEmpty) {
+            _saveRemoteFileToDevice(fpath, fname);
+          }
+        }
+      }
       if (liveRes['media'] is Map) {
         setState(() {
           _mediaState = Map<String, dynamic>.from(liveRes['media'] as Map);
