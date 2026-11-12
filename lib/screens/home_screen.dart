@@ -77,9 +77,19 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _loadingScreenshot = false;
   bool _syncingModels = false;
 
-  // System & Calendar state
+  // System, Media & Calendar state
   Map<String, dynamic> _systemInfo = {};
   bool _loadingSystem = false;
+  Map<String, dynamic> _mediaState = {
+    'volume': 0,
+    'muted': false,
+    'playing': false,
+    'status': 'Stopped',
+    'player': '',
+    'title': '',
+    'artist': '',
+  };
+  double? _draggingVolume;
 
   Timer? _pollTimer;
   int _lastHistoryLen = 0;
@@ -366,6 +376,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _refreshAll() async {
     await _loadAiStatus(scrollToBottom: false);
     await _loadShellSessionState();
+    _loadMediaState();
     if (_tabIndex == 1 && _shellUnlocked) {
       await _loadRemoteFiles(_currentRemoteDir.isEmpty ? null : _currentRemoteDir);
     } else if (_tabIndex == 2) {
@@ -414,6 +425,11 @@ class _HomeScreenState extends State<HomeScreen> {
     try {
       final liveRes = await widget.apiClient.fetchLive();
       if (!mounted) return;
+      if (liveRes['media'] is Map) {
+        setState(() {
+          _mediaState = Map<String, dynamic>.from(liveRes['media'] as Map);
+        });
+      }
       final busy = liveRes['busy'] == true;
       final liveObj = liveRes['live'];
       String nextStatus = '';
@@ -2324,7 +2340,212 @@ class _HomeScreenState extends State<HomeScreen> {
             ],
           ),
         ),
+        const SizedBox(height: 14),
+        _buildMprisAndVolumeCard(),
       ],
+    );
+  }
+
+  Future<void> _loadMediaState() async {
+    try {
+      final res = await widget.apiClient.fetchMediaState();
+      if (!mounted || res['ok'] != true) return;
+      setState(() {
+        _mediaState = res;
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _sendMediaControl({int? volume, String? action}) async {
+    HapticFeedback.selectionClick();
+    try {
+      final res = await widget.apiClient.controlMedia(
+        volume: volume,
+        action: action,
+      );
+      if (!mounted || res['ok'] != true) return;
+      setState(() {
+        _mediaState = res;
+      });
+    } catch (_) {}
+  }
+
+  Widget _buildMprisAndVolumeCard() {
+    final bool playing = _mediaState['playing'] == true;
+    final String status = (_mediaState['status'] ?? 'Stopped').toString();
+    final String player = (_mediaState['player'] ?? '').toString();
+    final String title = (_mediaState['title'] ?? '').toString();
+    final String artist = (_mediaState['artist'] ?? '').toString();
+    final bool muted = _mediaState['muted'] == true;
+    final int rawVol = (_mediaState['volume'] is num)
+        ? (_mediaState['volume'] as num).round()
+        : int.tryParse((_mediaState['volume'] ?? '0').toString()) ?? 0;
+    final double effectiveVol =
+        (_draggingVolume ?? rawVol.toDouble()).clamp(0.0, 150.0);
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: HyprTheme.bgSurface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: playing
+              ? HyprTheme.accent.withValues(alpha: 0.65)
+              : HyprTheme.borderSubtle,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: playing ? HyprTheme.accentSoft : HyprTheme.bgElevated,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: playing ? HyprTheme.accent : HyprTheme.borderSubtle,
+                  ),
+                ),
+                child: Icon(
+                  playing ? Icons.graphic_eq_rounded : Icons.music_note_rounded,
+                  color: playing ? HyprTheme.accent : HyprTheme.textMuted,
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title.isNotEmpty ? title : 'No active media track',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: HyprTheme.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      artist.isNotEmpty
+                          ? '$artist${player.isNotEmpty ? " · $player" : ""}'
+                          : (player.isNotEmpty
+                              ? '$player · $status'
+                              : 'MPRIS2 Media & PipeWire Audio'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11.2,
+                        color: HyprTheme.textMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                tooltip: 'Previous',
+                onPressed: () => _sendMediaControl(action: 'prev'),
+                icon: Icon(
+                  Icons.skip_previous_rounded,
+                  color: HyprTheme.textPrimary,
+                  size: 22,
+                ),
+              ),
+              IconButton.filled(
+                visualDensity: VisualDensity.compact,
+                tooltip: playing ? 'Pause' : 'Play',
+                onPressed: () => _sendMediaControl(action: 'play_pause'),
+                style: IconButton.styleFrom(
+                  backgroundColor: HyprTheme.accent,
+                  foregroundColor: HyprTheme.bgBase,
+                ),
+                icon: Icon(
+                  playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                  size: 20,
+                ),
+              ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                tooltip: 'Next',
+                onPressed: () => _sendMediaControl(action: 'next'),
+                icon: Icon(
+                  Icons.skip_next_rounded,
+                  color: HyprTheme.textPrimary,
+                  size: 22,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                tooltip: muted ? 'Unmute' : 'Mute',
+                onPressed: () => _sendMediaControl(action: 'mute'),
+                icon: Icon(
+                  muted || effectiveVol == 0
+                      ? Icons.volume_off_rounded
+                      : (effectiveVol < 50
+                          ? Icons.volume_down_rounded
+                          : Icons.volume_up_rounded),
+                  color: muted ? HyprTheme.danger : HyprTheme.accent,
+                  size: 20,
+                ),
+              ),
+              Expanded(
+                child: SliderTheme(
+                  data: SliderTheme.of(context).copyWith(
+                    trackHeight: 4,
+                    thumbShape: const RoundSliderThumbShape(
+                      enabledThumbRadius: 7,
+                    ),
+                  ),
+                  child: Slider(
+                    value: effectiveVol,
+                    min: 0,
+                    max: 150,
+                    divisions: 30,
+                    activeColor: muted ? HyprTheme.danger : HyprTheme.accent,
+                    onChanged: (v) {
+                      setState(() {
+                        _draggingVolume = v;
+                      });
+                    },
+                    onChangeEnd: (v) {
+                      final target = v.round();
+                      setState(() {
+                        _draggingVolume = null;
+                        _mediaState['volume'] = target;
+                      });
+                      _sendMediaControl(volume: target);
+                    },
+                  ),
+                ),
+              ),
+              SizedBox(
+                width: 46,
+                child: Text(
+                  muted ? 'MUTE' : '${effectiveVol.round()}%',
+                  textAlign: TextAlign.right,
+                  style: TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: muted ? HyprTheme.danger : HyprTheme.textPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 

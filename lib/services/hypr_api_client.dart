@@ -1140,6 +1140,29 @@ class HyprApiClient {
     return res;
   }
 
+  Future<Map<String, dynamic>> fetchMediaState() async {
+    return _requestJson(
+      'GET',
+      '/api/v1/media',
+      timeout: const Duration(seconds: 5),
+    );
+  }
+
+  Future<Map<String, dynamic>> controlMedia({
+    int? volume,
+    String? action,
+  }) async {
+    return _requestJson(
+      'POST',
+      '/api/v1/media',
+      body: {
+        if (volume != null) 'volume': volume,
+        if (action != null && action.isNotEmpty) 'action': action,
+      },
+      timeout: const Duration(seconds: 5),
+    );
+  }
+
   Future<Map<String, dynamic>> fetchShellSessionState() async {
     return _requestJson('GET', '/api/v1/shell/state');
   }
