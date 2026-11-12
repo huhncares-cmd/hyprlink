@@ -10,7 +10,7 @@ wallpaper-derived colour palette.
 |---|---|
 | **Steuerung** | Trackpad (tap / double tap / hold, scroll strip), mouse buttons, keyboard with special keys and shortcuts, workspace buttons, laptop volume and brightness |
 | **Dateien** | Clipboard sync and history, send files to `~/Downloads/HyprLink` (optionally open them), browse and download desktop files *(vault)* |
-| **PC** | Remote shell *(vault)*, quick actions, live screen view incl. fullscreen stream with click-through *(vault)*, windows and processes, system info |
+| **PC** | Real terminal (desktop login shell in a PTY: live output, prompts, sudo, colours, fullscreen + landscape) *(vault)*, quick actions, live screen view incl. fullscreen stream with click-through *(vault)*, windows and processes, system info |
 | **Assistent** | Chats with the desktop assistant: sessions, rename, search, model choice, options, Markdown memory *(vault)* |
 
 Media: a mini player above the navigation and a full player sheet (cover, seek, transport, volume).
@@ -31,7 +31,7 @@ The desktop's playback is also mirrored as an Android media notification; tappin
      signs it after the system prompt, the desktop verifies the signature against the paired key.
      There is no shared secret, password or SSH key involved. An unlock lasts one hour.
   4. Paired phones are listed (and can be removed) in the power menu; the app can unpair itself.
-- Shell commands and pairing events are written to an audit log on the desktop.
+- Pairing and terminal sessions are written to an audit log on the desktop.
 
 ## Build & install
 
