@@ -929,6 +929,8 @@ class HyprApiClient {
     double scrollX = 0,
     String button = '',
     String action = 'click',
+    double? normX,
+    double? normY,
   }) async {
     try {
       await _postInputFast(
@@ -940,6 +942,8 @@ class HyprApiClient {
           if (scrollX != 0) 'scroll_x': scrollX,
           if (button.isNotEmpty) 'button': button,
           if (button.isNotEmpty) 'action': action,
+          if (normX != null) 'norm_x': normX,
+          if (normY != null) 'norm_y': normY,
         },
       );
     } catch (_) {}

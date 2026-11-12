@@ -75,6 +75,8 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _unlockingShell = false;
   Uint8List? _screenshotBytes;
   bool _loadingScreenshot = false;
+  bool _autoStreamScreenshot = false;
+  Offset? _lastScreenshotTapNorm;
   bool _syncingModels = false;
 
   // System, Media & Calendar state
@@ -429,6 +431,9 @@ class _HomeScreenState extends State<HomeScreen> {
         setState(() {
           _mediaState = Map<String, dynamic>.from(liveRes['media'] as Map);
         });
+      }
+      if (_autoStreamScreenshot && _tabIndex == 2 && !_loadingScreenshot) {
+        _captureScreenshot();
       }
       final busy = liveRes['busy'] == true;
       final liveObj = liveRes['live'];
@@ -3677,13 +3682,17 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         const SizedBox(height: 12),
 
-        // Live Desktop Screenshot Card
+        // Interactive Live Desktop Screenshot Card (Touch-to-Click & Auto-Stream)
         Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
             color: HyprTheme.bgSurface,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: HyprTheme.borderSubtle),
+            border: Border.all(
+              color: _autoStreamScreenshot
+                  ? HyprTheme.accent.withValues(alpha: 0.7)
+                  : HyprTheme.borderSubtle,
+            ),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -3697,39 +3706,159 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: Text(
-                      'Live Desktop View',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: HyprTheme.textPrimary,
-                      ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Interactive Live Desktop View',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: HyprTheme.textPrimary,
+                          ),
+                        ),
+                        Text(
+                          'Tap = Left Click · Long-Press = Right Click',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            color: HyprTheme.textMuted,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  TextButton.icon(
-                    onPressed: _loadingScreenshot ? null : _captureScreenshot,
-                    icon: const Icon(Icons.camera_alt_outlined, size: 15),
+                  FilterChip(
                     label: Text(
-                      _loadingScreenshot ? 'Capturing...' : 'Capture',
-                      style: const TextStyle(fontSize: 12),
+                      _autoStreamScreenshot ? 'Live ON' : 'Auto-Refresh',
+                      style: const TextStyle(fontSize: 11),
                     ),
+                    selected: _autoStreamScreenshot,
+                    selectedColor: HyprTheme.accentSoft,
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (v) {
+                      setState(() {
+                        _autoStreamScreenshot = v;
+                      });
+                      if (v) _captureScreenshot();
+                    },
+                  ),
+                  const SizedBox(width: 4),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    tooltip: 'Capture Now',
+                    onPressed: _loadingScreenshot ? null : _captureScreenshot,
+                    icon: const Icon(Icons.camera_alt_outlined, size: 17),
                   ),
                 ],
               ),
               const SizedBox(height: 8),
               if (_screenshotBytes != null)
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: Image.memory(
-                    _screenshotBytes!,
-                    fit: BoxFit.cover,
-                  ),
+                LayoutBuilder(
+                  builder: (ctx, constraints) {
+                    return GestureDetector(
+                      onTapUp: (details) async {
+                        final box = ctx.findRenderObject() as RenderBox?;
+                        if (box == null ||
+                            box.size.width <= 0 ||
+                            box.size.height <= 0) {
+                          return;
+                        }
+                        final nx = (details.localPosition.dx / box.size.width)
+                            .clamp(0.0, 1.0);
+                        final ny = (details.localPosition.dy / box.size.height)
+                            .clamp(0.0, 1.0);
+                        HapticFeedback.lightImpact();
+                        setState(() {
+                          _lastScreenshotTapNorm = Offset(nx, ny);
+                        });
+                        await widget.apiClient.sendMouse(
+                          normX: nx,
+                          normY: ny,
+                          button: 'left',
+                          action: 'click',
+                        );
+                        Future.delayed(
+                          const Duration(milliseconds: 280),
+                          _captureScreenshot,
+                        );
+                      },
+                      onLongPressStart: (details) async {
+                        final box = ctx.findRenderObject() as RenderBox?;
+                        if (box == null ||
+                            box.size.width <= 0 ||
+                            box.size.height <= 0) {
+                          return;
+                        }
+                        final nx = (details.localPosition.dx / box.size.width)
+                            .clamp(0.0, 1.0);
+                        final ny = (details.localPosition.dy / box.size.height)
+                            .clamp(0.0, 1.0);
+                        HapticFeedback.mediumImpact();
+                        setState(() {
+                          _lastScreenshotTapNorm = Offset(nx, ny);
+                        });
+                        await widget.apiClient.sendMouse(
+                          normX: nx,
+                          normY: ny,
+                          button: 'right',
+                          action: 'click',
+                        );
+                        Future.delayed(
+                          const Duration(milliseconds: 280),
+                          _captureScreenshot,
+                        );
+                      },
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: Stack(
+                          children: [
+                            Image.memory(
+                              _screenshotBytes!,
+                              fit: BoxFit.contain,
+                              width: double.infinity,
+                              gaplessPlayback: true,
+                            ),
+                            if (_lastScreenshotTapNorm != null)
+                              Positioned(
+                                left: (_lastScreenshotTapNorm!.dx *
+                                        constraints.maxWidth) -
+                                    10,
+                                top: 8,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: HyprTheme.bgBase.withValues(
+                                      alpha: 0.8,
+                                    ),
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(
+                                      color: HyprTheme.accent,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    'Click ${(100 * _lastScreenshotTapNorm!.dx).round()}%, ${(100 * _lastScreenshotTapNorm!.dy).round()}%',
+                                    style: TextStyle(
+                                      fontFamily: 'monospace',
+                                      fontSize: 9.5,
+                                      color: HyprTheme.accent,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
                 )
               else
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 16),
                   child: Text(
-                    'Tap Capture to grab a live Wayland screenshot.',
+                    'Tap the camera icon or enable Auto-Refresh to stream and click on your live Wayland desktop.',
                     textAlign: TextAlign.center,
                     style: TextStyle(fontSize: 12, color: HyprTheme.textMuted),
                   ),
