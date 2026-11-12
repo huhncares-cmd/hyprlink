@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../services/biometric_vault.dart';
 import '../services/hypr_api_client.dart';
 import '../theme/hypr_theme.dart';
 import '../widgets/markdown_message_view.dart';
@@ -74,6 +75,8 @@ class _HomeScreenState extends State<HomeScreen> {
   final TextEditingController _cmdController = TextEditingController();
   bool _runningCmd = false;
   bool _unlockingShell = false;
+  bool _bioAvailable = false;
+  bool _bioEnrolled = false;
   Uint8List? _screenshotBytes;
   bool _loadingScreenshot = false;
   bool _autoStreamScreenshot = false;
@@ -101,6 +104,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _restoreSavedSshKey();
+    _refreshBiometricVaultStatus();
     _initAndroidShareSheet();
     _refreshAll();
     _pollTimer = Timer.periodic(
@@ -1006,12 +1010,11 @@ class _HomeScreenState extends State<HomeScreen> {
         _scrollShellToBottom();
         _loadRemoteFiles(_currentRemoteDir.isEmpty ? null : _currentRemoteDir);
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              '2FA Vault unlocked (File Manager & Shell active · SSH Key saved)',
-            ),
-          ),
+          const SnackBar(content: Text('Vault entsperrt')),
         );
+        if (_bioAvailable && !_bioEnrolled) {
+          _offerBiometricEnrollment();
+        }
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -1028,6 +1031,151 @@ class _HomeScreenState extends State<HomeScreen> {
         SnackBar(content: Text('Vault error: $e')),
       );
     }
+  }
+
+  Future<void> _refreshBiometricVaultStatus() async {
+    final st = await BiometricVault.status();
+    if (!mounted) return;
+    setState(() {
+      _bioAvailable = st.available;
+      _bioEnrolled = st.enrolled;
+    });
+  }
+
+  void _onVaultUnlocked(Map<String, dynamic> res) {
+    setState(() {
+      _shellUnlocked = true;
+      _applyShellPromptPayload(res);
+    });
+    _scrollShellToBottom();
+    _loadRemoteFiles(_currentRemoteDir.isEmpty ? null : _currentRemoteDir);
+  }
+
+  Future<void> _unlockWithBiometrics() async {
+    if (_unlockingShell) return;
+    setState(() => _unlockingShell = true);
+    try {
+      final cred = await BiometricVault.unlock();
+      if (cred == null) {
+        if (mounted) setState(() => _unlockingShell = false);
+        return;
+      }
+      final res = await widget.apiClient.unlockShellVaultWithDevice(
+        deviceId: cred.deviceId,
+        deviceSecret: cred.secret,
+      );
+      if (!mounted) return;
+      setState(() => _unlockingShell = false);
+      if (res['ok'] == true) {
+        _onVaultUnlocked(res);
+      } else {
+        if (res['device_unknown'] == true) {
+          await BiometricVault.clear();
+          await _refreshBiometricVaultStatus();
+        }
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text((res['error'] ?? 'Entsperren fehlgeschlagen').toString())),
+        );
+      }
+    } on BiometricVaultException catch (e) {
+      if (!mounted) return;
+      setState(() => _unlockingShell = false);
+      if (e.invalidated) {
+        await _refreshBiometricVaultStatus();
+      }
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _unlockingShell = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Vault-Fehler: $e')),
+      );
+    }
+  }
+
+  Future<void> _offerBiometricEnrollment() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: HyprTheme.bgSurface,
+        title: const Text('Schnell-Entsperrung'),
+        content: const Text(
+          'Vault künftig per Fingerabdruck entsperren? Auf dem Handy wird dafür '
+          'ein eigener Geräteschlüssel im Android-Keystore abgelegt – '
+          'Passwort und SSH-Key werden nicht gespeichert.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Nicht jetzt'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Aktivieren'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      final res = await widget.apiClient.enrollVaultDevice();
+      if (res['ok'] != true) {
+        throw BiometricVaultException((res['error'] ?? 'Registrierung fehlgeschlagen').toString());
+      }
+      await BiometricVault.store(
+        deviceId: res['device_id'].toString(),
+        secret: res['device_secret'].toString(),
+      );
+      await _refreshBiometricVaultStatus();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Schnell-Entsperrung aktiviert')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      final msg = e is BiometricVaultException ? e.message : e.toString();
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    }
+  }
+
+  Future<void> _disableBiometricUnlock() async {
+    final cred = await BiometricVault.storedDeviceId();
+    if (cred.isNotEmpty) {
+      await widget.apiClient.revokeVaultDevice(cred);
+    }
+    await BiometricVault.clear();
+    await _refreshBiometricVaultStatus();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Schnell-Entsperrung entfernt')),
+    );
+  }
+
+  Widget _buildBiometricUnlockButton() {
+    return Row(
+      children: [
+        Expanded(
+          child: FilledButton.icon(
+            onPressed: _unlockingShell ? null : _unlockWithBiometrics,
+            style: FilledButton.styleFrom(
+              backgroundColor: HyprTheme.accent,
+              foregroundColor: HyprTheme.bgBase,
+              padding: const EdgeInsets.symmetric(vertical: 13),
+            ),
+            icon: const Icon(Icons.fingerprint_rounded, size: 20),
+            label: const Text(
+              'Mit Fingerabdruck entsperren',
+              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ),
+        IconButton(
+          tooltip: 'Schnell-Entsperrung entfernen',
+          onPressed: _disableBiometricUnlock,
+          icon: Icon(Icons.link_off_rounded, size: 19, color: HyprTheme.textMuted),
+        ),
+      ],
+    );
   }
 
   Future<void> _lockShellVault() async {
@@ -3294,6 +3442,15 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
                 const SizedBox(height: 10),
+                if (_bioAvailable && _bioEnrolled) ...[
+                  _buildBiometricUnlockButton(),
+                  const SizedBox(height: 12),
+                  Text(
+                    'oder mit Passwort + SSH-Key:',
+                    style: TextStyle(fontSize: 11.5, color: HyprTheme.textMuted),
+                  ),
+                  const SizedBox(height: 8),
+                ],
                 TextField(
                   controller: _shellPamPasswordController,
                   obscureText: true,
@@ -3750,6 +3907,15 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
                 const SizedBox(height: 10),
+                if (_bioAvailable && _bioEnrolled) ...[
+                  _buildBiometricUnlockButton(),
+                  const SizedBox(height: 12),
+                  Text(
+                    'oder mit Passwort + SSH-Key:',
+                    style: TextStyle(fontSize: 11.5, color: HyprTheme.textMuted),
+                  ),
+                  const SizedBox(height: 8),
+                ],
                 TextField(
                   controller: _shellPamPasswordController,
                   obscureText: true,

@@ -1355,6 +1355,45 @@ class HyprApiClient {
     return res;
   }
 
+  /// Unlocks the vault with a biometric-protected device secret instead of
+  /// Linux password + SSH key.
+  Future<Map<String, dynamic>> unlockShellVaultWithDevice({
+    required String deviceId,
+    required String deviceSecret,
+  }) async {
+    final res = await _requestJson(
+      'POST',
+      '/api/v1/shell/unlock',
+      body: {'device_id': deviceId, 'device_secret': deviceSecret},
+      timeout: const Duration(seconds: 10),
+    );
+    if (res['ok'] == true && res['shell_token'] != null) {
+      shellToken = res['shell_token'].toString();
+    }
+    return res;
+  }
+
+  /// Registers this phone for biometric quick unlock (vault must be unlocked).
+  Future<Map<String, dynamic>> enrollVaultDevice() async {
+    return _requestJson(
+      'POST',
+      '/api/v1/vault/enroll',
+      body: {'name': 'HyprLink (${Platform.operatingSystem})'},
+    );
+  }
+
+  Future<Map<String, dynamic>> revokeVaultDevice(String deviceId) async {
+    try {
+      return await _requestJson(
+        'POST',
+        '/api/v1/vault/revoke',
+        body: {'device_id': deviceId},
+      );
+    } catch (_) {
+      return {'ok': false};
+    }
+  }
+
   Future<void> lockShellVault() async {
     try {
       await _requestJson('POST', '/api/v1/shell/lock', body: {});
