@@ -143,12 +143,12 @@ class OptionChip extends StatelessWidget {
         customBorder: const StadiumBorder(),
         onTap: () => onChanged(!selected),
         child: Container(
-          height: 32,
+          height: 34,
           padding: const EdgeInsets.symmetric(horizontal: 10),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
+          child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
             Icon(selected ? Icons.check_circle_rounded : icon, size: 16, color: fg),
             const SizedBox(width: 6),
-            Text(label, style: TextStyle(fontSize: 12.5, height: 1.0, fontWeight: selected ? FontWeight.w600 : FontWeight.w500, color: fg)),
+            Text(label, maxLines: 1, overflow: TextOverflow.fade, softWrap: false, style: TextStyle(fontSize: 12.5, height: 1.0, fontWeight: selected ? FontWeight.w600 : FontWeight.w500, color: fg)),
           ]),
         ),
       ),

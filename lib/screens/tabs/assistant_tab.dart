@@ -89,6 +89,30 @@ class _AssistantTabState extends State<AssistantTab> {
                   ),
                 ),
               ),
+              const SizedBox(width: 6),
+              Material(
+                color: HyprTheme.accent.withValues(alpha: 0.14),
+                shape: const StadiumBorder(),
+                child: InkWell(
+                  customBorder: const StadiumBorder(),
+                  onTap: _showModels,
+                  child: Container(
+                    height: 32,
+                    constraints: const BoxConstraints(maxWidth: 130),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(Icons.auto_awesome_rounded, size: 14, color: HyprTheme.accent),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(ai.model.isEmpty ? 'Modell' : ai.model,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12, height: 1.0, fontWeight: FontWeight.w600, color: HyprTheme.accent)),
+                      ),
+                    ]),
+                  ),
+                ),
+              ),
               SmallIconButton(Icons.psychology_outlined, tooltip: 'Gedächtnis', onPressed: _showMemory),
               SmallIconButton(Icons.add_comment_rounded, color: HyprTheme.accent, tooltip: 'Neuer Chat', onPressed: () => s.sessionAction('new')),
             ]),
@@ -277,41 +301,19 @@ class _AssistantTabState extends State<AssistantTab> {
             ),
           ]),
           Padding(
-            padding: const EdgeInsets.fromLTRB(0, 2, 10, 8),
+            padding: const EdgeInsets.fromLTRB(0, 2, 10, 10),
             child: Row(children: [
               Expanded(
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(children: [
-                    OptionChip(label: 'Kontext', icon: Icons.monitor_rounded, selected: ai.screenContext, onChanged: (v) => toggle('screen_context', v)),
-                    const SizedBox(width: 6),
-                    OptionChip(label: 'Bild', icon: Icons.image_outlined, selected: ai.screenContext && ai.attachScreenshot, onChanged: (v) => toggle('attach_screenshot', v)),
-                    const SizedBox(width: 6),
-                    OptionChip(label: 'Befehle', icon: Icons.terminal_rounded, selected: ai.systemActions, onChanged: (v) => toggle('system_actions', v)),
-                  ]),
-                ),
+                child: OptionChip(label: 'Kontext', icon: Icons.monitor_rounded, selected: ai.screenContext, onChanged: (v) => toggle('screen_context', v)),
               ),
-              const SizedBox(width: 8),
-              Material(
-                color: HyprTheme.bgElevated,
-                shape: const StadiumBorder(),
-                child: InkWell(
-                  customBorder: const StadiumBorder(),
-                  onTap: _showModels,
-                  child: Container(
-                    height: 32,
-                    constraints: const BoxConstraints(maxWidth: 150),
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      Icon(Icons.auto_awesome_rounded, size: 15, color: HyprTheme.accent),
-                      const SizedBox(width: 6),
-                      Flexible(
-                        child: Text(ai.model.isEmpty ? 'Modell' : ai.model,
-                            maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, height: 1.0, color: HyprTheme.textSecondary)),
-                      ),
-                    ]),
-                  ),
-                ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: OptionChip(
+                    label: 'Bild', icon: Icons.image_outlined, selected: ai.screenContext && ai.attachScreenshot, onChanged: (v) => toggle('attach_screenshot', v)),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: OptionChip(label: 'Befehle', icon: Icons.terminal_rounded, selected: ai.systemActions, onChanged: (v) => toggle('system_actions', v)),
               ),
             ]),
           ),
