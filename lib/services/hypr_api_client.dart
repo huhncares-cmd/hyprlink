@@ -412,7 +412,7 @@ class HyprApiClient {
   Future<void> deleteMemory(String filename) => request('POST', '/api/v1/memory/delete', body: {'filename': filename});
 
   // ---------------------------------------------------------------- input
-  Future<void> sendMouse({double dx = 0, double dy = 0, double scrollY = 0, String button = '', String action = 'click', double? normX, double? normY}) async {
+  Future<void> sendMouse({double dx = 0, double dy = 0, double scrollY = 0, String button = '', String action = 'click', double? normX, double? normY, String? output}) async {
     try {
       await request('POST', '/api/v1/input/mouse', timeout: const Duration(seconds: 3), body: {
         if (dx != 0) 'dx': dx,
@@ -421,6 +421,7 @@ class HyprApiClient {
         if (button.isNotEmpty) ...{'button': button, 'action': action},
         'norm_x': ?normX,
         'norm_y': ?normY,
+        'output': ?output,
       });
     } catch (_) {}
   }
@@ -488,7 +489,9 @@ class HyprApiClient {
 
   Future<Map<String, dynamic>> fetchSystem() => request('GET', '/api/v1/system');
 
-  Future<Uint8List?> screenshot() => getBytes('/api/v1/screenshot.jpg', timeout: const Duration(seconds: 15));
+  /// [output]: monitor name, 'focused' or null for the whole desktop. Lower [quality] = smaller frames.
+  Future<Uint8List?> screenshot({String? output, int quality = 75}) => getBytes('/api/v1/screenshot.jpg',
+      query: {'q': '$quality', 'output': ?output}, timeout: const Duration(seconds: 15));
 
   // --------------------------------------------------------------- vault
   Future<Map<String, dynamic>> shellState() => request('GET', '/api/v1/shell/state');

@@ -7,6 +7,7 @@ import '../../services/app_state.dart';
 import '../../theme/hypr_theme.dart';
 import '../../widgets/ui.dart';
 import '../../widgets/vault_gate.dart';
+import '../live_screen.dart';
 
 /// Remote shell, quick actions, live view, windows/processes and system info.
 class PcTab extends StatefulWidget {
@@ -125,6 +126,14 @@ class PcTabState extends State<PcTab> {
       _capture();
       _liveTimer = Timer.periodic(const Duration(seconds: 2), (_) => _capture());
     }
+  }
+
+  Future<void> _openFullscreen() async {
+    final wasLive = _live;
+    if (wasLive) _toggleLive(false);
+    final monitors = _list(_system['monitors']).map((m) => (m['name'] ?? '').toString()).where((n) => n.isNotEmpty).toList();
+    await LiveScreen.open(context, s, monitors: monitors);
+    if (mounted && wasLive) _toggleLive(true);
   }
 
   Future<void> _clickAt(Offset pos, Size size, String button) async {
@@ -280,9 +289,10 @@ class PcTabState extends State<PcTab> {
         Text('Live', style: TextStyle(fontSize: 12, color: HyprTheme.textMuted)),
         Switch(value: _live, onChanged: _toggleLive),
         SmallIconButton(Icons.refresh_rounded, onPressed: _capture),
+        SmallIconButton(Icons.fullscreen_rounded, tooltip: 'Vollbild', onPressed: _openFullscreen),
       ],
       child: _shot == null
-          ? const Hint('Tippen = Linksklick, Halten = Rechtsklick auf dem Desktop.')
+          ? const Hint('Tippen = Linksklick, Halten = Rechtsklick auf dem Desktop. Vollbild zeigt den aktiven Monitor live.')
           : LayoutBuilder(
               builder: (context, box) => GestureDetector(
                 onTapUp: (d) => _clickAt(d.localPosition, context.size ?? box.biggest, 'left'),
