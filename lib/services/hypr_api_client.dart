@@ -1163,6 +1163,35 @@ class HyprApiClient {
     );
   }
 
+  Future<Map<String, dynamic>> fetchWindowsAndProcesses() async {
+    return _requestJson(
+      'GET',
+      '/api/v1/windows',
+      timeout: const Duration(seconds: 6),
+    );
+  }
+
+  Future<Map<String, dynamic>> windowOrProcessAction({
+    required String action,
+    String? address,
+    int? workspace,
+    int? pid,
+    bool force = false,
+  }) async {
+    return _requestJson(
+      'POST',
+      '/api/v1/windows/action',
+      body: {
+        'action': action,
+        if (address != null && address.isNotEmpty) 'address': address,
+        if (workspace != null) 'workspace': workspace,
+        if (pid != null) 'pid': pid,
+        'force': force,
+      },
+      timeout: const Duration(seconds: 6),
+    );
+  }
+
   Future<Map<String, dynamic>> fetchShellSessionState() async {
     return _requestJson('GET', '/api/v1/shell/state');
   }

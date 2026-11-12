@@ -3780,7 +3780,343 @@ class _HomeScreenState extends State<HomeScreen> {
               ],
             ),
           ),
+        const SizedBox(height: 12),
+
+        // Hyprland Window & Process Manager
+        _buildWindowAndProcessManagerCard(),
       ],
+    );
+  }
+
+  Future<void> _performWindowOrProcessAction({
+    required String action,
+    String? address,
+    int? workspace,
+    int? pid,
+    String? toast,
+  }) async {
+    HapticFeedback.lightImpact();
+    try {
+      final res = await widget.apiClient.windowOrProcessAction(
+        action: action,
+        address: address,
+        workspace: workspace,
+        pid: pid,
+      );
+      if (!mounted) return;
+      if (res['requires_2fa'] == true) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              (res['error'] ?? 'Unlock the 2FA SSH-Key Vault first').toString(),
+            ),
+          ),
+        );
+        return;
+      }
+      if (res['ok'] == true) {
+        setState(() {
+          if (res['windows'] is List) {
+            _systemInfo['windows'] = res['windows'];
+          }
+          if (res['processes'] is List) {
+            _systemInfo['processes'] = res['processes'];
+          }
+        });
+        if (toast != null) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(toast),
+              duration: const Duration(seconds: 1),
+            ),
+          );
+        }
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text((res['error'] ?? 'Action failed').toString()),
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Error: $e')),
+      );
+    }
+  }
+
+  Widget _buildWindowAndProcessManagerCard() {
+    final List<Map<String, dynamic>> windows = [];
+    if (_systemInfo['windows'] is List) {
+      for (final w in _systemInfo['windows'] as List) {
+        if (w is Map) windows.add(Map<String, dynamic>.from(w));
+      }
+    }
+    final List<Map<String, dynamic>> processes = [];
+    if (_systemInfo['processes'] is List) {
+      for (final p in _systemInfo['processes'] as List) {
+        if (p is Map) processes.add(Map<String, dynamic>.from(p));
+      }
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: HyprTheme.bgSurface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: HyprTheme.borderSubtle),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.grid_view_rounded,
+                size: 18,
+                color: HyprTheme.accent,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Hyprland Window & Process Manager',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: HyprTheme.textPrimary,
+                  ),
+                ),
+              ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                tooltip: 'Refresh Windows & Processes',
+                onPressed: _loadSystemAndCalendar,
+                icon: const Icon(Icons.refresh_rounded, size: 18),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Open Windows (${windows.length})',
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+              color: HyprTheme.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 6),
+          if (windows.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Text(
+                'No open Hyprland client windows detected.',
+                style: TextStyle(fontSize: 11.5, color: HyprTheme.textMuted),
+              ),
+            )
+          else
+            for (final w in windows)
+              Container(
+                margin: const EdgeInsets.only(bottom: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 7,
+                ),
+                decoration: BoxDecoration(
+                  color: HyprTheme.bgElevated,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: HyprTheme.borderSubtle),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: HyprTheme.accentSoft,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        'WS ${w['workspace'] ?? 1}',
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          color: HyprTheme.accent,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            (w['title'] ?? w['class'] ?? 'Window').toString(),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: HyprTheme.textPrimary,
+                            ),
+                          ),
+                          Text(
+                            '${w['class'] ?? ''} · PID ${w['pid'] ?? '-'}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 10.2,
+                              color: HyprTheme.textMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      tooltip: 'Focus Window',
+                      icon: Icon(
+                        Icons.center_focus_strong_rounded,
+                        size: 17,
+                        color: HyprTheme.accent,
+                      ),
+                      onPressed: () => _performWindowOrProcessAction(
+                        action: 'focus',
+                        address: (w['address'] ?? '').toString(),
+                        toast: 'Focused ${w['class']}',
+                      ),
+                    ),
+                    PopupMenuButton<int>(
+                      tooltip: 'Move to Workspace',
+                      icon: Icon(
+                        Icons.drive_file_move_outline,
+                        size: 17,
+                        color: HyprTheme.textSecondary,
+                      ),
+                      onSelected: (ws) => _performWindowOrProcessAction(
+                        action: 'move_workspace',
+                        address: (w['address'] ?? '').toString(),
+                        workspace: ws,
+                        toast: 'Moved ${w['class']} to WS $ws',
+                      ),
+                      itemBuilder: (_) => [
+                        for (int ws = 1; ws <= 6; ws++)
+                          PopupMenuItem<int>(
+                            value: ws,
+                            child: Text('Move to Workspace $ws'),
+                          ),
+                      ],
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      tooltip: 'Close Window',
+                      icon: Icon(
+                        Icons.close_rounded,
+                        size: 17,
+                        color: HyprTheme.danger,
+                      ),
+                      onPressed: () => _performWindowOrProcessAction(
+                        action: 'close',
+                        address: (w['address'] ?? '').toString(),
+                        toast: 'Closed ${w['class']}',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Top CPU/RAM Processes (2FA Vault Protected)',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: HyprTheme.textSecondary,
+                  ),
+                ),
+              ),
+              Icon(
+                _shellUnlocked
+                    ? Icons.verified_user_rounded
+                    : Icons.lock_outline_rounded,
+                size: 14,
+                color: _shellUnlocked ? HyprTheme.success : HyprTheme.textMuted,
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          for (final p in processes.take(8))
+            Container(
+              margin: const EdgeInsets.only(bottom: 5),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: HyprTheme.bgElevated,
+                borderRadius: BorderRadius.circular(9),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${p['name'] ?? ''} (PID ${p['pid']})',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: HyprTheme.textPrimary,
+                          ),
+                        ),
+                        Text(
+                          'CPU: ${p['cpu']}% · RAM: ${p['rss_mb']} MB',
+                          style: TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 10.2,
+                            color: HyprTheme.textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    tooltip: _shellUnlocked
+                        ? 'Terminate Process (SIGTERM)'
+                        : 'Unlock 2FA Vault above to kill processes',
+                    icon: Icon(
+                      Icons.cancel_outlined,
+                      size: 17,
+                      color: _shellUnlocked
+                          ? HyprTheme.danger
+                          : HyprTheme.textMuted,
+                    ),
+                    onPressed: () {
+                      final pid = p['pid'] is int
+                          ? p['pid'] as int
+                          : int.tryParse((p['pid'] ?? '0').toString()) ?? 0;
+                      if (pid > 1) {
+                        _performWindowOrProcessAction(
+                          action: 'kill_process',
+                          pid: pid,
+                          toast: 'Sent SIGTERM to PID $pid (${p['name']})',
+                        );
+                      }
+                    },
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
     );
   }
 
