@@ -4,11 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../services/app_state.dart';
+import '../services/native.dart';
 import '../theme/hypr_theme.dart';
 
-/// Fullscreen live view of the desktop: landscape, immersive, pinch-to-zoom,
-/// tap = left click, long press = right click, optional on-screen keyboard.
-/// Streams the focused monitor by default (full resolution, fast capture).
+/// Fullscreen low-latency MJPEG live view of the desktop: landscape, immersive,
+/// pinch-to-zoom, tap = left click, double-tap = double click, long-press = right click,
+/// optional PipeWire desktop audio streaming, and on-screen keyboard.
 class LiveScreen extends StatefulWidget {
   final AppState state;
   final List<String> monitors;
@@ -26,51 +27,137 @@ class LiveScreen extends StatefulWidget {
 
 class _LiveScreenState extends State<LiveScreen> {
   final _zoom = TransformationController();
+  StreamSubscription<Uint8List>? _streamSub;
   Uint8List? _frame;
   double _aspect = 16 / 9;
   String _output = 'focused';
+  bool _hdMode = false;
+  bool _audioOn = false;
   bool _running = true;
   bool _controls = true;
   bool _failed = false;
   double _fps = 0;
+  int _streamEpoch = 0;
   Timer? _hideTimer;
+  Timer? _tapTimer;
+  Offset? _tapIndicator;
+  Offset? _lastTapLocal;
+  Size? _lastTapSize;
 
   @override
   void initState() {
     super.initState();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     SystemChrome.setPreferredOrientations(const [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
-    _loop();
+    _startStream();
     _scheduleHide();
   }
 
   @override
   void dispose() {
     _running = false;
+    _streamEpoch++;
+    _streamSub?.cancel();
     _hideTimer?.cancel();
+    _tapTimer?.cancel();
+    if (_audioOn) Native.stopDesktopAudio();
     _zoom.dispose();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     SystemChrome.setPreferredOrientations(const []);
     super.dispose();
   }
 
-  /// Fetches frames back to back: the rate adapts to network and capture speed.
-  Future<void> _loop() async {
+  void _startStream() {
+    _streamSub?.cancel();
+    _streamSub = null;
+    final epoch = ++_streamEpoch;
+    _runMjpegLoop(epoch);
+  }
+
+  /// Streams MJPEG frames continuously over a single persistent HTTPS connection,
+  /// reconnecting automatically if Wi-Fi drops or the monitor selection changes.
+  Future<void> _runMjpegLoop(int epoch) async {
     final watch = Stopwatch()..start();
-    while (_running && mounted) {
-      final started = watch.elapsedMilliseconds;
-      final bytes = await widget.state.api.screenshot(output: _output == 'all' ? null : _output, quality: 55);
-      if (!_running || !mounted) return;
-      final took = (watch.elapsedMilliseconds - started).clamp(1, 60000);
-      setState(() {
-        _failed = bytes == null;
-        if (bytes != null) {
-          _frame = bytes;
-          _aspect = _jpegAspect(bytes) ?? _aspect;
-          _fps = _fps == 0 ? 1000 / took : _fps * 0.8 + (1000 / took) * 0.2;
-        }
-      });
-      await Future.delayed(Duration(milliseconds: bytes == null ? 1500 : 60));
+    var lastFrameMs = 0;
+    while (_running && mounted && epoch == _streamEpoch) {
+      var receivedAny = false;
+      final done = Completer<void>();
+      final stream = widget.state.api.screenStream(
+        output: _output == 'all' ? null : _output,
+        quality: _hdMode ? 70 : 50,
+        scale: _hdMode ? 1.0 : 0.75,
+        fps: _hdMode ? 12 : 16,
+      );
+
+      _streamSub = stream.listen(
+        (bytes) {
+          if (!_running || !mounted || epoch != _streamEpoch) return;
+          receivedAny = true;
+          final now = watch.elapsedMilliseconds;
+          final dt = lastFrameMs == 0 ? 100 : (now - lastFrameMs).clamp(15, 5000);
+          lastFrameMs = now;
+          setState(() {
+            _failed = false;
+            _frame = bytes;
+            _aspect = _jpegAspect(bytes) ?? _aspect;
+            final instFps = 1000 / dt;
+            _fps = _fps == 0 ? instFps : _fps * 0.75 + instFps * 0.25;
+          });
+        },
+        onError: (_) {
+          if (!done.isCompleted) done.complete();
+        },
+        onDone: () {
+          if (!done.isCompleted) done.complete();
+        },
+        cancelOnError: true,
+      );
+
+      await done.future;
+      if (!_running || !mounted || epoch != _streamEpoch) return;
+
+      // Fallback single frame if stream endpoint returned nothing (e.g. older bridge or transient glitch)
+      if (!receivedAny) {
+        final single = await widget.state.api.screenshot(
+          output: _output == 'all' ? null : _output,
+          quality: _hdMode ? 65 : 50,
+        );
+        if (!_running || !mounted || epoch != _streamEpoch) return;
+        setState(() {
+          _failed = single == null;
+          if (single != null) {
+            _frame = single;
+            _aspect = _jpegAspect(single) ?? _aspect;
+          }
+        });
+        await Future<void>.delayed(Duration(milliseconds: single == null ? 1200 : 350));
+      } else {
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      }
+    }
+  }
+
+  Future<void> _toggleAudio() async {
+    HapticFeedback.selectionClick();
+    _scheduleHide();
+    if (_audioOn) {
+      await Native.stopDesktopAudio();
+      if (mounted) setState(() => _audioOn = false);
+      return;
+    }
+    final api = widget.state.api;
+    final ok = await Native.startDesktopAudio(
+      baseUrl: api.baseUrl,
+      token: api.token,
+      certPin: api.session.certPin,
+      shellToken: api.shellToken,
+    );
+    if (!mounted) return;
+    setState(() => _audioOn = ok);
+    if (!ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Desktop-Audio konnte nicht gestartet werden (Vault entsperrt?)')),
+      );
     }
   }
 
@@ -103,12 +190,22 @@ class _LiveScreenState extends State<LiveScreen> {
     if (_controls) _scheduleHide();
   }
 
-  void _click(Offset pos, Size size, String button) {
+  void _showTapDot(Offset local) {
+    _tapTimer?.cancel();
+    setState(() => _tapIndicator = local);
+    _tapTimer = Timer(const Duration(milliseconds: 260), () {
+      if (mounted) setState(() => _tapIndicator = null);
+    });
+  }
+
+  void _click(Offset pos, Size size, String button, {String action = 'click'}) {
     HapticFeedback.lightImpact();
+    _showTapDot(pos);
     widget.state.api.sendMouse(
       normX: (pos.dx / size.width).clamp(0.0, 1.0),
       normY: (pos.dy / size.height).clamp(0.0, 1.0),
       button: button,
+      action: action,
       output: _output == 'all' ? null : _output,
     );
   }
@@ -118,6 +215,14 @@ class _LiveScreenState extends State<LiveScreen> {
       _output = output;
       _zoom.value = Matrix4.identity();
     });
+    _startStream();
+    _scheduleHide();
+  }
+
+  void _toggleQuality() {
+    HapticFeedback.selectionClick();
+    setState(() => _hdMode = !_hdMode);
+    _startStream();
     _scheduleHide();
   }
 
@@ -143,7 +248,16 @@ class _LiveScreenState extends State<LiveScreen> {
           ),
           const SizedBox(height: 10),
           Wrap(spacing: 8, runSpacing: 8, children: [
-            for (final k in const [('Senden', ''), ('⏎', 'enter'), ('⌫', 'backspace'), ('Esc', 'esc'), ('Tab', 'tab'), ('Super', 'super')])
+            for (final k in const [
+              ('Senden', ''),
+              ('⏎', 'enter'),
+              ('⌫', 'backspace'),
+              ('Esc', 'esc'),
+              ('Tab', 'tab'),
+              ('Super', 'super'),
+              ('▲', 'up'),
+              ('▼', 'down'),
+            ])
               ActionChip(
                 label: Text(k.$1),
                 onPressed: () {
@@ -176,14 +290,47 @@ class _LiveScreenState extends State<LiveScreen> {
             maxScale: 5,
             child: Center(
               child: _frame == null
-                  ? Text(_failed ? 'Kein Bild – Verbindung prüfen' : 'Verbinde …', style: const TextStyle(color: Colors.white54))
+                  ? Text(_failed ? 'Kein Bild – Verbindung prüfen' : 'Verbinde Live-Stream …',
+                      style: const TextStyle(color: Colors.white54))
                   : AspectRatio(
                       aspectRatio: _aspect,
                       child: LayoutBuilder(
                         builder: (context, box) => GestureDetector(
+                          onTapDown: (d) {
+                            _lastTapLocal = d.localPosition;
+                            _lastTapSize = box.biggest;
+                          },
                           onTapUp: (d) => _click(d.localPosition, box.biggest, 'left'),
+                          onDoubleTap: () {
+                            if (_lastTapLocal != null && _lastTapSize != null) {
+                              _click(_lastTapLocal!, _lastTapSize!, 'left', action: 'double');
+                            }
+                          },
                           onLongPressStart: (d) => _click(d.localPosition, box.biggest, 'right'),
-                          child: Image.memory(_frame!, fit: BoxFit.fill, gaplessPlayback: true, filterQuality: FilterQuality.medium),
+                          child: Stack(fit: StackFit.expand, children: [
+                            Image.memory(
+                              _frame!,
+                              fit: BoxFit.fill,
+                              gaplessPlayback: true,
+                              filterQuality: _hdMode ? FilterQuality.medium : FilterQuality.low,
+                            ),
+                            if (_tapIndicator != null)
+                              Positioned(
+                                left: _tapIndicator!.dx - 14,
+                                top: _tapIndicator!.dy - 14,
+                                child: IgnorePointer(
+                                  child: Container(
+                                    width: 28,
+                                    height: 28,
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      border: Border.all(color: HyprTheme.accent, width: 2),
+                                      color: HyprTheme.accent.withValues(alpha: 0.22),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ]),
                         ),
                       ),
                     ),
@@ -195,11 +342,17 @@ class _LiveScreenState extends State<LiveScreen> {
           Positioned(
             top: 8,
             right: 8,
-            child: _RoundButton(icon: Icons.more_horiz_rounded, onTap: _toggleControls),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              if (_audioOn) ...[
+                _RoundButton(icon: Icons.headphones_rounded, active: true, onTap: _toggleAudio),
+                const SizedBox(width: 6),
+              ],
+              _RoundButton(icon: Icons.more_horiz_rounded, onTap: _toggleControls),
+            ]),
           ),
         AnimatedPositioned(
           duration: const Duration(milliseconds: 200),
-          top: _controls ? 8 : -64,
+          top: _controls ? 8 : -72,
           left: 8,
           right: 8,
           child: SafeArea(
@@ -224,10 +377,36 @@ class _LiveScreenState extends State<LiveScreen> {
                   ]),
                 ),
               ),
+              Material(
+                color: _hdMode ? HyprTheme.accent.withValues(alpha: 0.85) : Colors.black54,
+                borderRadius: BorderRadius.circular(12),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: _toggleQuality,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    child: Text(
+                      _hdMode ? 'HD' : 'Fast',
+                      style: TextStyle(
+                        color: _hdMode ? Colors.black : Colors.white70,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                 decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(12)),
                 child: Text('${_fps.toStringAsFixed(1)} fps', style: const TextStyle(color: Colors.white70, fontSize: 12)),
+              ),
+              const SizedBox(width: 8),
+              _RoundButton(
+                icon: _audioOn ? Icons.headphones_rounded : Icons.headset_off_rounded,
+                active: _audioOn,
+                onTap: _toggleAudio,
               ),
               const SizedBox(width: 8),
               _RoundButton(icon: Icons.keyboard_rounded, onTap: _keyboard),
@@ -242,16 +421,20 @@ class _LiveScreenState extends State<LiveScreen> {
 class _RoundButton extends StatelessWidget {
   final IconData icon;
   final VoidCallback onTap;
-  const _RoundButton({required this.icon, required this.onTap});
+  final bool active;
+  const _RoundButton({required this.icon, required this.onTap, this.active = false});
 
   @override
   Widget build(BuildContext context) => Material(
-        color: Colors.black54,
+        color: active ? HyprTheme.accent : Colors.black54,
         shape: const CircleBorder(),
         child: InkWell(
           customBorder: const CircleBorder(),
           onTap: onTap,
-          child: Padding(padding: const EdgeInsets.all(10), child: Icon(icon, color: Colors.white, size: 22)),
+          child: Padding(
+            padding: const EdgeInsets.all(10),
+            child: Icon(icon, color: active ? Colors.black : Colors.white, size: 22),
+          ),
         ),
       );
 }

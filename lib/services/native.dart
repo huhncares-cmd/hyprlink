@@ -84,6 +84,42 @@ class Native {
     }
   }
 
+  /// Starts streaming live PipeWire desktop audio into Android's low-latency AudioTrack.
+  static Future<bool> startDesktopAudio({
+    required String baseUrl,
+    required String token,
+    required String certPin,
+    required String shellToken,
+    int rate = 48000,
+  }) async {
+    try {
+      return await files.invokeMethod<bool>('startDesktopAudio', {
+            'base_url': baseUrl,
+            'token': token,
+            'pin': certPin,
+            'shell_token': shellToken,
+            'rate': rate,
+          }) ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> stopDesktopAudio() async {
+    try {
+      await files.invokeMethod<void>('stopDesktopAudio');
+    } catch (_) {}
+  }
+
+  static Future<bool> isDesktopAudioPlaying() async {
+    try {
+      return await files.invokeMethod<bool>('isDesktopAudioPlaying') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Values encrypted with a key from the Android keystore.
   static Future<String?> secureGet(String key) async {
     try {

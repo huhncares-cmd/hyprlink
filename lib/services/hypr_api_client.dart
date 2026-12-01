@@ -701,6 +701,94 @@ class HyprApiClient {
   Future<Uint8List?> screenshot({String? output, int quality = 75}) => getBytes('/api/v1/screenshot.jpg',
       query: {'q': '$quality', 'output': ?output}, timeout: const Duration(seconds: 15));
 
+  static int _indexOfSeq(Uint8List data, int start, List<int> seq) {
+    final limit = data.length - seq.length;
+    for (var i = start; i <= limit; i++) {
+      var match = true;
+      for (var j = 0; j < seq.length; j++) {
+        if (data[i + j] != seq[j]) {
+          match = false;
+          break;
+        }
+      }
+      if (match) return i;
+    }
+    return -1;
+  }
+
+  /// Low-latency MJPEG stream (/api/v1/screen/stream). Yields complete JPEG frames
+  /// over a single persistent HTTPS connection without per-frame HTTP overhead.
+  Stream<Uint8List> screenStream({
+    String? output,
+    int quality = 55,
+    double scale = 0.75,
+    int fps = 15,
+  }) async* {
+    final client = _client(pinned: true);
+    try {
+      final query = <String, String>{
+        'q': '$quality',
+        'scale': scale.toStringAsFixed(2),
+        'fps': '$fps',
+        if (output != null && output.isNotEmpty) 'output': output,
+      };
+      final uri = Uri.parse('${session.baseUrl}/api/v1/screen/stream').replace(queryParameters: query);
+      final req = await client.getUrl(uri).timeout(const Duration(seconds: 6));
+      _headers(req);
+      final resp = await req.close().timeout(const Duration(seconds: 6));
+      if (resp.statusCode != 200) {
+        await resp.drain<void>();
+        return;
+      }
+
+      final buf = BytesBuilder(copy: false);
+      var data = Uint8List(0);
+      var offset = 0;
+
+      await for (final chunk in resp.timeout(const Duration(seconds: 8))) {
+        if (offset == 0 && data.isEmpty) {
+          buf.add(chunk);
+        } else {
+          final rem = data.length - offset;
+          if (rem > 0) buf.add(Uint8List.sublistView(data, offset));
+          buf.add(chunk);
+          offset = 0;
+        }
+        data = buf.takeBytes();
+
+        while (true) {
+          final headerEnd = _indexOfSeq(data, offset, const [13, 10, 13, 10]);
+          if (headerEnd < 0) break;
+          final headerStr = ascii.decode(Uint8List.sublistView(data, offset, headerEnd), allowInvalid: true);
+          final lenMatch = RegExp(r'content-length:\s*(\d+)', caseSensitive: false).firstMatch(headerStr);
+          if (lenMatch == null) {
+            offset = headerEnd + 4;
+            continue;
+          }
+          final frameLen = int.tryParse(lenMatch.group(1) ?? '') ?? 0;
+          final bodyStart = headerEnd + 4;
+          final bodyEnd = bodyStart + frameLen;
+          if (frameLen <= 0 || frameLen > 16 * 1024 * 1024) {
+            offset = bodyStart;
+            continue;
+          }
+          if (bodyEnd > data.length) break;
+          yield Uint8List.fromList(Uint8List.sublistView(data, bodyStart, bodyEnd));
+          offset = bodyEnd;
+          if (offset + 2 <= data.length && data[offset] == 13 && data[offset + 1] == 10) {
+            offset += 2;
+          }
+        }
+        if (offset >= data.length) {
+          data = Uint8List(0);
+          offset = 0;
+        }
+      }
+    } finally {
+      client.close(force: true);
+    }
+  }
+
   // --------------------------------------------------------------- vault
   Future<Map<String, dynamic>> shellState() => request('GET', '/api/v1/shell/state');
 

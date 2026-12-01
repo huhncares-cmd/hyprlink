@@ -30,7 +30,7 @@ class BridgeHttp(private val baseUrl: String, private val token: String, private
         SSLContext.getInstance("TLS").apply { init(null, arrayOf(trustPinned), null) }.socketFactory
     }
 
-    private fun open(path: String, readTimeoutMs: Int): HttpURLConnection {
+    private fun open(path: String, readTimeoutMs: Int, extraHeaders: Map<String, String> = emptyMap()): HttpURLConnection {
         val conn = URL(baseUrl.trimEnd('/') + path).openConnection() as HttpURLConnection
         if (conn is HttpsURLConnection && pinSha256.isNotEmpty()) {
             conn.sslSocketFactory = sslFactory
@@ -40,6 +40,20 @@ class BridgeHttp(private val baseUrl: String, private val token: String, private
         conn.readTimeout = readTimeoutMs
         conn.setRequestProperty("Authorization", "Bearer $token")
         conn.setRequestProperty("Accept", "application/json")
+        for ((k, v) in extraHeaders) {
+            if (v.isNotEmpty()) conn.setRequestProperty(k, v)
+        }
+        return conn
+    }
+
+    /** Opens a streaming HTTPS connection (caller must disconnect when finished). */
+    fun openStream(path: String, extraHeaders: Map<String, String> = emptyMap(), readTimeoutMs: Int = 15000): HttpURLConnection {
+        val conn = open(path, readTimeoutMs, extraHeaders)
+        val code = conn.responseCode
+        if (code != 200) {
+            conn.disconnect()
+            throw HttpError(code)
+        }
         return conn
     }
 

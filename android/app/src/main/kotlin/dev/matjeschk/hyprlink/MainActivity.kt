@@ -272,9 +272,31 @@ class MainActivity : FlutterActivity() {
                             result.error("UNAVAILABLE", "Keine Spracherkennung installiert", null)
                         }
                     }
+                    "startDesktopAudio" -> {
+                        val started = DesktopAudioPlayer.start(
+                            baseUrl = call.argument<String>("base_url").orEmpty(),
+                            token = call.argument<String>("token").orEmpty(),
+                            pinSha256 = call.argument<String>("pin").orEmpty(),
+                            shellToken = call.argument<String>("shell_token").orEmpty(),
+                            rate = call.argument<Int>("rate") ?: 48000,
+                        )
+                        result.success(started)
+                    }
+                    "stopDesktopAudio" -> {
+                        DesktopAudioPlayer.stop()
+                        result.success(true)
+                    }
+                    "isDesktopAudioPlaying" -> {
+                        result.success(DesktopAudioPlayer.isPlaying())
+                    }
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    override fun onDestroy() {
+        DesktopAudioPlayer.stop()
+        super.onDestroy()
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
