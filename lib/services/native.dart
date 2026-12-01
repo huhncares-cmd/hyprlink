@@ -18,6 +18,35 @@ class Native {
     return files.invokeMethod<String>('saveToDownloads', {'filename': name, 'bytes': bytes});
   }
 
+  /// Writes [bytes] to a private FileProvider cache file and opens it with the appropriate Android app.
+  static Future<bool> openFileOnPhone(String name, Uint8List bytes) async {
+    try {
+      return await files.invokeMethod<bool>('openFileBytes', {'filename': name, 'bytes': bytes}) ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Native Android ClipboardManager read (handles plain text, HTML, URIs, and styled text reliably).
+  static Future<String> getClipboard() async {
+    try {
+      return await files.invokeMethod<String>('getClipboardText') ?? '';
+    } catch (_) {
+      return (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
+    }
+  }
+
+  /// Native Android ClipboardManager write (also updates loop-guard in MainActivity for live sync).
+  static Future<bool> setClipboard(String text) async {
+    if (text.isEmpty) return false;
+    try {
+      final ok = await files.invokeMethod<bool>('setClipboardText', {'text': text}) ?? false;
+      if (ok) return true;
+    } catch (_) {}
+    await Clipboard.setData(ClipboardData(text: text));
+    return true;
+  }
+
   static Future<Map<String, dynamic>> phoneStatus() async {
     try {
       final res = await files.invokeMapMethod<String, dynamic>('getPhoneStatus');

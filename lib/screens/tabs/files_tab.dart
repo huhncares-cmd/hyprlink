@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../../services/app_state.dart';
 import '../../services/native.dart';
@@ -66,24 +65,50 @@ class FilesTabState extends State<FilesTab> {
   }
 
   Future<void> _pullClipboard() async {
-    final res = await s.api.fetchClipboard();
-    final text = (res['text'] ?? '').toString();
-    if (!mounted) return;
-    setState(() => _clips = _list(res['history']));
-    if (text.isEmpty) return toast(context, 'Zwischenablage am Desktop ist leer');
-    await Clipboard.setData(ClipboardData(text: text));
-    if (mounted) toast(context, 'Vom Desktop übernommen');
+    try {
+      final res = await s.api.fetchClipboard();
+      if (!mounted) return;
+      if (res['history'] is List) {
+        setState(() => _clips = _list(res['history']));
+      }
+      final text = (res['text'] ?? '').toString();
+      if (text.trim().isEmpty) {
+        toast(context, 'Zwischenablage am Desktop ist leer');
+        return;
+      }
+      s.rememberSyncedClip(text);
+      final ok = await Native.setClipboard(text);
+      if (mounted) {
+        final preview = text.trim().replaceAll(RegExp(r'\s+'), ' ');
+        final short = preview.length > 36 ? '${preview.substring(0, 36)}…' : preview;
+        toast(context, ok ? 'Übernommen: „$short“' : 'Konnte nicht in die Zwischenablage kopieren');
+      }
+    } catch (e) {
+      if (mounted) toast(context, 'Fehler beim Abrufen: $e');
+    }
   }
 
   Future<void> _pushClipboard() async {
-    final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
-    if (text.isEmpty) {
-      if (mounted) toast(context, 'Zwischenablage am Handy ist leer');
-      return;
+    try {
+      final text = await Native.getClipboard();
+      if (text.trim().isEmpty) {
+        if (mounted) toast(context, 'Zwischenablage am Handy ist leer');
+        return;
+      }
+      s.rememberSyncedClip(text);
+      final res = await s.api.sendClipboard(text, notify: true);
+      if (!mounted) return;
+      if (res['history'] is List) {
+        setState(() => _clips = _list(res['history']));
+      } else {
+        await loadClipboard();
+      }
+      if (mounted) {
+        toast(context, res['ok'] == true ? 'An den PC gesendet' : 'Senden fehlgeschlagen: ${res['error'] ?? ''}');
+      }
+    } catch (e) {
+      if (mounted) toast(context, 'Fehler beim Senden: $e');
     }
-    await s.api.sendClipboard(text);
-    await loadClipboard();
-    if (mounted) toast(context, 'An den Desktop gesendet');
   }
 
   Future<void> _sendFile({bool open = false}) async {
@@ -108,6 +133,20 @@ class FilesTabState extends State<FilesTab> {
     });
   }
 
+  Future<void> _openOnPhone(Map<String, dynamic> f) async {
+    final name = (f['name'] ?? 'datei').toString();
+    toast(context, 'Öffne „$name“…');
+    final bytes = await s.api.downloadFile((f['path'] ?? '').toString());
+    if (!mounted) return;
+    if (bytes == null) return toast(context, 'Laden fehlgeschlagen');
+    final opened = await Native.openFileOnPhone(name, bytes);
+    if (!mounted) return;
+    if (!opened) {
+      final saved = await Native.saveToDownloads(name, bytes);
+      if (mounted) toast(context, 'Keine App gefunden – gespeichert: ${saved ?? name}');
+    }
+  }
+
   Future<void> _download(Map<String, dynamic> f) async {
     final name = (f['name'] ?? 'datei').toString();
     toast(context, 'Lade „$name“…');
@@ -115,7 +154,16 @@ class FilesTabState extends State<FilesTab> {
     if (!mounted) return;
     if (bytes == null) return toast(context, 'Download fehlgeschlagen');
     final saved = await Native.saveToDownloads(name, bytes);
-    if (mounted) toast(context, 'Gespeichert: ${saved ?? name}');
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(SnackBar(
+        content: Text('Gespeichert: ${saved ?? name}'),
+        action: SnackBarAction(
+          label: 'Öffnen',
+          onPressed: () => Native.openFileOnPhone(name, bytes),
+        ),
+      ));
   }
 
   @override
@@ -128,80 +176,90 @@ class FilesTabState extends State<FilesTab> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
-          Section(
-            icon: Icons.content_paste_rounded,
-            title: 'Zwischenablage',
-            subtitle: 'Tippen kopiert auf Handy und PC',
-            actions: [
-              if (_clips.isNotEmpty) SmallIconButton(Icons.clear_all_rounded, tooltip: 'Leeren', onPressed: () => _clipAction('clear')),
-            ],
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46)),
-                      onPressed: _pullClipboard,
-                      icon: Icon(Icons.download_rounded, size: 18, color: HyprTheme.accent),
-                      label: const Text('Vom PC'),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46)),
-                      onPressed: _pushClipboard,
-                      icon: Icon(Icons.upload_rounded, size: 18, color: HyprTheme.accent),
-                      label: const Text('An den PC'),
-                    ),
-                  ),
-                ]),
-                const SizedBox(height: 6),
-                for (final c in _clips.take(_clipsExpanded ? 15 : 3))
-                  ListTile(
-                    dense: true,
-                    contentPadding: const EdgeInsets.only(left: 4),
-                    leading: Icon(c['pinned'] == true ? Icons.push_pin_rounded : Icons.notes_rounded,
-                        size: 18, color: c['pinned'] == true ? HyprTheme.accent : HyprTheme.textMuted),
-                    minLeadingWidth: 18,
-                    title: Text((c['text'] ?? '').toString().replaceAll(RegExp(r'\s+'), ' '), maxLines: 1, overflow: TextOverflow.ellipsis),
-                    trailing: PopupMenuButton<String>(
-                      icon: Icon(Icons.more_horiz_rounded, size: 18, color: HyprTheme.textMuted),
-                      onSelected: (a) => _clipAction(a, c['id'].toString()),
-                      itemBuilder: (_) => [
-                        PopupMenuItem(
-                            value: 'pin',
-                            child: Row(children: [
-                              Icon(Icons.push_pin_outlined, size: 18, color: HyprTheme.textSecondary),
-                              const SizedBox(width: 12),
-                              Text(c['pinned'] == true ? 'Lösen' : 'Anheften'),
-                            ])),
-                        PopupMenuItem(
-                            value: 'delete',
-                            child: Row(children: [
-                              Icon(Icons.delete_outline_rounded, size: 18, color: HyprTheme.danger),
-                              const SizedBox(width: 12),
-                              Text('Löschen', style: TextStyle(color: HyprTheme.danger)),
-                            ])),
-                      ],
-                    ),
-                    onTap: () async {
-                      final text = (c['text'] ?? '').toString();
-                      await Clipboard.setData(ClipboardData(text: text));
-                      await s.api.sendClipboard(text);
-                      if (context.mounted) toast(context, 'Kopiert (Handy & PC)');
-                    },
-                  ),
-                if (_clips.length > 3)
-                  Center(
-                    child: TextButton.icon(
-                      onPressed: () => setState(() => _clipsExpanded = !_clipsExpanded),
-                      icon: Icon(_clipsExpanded ? Icons.expand_less_rounded : Icons.expand_more_rounded, size: 20),
-                      label: Text(_clipsExpanded ? 'Weniger anzeigen' : '${(_clips.length - 3).clamp(0, 12)} weitere anzeigen'),
-                    ),
-                  ),
+          ListenableBuilder(
+            listenable: s,
+            builder: (context, _) => Section(
+              icon: Icons.content_paste_rounded,
+              title: 'Zwischenablage',
+              subtitle: s.autoClipboardSync ? 'Live-Sync aktiv · Tippen kopiert auf beide' : 'Tippen kopiert auf Handy und PC',
+              actions: [
+                OptionChip(
+                  label: 'Live',
+                  icon: Icons.sync_rounded,
+                  selected: s.autoClipboardSync,
+                  onChanged: (v) => s.setAutoClipboardSync(v),
+                ),
+                if (_clips.isNotEmpty) SmallIconButton(Icons.clear_all_rounded, tooltip: 'Leeren', onPressed: () => _clipAction('clear')),
               ],
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46)),
+                        onPressed: _pullClipboard,
+                        icon: Icon(Icons.download_rounded, size: 18, color: HyprTheme.accent),
+                        label: const Text('Vom PC'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46)),
+                        onPressed: _pushClipboard,
+                        icon: Icon(Icons.upload_rounded, size: 18, color: HyprTheme.accent),
+                        label: const Text('An den PC'),
+                      ),
+                    ),
+                  ]),
+                  const SizedBox(height: 6),
+                  for (final c in _clips.take(_clipsExpanded ? 15 : 3))
+                    ListTile(
+                      dense: true,
+                      contentPadding: const EdgeInsets.only(left: 4),
+                      leading: Icon(c['pinned'] == true ? Icons.push_pin_rounded : Icons.notes_rounded,
+                          size: 18, color: c['pinned'] == true ? HyprTheme.accent : HyprTheme.textMuted),
+                      minLeadingWidth: 18,
+                      title: Text((c['text'] ?? '').toString().replaceAll(RegExp(r'\s+'), ' '), maxLines: 1, overflow: TextOverflow.ellipsis),
+                      trailing: PopupMenuButton<String>(
+                        icon: Icon(Icons.more_horiz_rounded, size: 18, color: HyprTheme.textMuted),
+                        onSelected: (a) => _clipAction(a, c['id'].toString()),
+                        itemBuilder: (_) => [
+                          PopupMenuItem(
+                              value: 'pin',
+                              child: Row(children: [
+                                Icon(Icons.push_pin_outlined, size: 18, color: HyprTheme.textSecondary),
+                                const SizedBox(width: 12),
+                                Text(c['pinned'] == true ? 'Lösen' : 'Anheften'),
+                              ])),
+                          PopupMenuItem(
+                              value: 'delete',
+                              child: Row(children: [
+                                Icon(Icons.delete_outline_rounded, size: 18, color: HyprTheme.danger),
+                                const SizedBox(width: 12),
+                                Text('Löschen', style: TextStyle(color: HyprTheme.danger)),
+                              ])),
+                        ],
+                      ),
+                      onTap: () async {
+                        final text = (c['text'] ?? '').toString();
+                        s.rememberSyncedClip(text);
+                        await Native.setClipboard(text);
+                        await s.api.sendClipboard(text, notify: false);
+                        if (context.mounted) toast(context, 'Kopiert (Handy & PC)');
+                      },
+                    ),
+                  if (_clips.length > 3)
+                    Center(
+                      child: TextButton.icon(
+                        onPressed: () => setState(() => _clipsExpanded = !_clipsExpanded),
+                        icon: Icon(_clipsExpanded ? Icons.expand_less_rounded : Icons.expand_more_rounded, size: 20),
+                        label: Text(_clipsExpanded ? 'Weniger anzeigen' : '${(_clips.length - 3).clamp(0, 12)} weitere anzeigen'),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
           const SizedBox(height: 12),
@@ -292,10 +350,10 @@ class FilesTabState extends State<FilesTab> {
               title: Text((f['name'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
               subtitle: Text(formatBytes((f['size'] as num?) ?? 0), style: TextStyle(fontSize: 12, color: HyprTheme.textMuted)),
               trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                SmallIconButton(Icons.open_in_new_rounded, tooltip: 'Am PC öffnen', onPressed: () => s.api.openOnDesktop((f['path'] ?? '').toString())),
-                SmallIconButton(Icons.download_rounded, tooltip: 'Aufs Handy', onPressed: () => _download(f)),
+                SmallIconButton(Icons.desktop_windows_rounded, tooltip: 'Am PC öffnen', onPressed: () => s.api.openOnDesktop((f['path'] ?? '').toString())),
+                SmallIconButton(Icons.download_rounded, tooltip: 'Speichern', onPressed: () => _download(f)),
               ]),
-              onTap: () => _download(f),
+              onTap: () => _openOnPhone(f),
             ),
         ],
       ),

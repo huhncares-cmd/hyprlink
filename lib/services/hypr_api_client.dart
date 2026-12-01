@@ -659,7 +659,8 @@ class HyprApiClient {
   Future<Map<String, dynamic>> clipboardAction(String action, [String? id]) =>
       request('POST', '/api/v1/clipboard', body: {'action': action, 'id': ?id});
 
-  Future<Map<String, dynamic>> sendClipboard(String text) => request('POST', '/api/v1/clipboard', body: {'text': text});
+  Future<Map<String, dynamic>> sendClipboard(String text, {bool notify = false}) =>
+      request('POST', '/api/v1/clipboard', body: {'text': text, 'notify': notify});
 
   // ------------------------------------------------------------- desktop
   Future<Map<String, dynamic>> desktopAction(String action) async {

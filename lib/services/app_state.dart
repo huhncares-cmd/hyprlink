@@ -28,6 +28,9 @@ class AppState extends ChangeNotifier {
   String activeWindowClass = '';
   String activeWindowTitle = '';
   List<Map<String, dynamic>> macros = const [];
+  bool autoClipboardSync = true;
+  int _lastRemoteClipSeq = 0;
+  String _lastSyncedClip = '';
   bool vaultOpen = false;
   ConnectionStatus connection = ConnectionStatus.connecting;
   String connectionDetail = '';
@@ -51,8 +54,34 @@ class AppState extends ChangeNotifier {
   void start() {
     connection = ConnectionStatus.connecting;
     connectionDetail = 'Verbinde…';
+    Native.secureGet('auto_clip_sync').then((v) {
+      if (v != null) {
+        autoClipboardSync = v != '0';
+        notifyListeners();
+      }
+    });
     refresh();
     _timer = Timer.periodic(const Duration(seconds: 2), (_) => poll());
+  }
+
+  Future<void> setAutoClipboardSync(bool enabled) async {
+    autoClipboardSync = enabled;
+    notifyListeners();
+    await Native.secureSet('auto_clip_sync', enabled ? '1' : '0');
+  }
+
+  /// Called by MainActivity whenever the phone clipboard changes while HyprLink has focus.
+  Future<void> onPhoneClipboardChanged(String text) async {
+    final trimmed = text.trim();
+    if (!autoClipboardSync || trimmed.isEmpty || text == _lastSyncedClip || !isOnline) return;
+    _lastSyncedClip = text;
+    try {
+      await api.sendClipboard(text, notify: false);
+    } catch (_) {}
+  }
+
+  void rememberSyncedClip(String text) {
+    if (text.isNotEmpty) _lastSyncedClip = text;
   }
 
   /// Called when the app returns from the background (e.g., right after switching Wi-Fi networks).
@@ -251,6 +280,22 @@ class AppState extends ChangeNotifier {
         activeWindowClass = (aw['class'] ?? '').toString();
         activeWindowTitle = (aw['title'] ?? '').toString();
       }
+      if (res['clipboard'] is Map) {
+        final cb = Map<String, dynamic>.from(res['clipboard'] as Map);
+        final seq = (cb['seq'] as num?)?.toInt() ?? 0;
+        final text = (cb['text'] ?? '').toString();
+        final source = (cb['source'] ?? 'desktop').toString();
+        if (_lastRemoteClipSeq == 0) {
+          // Baseline on first poll so we don't overwrite the phone's existing clipboard on startup.
+          _lastRemoteClipSeq = seq;
+        } else if (seq > _lastRemoteClipSeq) {
+          _lastRemoteClipSeq = seq;
+          if (autoClipboardSync && source != 'phone' && text.isNotEmpty && text != _lastSyncedClip) {
+            _lastSyncedClip = text;
+            unawaited(Native.setClipboard(text));
+          }
+        }
+      }
       if (res['desktop_push'] is Map) await _handlePushes(Map<String, dynamic>.from(res['desktop_push'] as Map));
 
       final busyNow = res['busy'] == true;
@@ -286,7 +331,8 @@ class AppState extends ChangeNotifier {
   Future<void> _handlePushes(Map<String, dynamic> push) async {
     final clip = (push['pending_clipboard'] ?? '').toString();
     if (clip.isNotEmpty) {
-      await Clipboard.setData(ClipboardData(text: clip));
+      _lastSyncedClip = clip;
+      await Native.setClipboard(clip);
       notice('Zwischenablage vom Desktop übernommen');
     }
     if (push['pending_ping'] != null) {
@@ -296,10 +342,12 @@ class AppState extends ChangeNotifier {
     }
     if (push['pending_file'] is Map) {
       final file = Map<String, dynamic>.from(push['pending_file'] as Map);
+      final name = (file['name'] ?? 'datei').toString();
       final bytes = await api.downloadPushedFile((file['id'] ?? '').toString());
       if (bytes != null) {
-        final saved = await Native.saveToDownloads((file['name'] ?? 'datei').toString(), bytes);
-        notice('Gespeichert: ${saved ?? file['name']}');
+        final saved = await Native.saveToDownloads(name, bytes);
+        final opened = await Native.openFileOnPhone(name, bytes);
+        notice(opened ? 'Geöffnet & gespeichert: ${saved ?? name}' : 'Gespeichert: ${saved ?? name}');
       }
     }
     if (push['pending_reply'] is Map) {

@@ -46,7 +46,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     });
     _syncMediaService(widget.api.baseUrl, widget.api.session.allKnownUrls);
     Native.files.setMethodCallHandler((call) async {
-      if (call.method == 'onSharedIntent' && call.arguments is Map) _onShare(Map<dynamic, dynamic>.from(call.arguments as Map));
+      if (call.method == 'onSharedIntent' && call.arguments is Map) {
+        _onShare(Map<dynamic, dynamic>.from(call.arguments as Map));
+      } else if (call.method == 'onPhoneClipboardChanged' && call.arguments is String) {
+        _state.onPhoneClipboardChanged(call.arguments as String);
+      }
     });
     Native.files.invokeMethod<dynamic>('consumeSharedIntent').then((initial) {
       if (initial is Map) WidgetsBinding.instance.addPostFrameCallback((_) => _onShare(initial));

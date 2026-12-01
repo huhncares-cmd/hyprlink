@@ -1,6 +1,8 @@
 package dev.matjeschk.hyprlink
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -14,6 +16,8 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.speech.RecognizerIntent
+import android.webkit.MimeTypeMap
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -31,6 +35,11 @@ class MainActivity : FlutterActivity() {
     private var pendingSharePayload: Map<String, Any?>? = null
     private var mediaChannel: MethodChannel? = null
     private var pendingOpenMedia = false
+    private var lastObservedClip: String = ""
+    private var clipboardListenerRegistered = false
+    private val clipboardListener = ClipboardManager.OnPrimaryClipChangedListener {
+        emitPhoneClipboardIfChanged()
+    }
 
     companion object {
         const val ACTION_OPEN_MEDIA = "dev.matjeschk.hyprlink.OPEN_MEDIA"
@@ -294,14 +303,159 @@ class MainActivity : FlutterActivity() {
                     "isDesktopAudioPlaying" -> {
                         result.success(DesktopAudioPlayer.isPlaying())
                     }
+                    "getClipboardText" -> {
+                        result.success(readClipboardText())
+                    }
+                    "setClipboardText" -> {
+                        val text = call.argument<String>("text").orEmpty()
+                        result.success(writeClipboardText(text))
+                    }
+                    "openFileBytes" -> {
+                        val filename = call.argument<String>("filename") ?: "hyprlink_file"
+                        val rawBytes = call.argument<Any>("bytes")
+                        val bytes: ByteArray? = when (rawBytes) {
+                            is ByteArray -> rawBytes
+                            is List<*> -> ByteArray(rawBytes.size) { i -> (rawBytes[i] as Number).toByte() }
+                            else -> null
+                        }
+                        if (bytes == null) {
+                            result.error("INVALID", "Missing file bytes", null)
+                            return@setMethodCallHandler
+                        }
+                        result.success(openBytesExternally(filename, bytes))
+                    }
                     else -> result.notImplemented()
                 }
             }
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (!clipboardListenerRegistered) {
+            try {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                cm?.addPrimaryClipChangedListener(clipboardListener)
+                clipboardListenerRegistered = true
+            } catch (_: Exception) {}
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            // Android 10+ allows clipboard reads as soon as the activity gains window focus.
+            window.decorView.postDelayed({ emitPhoneClipboardIfChanged() }, 150)
+        }
+    }
+
+    override fun onPause() {
+        if (clipboardListenerRegistered) {
+            try {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                cm?.removePrimaryClipChangedListener(clipboardListener)
+            } catch (_: Exception) {}
+            clipboardListenerRegistered = false
+        }
+        super.onPause()
+    }
+
     override fun onDestroy() {
         DesktopAudioPlayer.stop()
         super.onDestroy()
+    }
+
+    private fun readClipboardText(): String {
+        return try {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return ""
+            val clip = cm.primaryClip ?: return ""
+            if (clip.itemCount <= 0) return ""
+            clip.getItemAt(0).coerceToText(this)?.toString().orEmpty()
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    private fun writeClipboardText(text: String): Boolean {
+        if (text.isEmpty()) return false
+        return try {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return false
+            lastObservedClip = text
+            cm.setPrimaryClip(ClipData.newPlainText("HyprLink", text))
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun emitPhoneClipboardIfChanged() {
+        val text = readClipboardText()
+        if (text.isBlank() || text == lastObservedClip) return
+        lastObservedClip = text
+        runOnUiThread {
+            methodChannel?.invokeMethod("onPhoneClipboardChanged", text)
+        }
+    }
+
+    private fun guessMimeType(filename: String): String {
+        val ext = filename.substringAfterLast('.', "").lowercase()
+        if (ext.isNotEmpty()) {
+            MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)?.let { return it }
+            val extra = mapOf(
+                "md" to "text/markdown",
+                "markdown" to "text/markdown",
+                "json" to "application/json",
+                "yaml" to "text/plain",
+                "yml" to "text/plain",
+                "toml" to "text/plain",
+                "log" to "text/plain",
+                "py" to "text/plain",
+                "dart" to "text/plain",
+                "kt" to "text/plain",
+                "lua" to "text/plain",
+                "qml" to "text/plain",
+                "sh" to "text/plain",
+                "webp" to "image/webp",
+                "heic" to "image/heic",
+                "mkv" to "video/x-matroska",
+                "flac" to "audio/flac",
+                "opus" to "audio/opus",
+                "apk" to "application/vnd.android.package-archive",
+            )
+            extra[ext]?.let { return it }
+        }
+        return URLConnection.guessContentTypeFromName(filename) ?: "*/*"
+    }
+
+    private fun openBytesExternally(filename: String, bytes: ByteArray): Boolean {
+        return try {
+            val safeName = filename.replace(Regex("[^a-zA-Z0-9._ -]"), "_").ifBlank { "hyprlink_file" }
+            val dir = File(cacheDir, "hyprlink_open").apply { mkdirs() }
+            // Keep cache tidy (at most 16 recent previewed files)
+            dir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(15)?.forEach { it.delete() }
+            val outFile = File(dir, safeName)
+            FileOutputStream(outFile).use {
+                it.write(bytes)
+                it.flush()
+            }
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", outFile)
+            val mime = guessMimeType(safeName)
+            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, mime)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            try {
+                startActivity(viewIntent)
+            } catch (_: Exception) {
+                val fallback = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, "*/*")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(Intent.createChooser(fallback, "Öffnen mit"))
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
