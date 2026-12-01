@@ -197,10 +197,10 @@ class HyprApiClient {
   HyprApiClient(this.session);
 
   /// Drops pooled sockets (essential after switching Wi-Fi/VPN networks so stale TCP
-  /// keep-alives don't stall new requests).
-  void resetHttpClient() {
+  /// keep-alives don't stall new requests). By default keeps any in-flight request alive.
+  void resetHttpClient({bool force = false}) {
     try {
-      _http.close(force: true);
+      _http.close(force: force);
     } catch (_) {}
     _http = _client(pinned: true);
   }
@@ -213,7 +213,7 @@ class HyprApiClient {
   HttpClient _client({required bool pinned}) {
     final client = HttpClient(context: SecurityContext(withTrustedRoots: false))
       ..connectionTimeout = const Duration(seconds: 6)
-      ..idleTimeout = const Duration(seconds: 20)
+      ..idleTimeout = const Duration(seconds: 10)
       ..maxConnectionsPerHost = 6;
     client.badCertificateCallback = (cert, host, port) {
       final fp = sha256Fingerprint(cert.der);
@@ -244,28 +244,38 @@ class HyprApiClient {
   }) async {
     var uri = Uri.parse('${session.baseUrl}$path');
     if (query != null) uri = uri.replace(queryParameters: query);
-    try {
-      final req = await _http.openUrl(method, uri).timeout(timeout);
-      _headers(req);
-      if (body != null) {
-        final bytes = utf8.encode(jsonEncode(body));
-        req.headers.contentType = ContentType.json;
-        req.contentLength = bytes.length;
-        req.add(bytes);
+    for (var attempt = 0; attempt < 2; attempt++) {
+      try {
+        final req = await _http.openUrl(method, uri).timeout(timeout);
+        _headers(req);
+        if (body != null) {
+          final bytes = utf8.encode(jsonEncode(body));
+          req.headers.contentType = ContentType.json;
+          req.contentLength = bytes.length;
+          req.add(bytes);
+        }
+        final resp = await req.close().timeout(timeout);
+        final text = await resp.transform(utf8.decoder).join().timeout(timeout);
+        final decoded = text.trim().isEmpty ? <String, dynamic>{} : jsonDecode(text);
+        final map = decoded is Map ? Map<String, dynamic>.from(decoded) : <String, dynamic>{};
+        map['_status'] = resp.statusCode;
+        if (resp.statusCode >= 400) map['ok'] = false;
+        return map;
+      } on HttpException catch (e) {
+        // Stale HTTP/1.1 keep-alive socket closed by peer before response headers arrived: retry once on a fresh socket.
+        if (attempt == 0 && e.message.toLowerCase().contains('connection closed')) {
+          resetHttpClient(force: false);
+          continue;
+        }
+        rethrow;
+      } on HandshakeException {
+        if (session.certPin.isNotEmpty && lastFingerprint.isNotEmpty && lastFingerprint != session.certPin) {
+          throw CertificateMismatch(lastFingerprint);
+        }
+        rethrow;
       }
-      final resp = await req.close().timeout(timeout);
-      final text = await resp.transform(utf8.decoder).join().timeout(timeout);
-      final decoded = text.trim().isEmpty ? <String, dynamic>{} : jsonDecode(text);
-      final map = decoded is Map ? Map<String, dynamic>.from(decoded) : <String, dynamic>{};
-      map['_status'] = resp.statusCode;
-      if (resp.statusCode >= 400) map['ok'] = false;
-      return map;
-    } on HandshakeException {
-      if (session.certPin.isNotEmpty && lastFingerprint.isNotEmpty && lastFingerprint != session.certPin) {
-        throw CertificateMismatch(lastFingerprint);
-      }
-      rethrow;
     }
+    throw const HttpException('Request failed after retry');
   }
 
   void _headers(HttpClientRequest req) {

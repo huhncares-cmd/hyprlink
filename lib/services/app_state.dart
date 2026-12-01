@@ -52,9 +52,10 @@ class AppState extends ChangeNotifier {
     _timer = Timer.periodic(const Duration(seconds: 2), (_) => poll());
   }
 
-  /// Called when the app returns to foreground (e.g., right after switching Wi-Fi networks).
+  /// Called when the app returns from the background (e.g., right after switching Wi-Fi networks).
+  /// Never force-closes in-flight requests (like an active biometric vault unlock).
   Future<void> onAppResumed() async {
-    api.resetHttpClient();
+    api.resetHttpClient(force: false);
     await refresh();
   }
 
