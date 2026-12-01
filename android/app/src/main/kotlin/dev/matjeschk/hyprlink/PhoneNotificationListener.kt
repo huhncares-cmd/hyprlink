@@ -48,6 +48,7 @@ class PhoneNotificationListener : NotificationListenerService() {
         sbn?.key?.let {
             replyActions.remove(it)
             quickActions.remove(it)
+            contentIntents.remove(it)
         }
     }
 
@@ -55,7 +56,7 @@ class PhoneNotificationListener : NotificationListenerService() {
         if (sbn == null) return
         if (!isMirroringEnabled(this)) return
         val pkg = sbn.packageName ?: return
-        if (pkg == packageName || pkg == "android" || pkg == "com.android.systemui") return
+        if (pkg == packageName || pkg == "android" || pkg == "com.android.systemui" || pkg == "com.android.shell") return
 
         val n = sbn.notification ?: return
         val flags = n.flags
@@ -82,6 +83,9 @@ class PhoneNotificationListener : NotificationListenerService() {
         if (recent.size > 64) {
             recent.entries.removeIf { now - it.value > 15_000L }
         }
+
+        // Capture the exact PendingIntent (opens the exact chat/mail/post on tap)
+        n.contentIntent?.let { contentIntents[sbn.key] = it }
 
         // Capture Direct-Reply RemoteInput AND all clickable quick actions (Mark as read, Delete, etc.)
         var canReply = false
@@ -226,6 +230,7 @@ class PhoneNotificationListener : NotificationListenerService() {
                 val index = cmd.optInt("index", -1)
                 if (index >= 0) triggerAction(this, key, index)
             }
+            "open" -> openNotification(this, key, cmd.optString("package"))
             "dismiss" -> dismiss(key)
         }
     }
@@ -241,6 +246,7 @@ class PhoneNotificationListener : NotificationListenerService() {
         @Volatile private var instance: PhoneNotificationListener? = null
         private val replyActions = ConcurrentHashMap<String, Pair<PendingIntent, RemoteInput>>()
         private val quickActions = ConcurrentHashMap<String, List<Notification.Action>>()
+        private val contentIntents = ConcurrentHashMap<String, PendingIntent>()
 
         fun hasPermission(ctx: Context): Boolean {
             val flat = Settings.Secure.getString(ctx.contentResolver, "enabled_notification_listeners").orEmpty()
@@ -281,6 +287,29 @@ class PhoneNotificationListener : NotificationListenerService() {
             } catch (_: Exception) {
                 false
             }
+        }
+
+        fun openNotification(ctx: Context, key: String, pkg: String): Boolean {
+            val pi = contentIntents[key]
+            if (pi != null) {
+                try {
+                    pi.send()
+                    return true
+                } catch (_: Exception) {
+                }
+            }
+            if (pkg.isNotEmpty()) {
+                try {
+                    val launch = ctx.packageManager.getLaunchIntentForPackage(pkg)
+                    if (launch != null) {
+                        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+                        ctx.startActivity(launch)
+                        return true
+                    }
+                } catch (_: Exception) {
+                }
+            }
+            return false
         }
 
         fun dismiss(key: String) {
