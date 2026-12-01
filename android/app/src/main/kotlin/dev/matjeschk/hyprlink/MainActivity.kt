@@ -219,6 +219,11 @@ class MainActivity : FlutterActivity() {
                         val text = call.argument<String>("text").orEmpty()
                         result.success(PhoneNotificationListener.replyTo(this, key, text))
                     }
+                    "triggerNotificationAction" -> {
+                        val key = call.argument<String>("key").orEmpty()
+                        val index = call.argument<Int>("index") ?: -1
+                        result.success(PhoneNotificationListener.triggerAction(this, key, index))
+                    }
                     "dismissNotification" -> {
                         PhoneNotificationListener.dismiss(call.argument<String>("key").orEmpty())
                         result.success(true)

@@ -10,19 +10,28 @@ import android.os.Bundle
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import java.util.regex.Pattern
 
 /**
- * Mirrors Android notifications (including detected 2FA OTPs and Direct-Reply actions)
- * over the encrypted, TLS-pinned bridge to the Arch Linux desktop.
- * Clicking a notification on the desktop launches the exact Android app via scrcpy.
+ * Mirrors Android notifications (including detected 2FA OTPs, Direct-Reply actions,
+ * and quick actions like "Mark as read" / "Archive" / "Delete") over the encrypted,
+ * TLS-pinned bridge to the Arch Linux desktop.
+ *
+ * Also runs a lightweight on-demand long-poll after mirroring a notification so
+ * Reply / Mark-as-read / Dismiss from the PC execute immediately even while the
+ * phone screen is off and HyprLink is not open.
  */
 class PhoneNotificationListener : NotificationListenerService() {
     private val sender = Executors.newSingleThreadExecutor()
     private val recent = ConcurrentHashMap<String, Long>()
+    private val pollerActive = AtomicBoolean(false)
+    private val pollUntilMs = AtomicLong(0L)
 
     override fun onListenerConnected() {
         super.onListenerConnected()
@@ -31,11 +40,15 @@ class PhoneNotificationListener : NotificationListenerService() {
 
     override fun onListenerDisconnected() {
         if (instance === this) instance = null
+        pollUntilMs.set(0L)
         super.onListenerDisconnected()
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
-        sbn?.key?.let { replyActions.remove(it) }
+        sbn?.key?.let {
+            replyActions.remove(it)
+            quickActions.remove(it)
+        }
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
@@ -60,7 +73,7 @@ class PhoneNotificationListener : NotificationListenerService() {
         val text = bigText.ifEmpty { shortText }
         if (title.isEmpty() && text.isEmpty()) return
 
-        // Deduplicate rapid identical updates (e.g. progress/re-posts within 2 seconds)
+        // Deduplicate rapid identical updates (e.g. progress/re-posts within 2.5 seconds)
         val sig = "$pkg|$title|$text"
         val now = System.currentTimeMillis()
         val prev = recent[sig]
@@ -70,13 +83,27 @@ class PhoneNotificationListener : NotificationListenerService() {
             recent.entries.removeIf { now - it.value > 15_000L }
         }
 
-        // Capture Direct-Reply RemoteInput if available (WhatsApp, Signal, Telegram, Messages, etc.)
+        // Capture Direct-Reply RemoteInput AND all clickable quick actions (Mark as read, Delete, etc.)
         var canReply = false
-        n.actions?.forEach { act ->
+        var replyTitle = "Antworten"
+        val actionsJson = JSONArray()
+        val rawActions = n.actions?.toList() ?: emptyList()
+        if (rawActions.isNotEmpty()) {
+            quickActions[sbn.key] = rawActions
+        }
+        rawActions.forEachIndexed { idx, act ->
             val ri = act.remoteInputs?.firstOrNull()
+            val actTitle = act.title?.toString()?.trim().orEmpty()
             if (ri != null && act.actionIntent != null) {
                 replyActions[sbn.key] = Pair(act.actionIntent, ri)
                 canReply = true
+                if (actTitle.isNotEmpty()) replyTitle = actTitle
+            } else if (act.actionIntent != null && actTitle.isNotEmpty()) {
+                actionsJson.put(
+                    JSONObject()
+                        .put("index", idx)
+                        .put("title", actTitle)
+                )
             }
         }
 
@@ -96,27 +123,110 @@ class PhoneNotificationListener : NotificationListenerService() {
             .put("text", text)
             .put("otp", otp)
             .put("can_reply", canReply)
+            .put("reply_title", replyTitle)
+            .put("actions", actionsJson)
 
-        sender.execute { postToDesktop(payload) }
+        sender.execute {
+            val activeUrl = postToDesktop(payload)
+            if (activeUrl != null) {
+                // Keep listening for Reply / Mark-as-read / Dismiss commands for 2 minutes
+                pollUntilMs.set(System.currentTimeMillis() + 120_000L)
+                ensureActionPoller(activeUrl)
+            }
+        }
     }
 
-    private fun postToDesktop(payload: JSONObject) {
+    private fun readBridgeCreds(): Triple<String, String, List<String>>? {
         val prefs = getSharedPreferences(DesktopMediaService.PREFS, Context.MODE_PRIVATE)
         val token = prefs.getString(DesktopMediaService.KEY_TOKEN, "").orEmpty()
         val pin = prefs.getString(DesktopMediaService.KEY_PIN, "").orEmpty()
         val primary = prefs.getString(DesktopMediaService.KEY_BASE_URL, "").orEmpty()
         val known = prefs.getString(DesktopMediaService.KEY_KNOWN_URLS, "").orEmpty()
             .split("\n").map { it.trim() }.filter { it.isNotEmpty() }
-        if (token.isEmpty()) return
-
+        if (token.isEmpty()) return null
         val urls = (listOf(primary) + known).filter { it.isNotEmpty() }.distinct()
+        if (urls.isEmpty()) return null
+        return Triple(token, pin, urls)
+    }
+
+    private fun postToDesktop(payload: JSONObject): String? {
+        val (token, pin, urls) = readBridgeCreds() ?: return null
         for (url in urls) {
             try {
                 BridgeHttp(url, token, pin).postJson("/api/v1/phone/notification", payload)
-                return
+                return url
             } catch (_: Exception) {
                 continue
             }
+        }
+        return null
+    }
+
+    private fun ensureActionPoller(preferredUrl: String) {
+        if (!pollerActive.compareAndSet(false, true)) return
+        Thread({
+            var currentUrl = preferredUrl
+            try {
+                while (System.currentTimeMillis() < pollUntilMs.get() && instance != null) {
+                    val creds = readBridgeCreds() ?: break
+                    val (token, pin, urls) = creds
+                    val candidates = (listOf(currentUrl) + urls).distinct()
+                    var ok = false
+                    for (url in candidates) {
+                        try {
+                            val resp = BridgeHttp(url, token, pin).getJson(
+                                "/api/v1/phone/actions/wait?timeout=25",
+                                readTimeoutMs = 32000,
+                            )
+                            currentUrl = url
+                            ok = true
+                            val cmds = resp.optJSONArray("commands")
+                            if (cmds != null) {
+                                for (i in 0 until cmds.length()) {
+                                    val cmd = cmds.optJSONObject(i) ?: continue
+                                    executeDesktopCommand(cmd)
+                                }
+                            }
+                            break
+                        } catch (_: Exception) {
+                            continue
+                        }
+                    }
+                    if (!ok) {
+                        try {
+                            Thread.sleep(3000)
+                        } catch (_: InterruptedException) {
+                            break
+                        }
+                    }
+                }
+            } finally {
+                pollerActive.set(false)
+                // If another notification arrived right as we exited, restart cleanly
+                if (System.currentTimeMillis() < pollUntilMs.get() && instance != null) {
+                    ensureActionPoller(currentUrl)
+                }
+            }
+        }, "HyprLink-NotifActions").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    private fun executeDesktopCommand(cmd: JSONObject) {
+        val type = cmd.optString("type")
+        val key = cmd.optString("key")
+        if (key.isEmpty()) return
+        when (type) {
+            "reply" -> {
+                val text = cmd.optString("text")
+                if (text.isNotEmpty()) replyTo(this, key, text)
+            }
+            "action" -> {
+                val index = cmd.optInt("index", -1)
+                if (index >= 0) triggerAction(this, key, index)
+            }
+            "dismiss" -> dismiss(key)
         }
     }
 
@@ -130,6 +240,7 @@ class PhoneNotificationListener : NotificationListenerService() {
 
         @Volatile private var instance: PhoneNotificationListener? = null
         private val replyActions = ConcurrentHashMap<String, Pair<PendingIntent, RemoteInput>>()
+        private val quickActions = ConcurrentHashMap<String, List<Notification.Action>>()
 
         fun hasPermission(ctx: Context): Boolean {
             val flat = Settings.Secure.getString(ctx.contentResolver, "enabled_notification_listeners").orEmpty()
@@ -155,6 +266,17 @@ class PhoneNotificationListener : NotificationListenerService() {
                 val bundle = Bundle().apply { putCharSequence(remoteInput.resultKey, replyText) }
                 RemoteInput.addResultsToIntent(arrayOf(remoteInput), fill, bundle)
                 pendingIntent.send(ctx, 0, fill)
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        fun triggerAction(ctx: Context, key: String, index: Int): Boolean {
+            val act = quickActions[key]?.getOrNull(index) ?: return false
+            val pi = act.actionIntent ?: return false
+            return try {
+                pi.send(ctx, 0, Intent())
                 true
             } catch (_: Exception) {
                 false

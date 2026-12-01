@@ -66,6 +66,14 @@ class Native {
     }
   }
 
+  static Future<bool> triggerNotificationAction(String key, int index) async {
+    try {
+      return await files.invokeMethod<bool>('triggerNotificationAction', {'key': key, 'index': index}) ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   static Future<void> dismissNotification(String key) async {
     try {
       await files.invokeMethod<void>('dismissNotification', {'key': key});

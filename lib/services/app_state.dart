@@ -307,6 +307,13 @@ class AppState extends ChangeNotifier {
       final ok = await Native.replyNotification((r['key'] ?? '').toString(), (r['text'] ?? '').toString());
       if (ok) notice('Antwort vom PC gesendet');
     }
+    if (push['pending_notif_action'] is Map) {
+      final a = Map<String, dynamic>.from(push['pending_notif_action'] as Map);
+      final idx = (a['index'] as num?)?.toInt() ?? -1;
+      if (idx >= 0) {
+        await Native.triggerNotificationAction((a['key'] ?? '').toString(), idx);
+      }
+    }
     if (push['pending_dismiss'] is String) {
       await Native.dismissNotification(push['pending_dismiss'].toString());
     }
