@@ -25,6 +25,9 @@ class AppState extends ChangeNotifier {
   DateTime mediaAt = DateTime.now();
   Uint8List? mediaArt;
   String _artKey = '';
+  String activeWindowClass = '';
+  String activeWindowTitle = '';
+  List<Map<String, dynamic>> macros = const [];
   bool vaultOpen = false;
   ConnectionStatus connection = ConnectionStatus.connecting;
   String connectionDetail = '';
@@ -216,6 +219,7 @@ class AppState extends ChangeNotifier {
       aiLocked = res['ai_locked'] == true;
       ai = HyprAiState.fromJson(res);
       if (res['media'] is Map) _setMedia(Map<String, dynamic>.from(res['media'] as Map));
+      unawaited(loadMacros());
       notifyListeners();
     } on CertificateMismatch {
       // A different device may now own the old IP on a new Wi-Fi! Try finding our pinned desktop first.
@@ -242,6 +246,11 @@ class AppState extends ChangeNotifier {
       if (!_check(res)) return;
       _markConnected();
       if (res['media'] is Map) _setMedia(Map<String, dynamic>.from(res['media'] as Map));
+      if (res['active_window'] is Map) {
+        final aw = Map<String, dynamic>.from(res['active_window'] as Map);
+        activeWindowClass = (aw['class'] ?? '').toString();
+        activeWindowTitle = (aw['title'] ?? '').toString();
+      }
       if (res['desktop_push'] is Map) await _handlePushes(Map<String, dynamic>.from(res['desktop_push'] as Map));
 
       final busyNow = res['busy'] == true;
@@ -341,6 +350,29 @@ class AppState extends ChangeNotifier {
     } catch (e) {
       notice('Einstellung nicht gespeichert: $e');
     }
+  }
+
+  Future<void> loadMacros() async {
+    try {
+      macros = await api.fetchMacros();
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<void> saveMacro(Map<String, dynamic> macro) async {
+    try {
+      macros = await api.saveMacro(macro);
+      notifyListeners();
+    } catch (e) {
+      notice('Makro nicht gespeichert: $e');
+    }
+  }
+
+  Future<void> deleteMacro(String id) async {
+    try {
+      macros = await api.deleteMacro(id);
+      notifyListeners();
+    } catch (_) {}
   }
 
   Future<void> controlMedia({int? volume, String? action, double? position}) async {

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../services/app_state.dart';
 import '../../theme/hypr_theme.dart';
 import '../../widgets/media_player.dart';
+import '../../widgets/stream_deck.dart';
 import '../../widgets/ui.dart';
 
 /// Trackpad, keyboard, media and laptop controls.
@@ -163,6 +164,8 @@ class _ControlTabState extends State<ControlTab> {
             ],
           ),
         ),
+        const SizedBox(height: 12),
+        StreamDeckSection(state: s),
         const SizedBox(height: 12),
         Section(
           icon: Icons.space_dashboard_rounded,

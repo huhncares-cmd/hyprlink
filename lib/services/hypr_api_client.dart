@@ -689,6 +689,14 @@ class HyprApiClient {
   Future<Map<String, dynamic>> launchPhoneScrcpy({String package = '', String appName = ''}) =>
       request('POST', '/api/v1/phone/scrcpy', body: {'package': package, 'app_name': appName});
 
+  Future<List<Map<String, dynamic>>> fetchMacros() async => _maps((await request('GET', '/api/v1/macros'))['macros']);
+
+  Future<List<Map<String, dynamic>>> saveMacro(Map<String, dynamic> macro) async =>
+      _maps((await request('POST', '/api/v1/macros', body: {'action': 'save', ...macro}))['macros']);
+
+  Future<List<Map<String, dynamic>>> deleteMacro(String id) async =>
+      _maps((await request('POST', '/api/v1/macros', body: {'action': 'delete', 'id': id}))['macros']);
+
   /// [output]: monitor name, 'focused' or null for the whole desktop. Lower [quality] = smaller frames.
   Future<Uint8List?> screenshot({String? output, int quality = 75}) => getBytes('/api/v1/screenshot.jpg',
       query: {'q': '$quality', 'output': ?output}, timeout: const Duration(seconds: 15));
