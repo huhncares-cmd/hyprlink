@@ -5,6 +5,8 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -126,13 +128,36 @@ class DesktopMediaService : Service() {
 
     private fun pollLoop() {
         var since = ""
+        var clipSeq = -1
         var backoffMs = 3000L
         while (running) {
             try {
                 val client = http ?: break
-                val state = client.getJson("/api/v1/media/wait?since=$since&timeout=25", readTimeoutMs = 40000)
+                val state = client.getJson(
+                    "/api/v1/media/wait?since=$since&clip_seq=$clipSeq&timeout=25",
+                    readTimeoutMs = 40000,
+                )
                 since = state.optString("sig")
                 backoffMs = 3000L
+                val cb = state.optJSONObject("clipboard")
+                if (cb != null) {
+                    val seq = cb.optInt("seq", 0)
+                    val text = cb.optString("text", "")
+                    val source = cb.optString("source", "desktop")
+                    if (clipSeq < 0) {
+                        clipSeq = seq
+                    } else if (seq > clipSeq) {
+                        clipSeq = seq
+                        if (isAutoClipboardEnabled(this) &&
+                            source != "phone" &&
+                            text.isNotEmpty() &&
+                            text != lastBackgroundClip
+                        ) {
+                            lastBackgroundClip = text
+                            main.post { writeSystemClipboard(text) }
+                        }
+                    }
+                }
                 if (state.optString("art_url").isNotEmpty() && state.optString("art_url") != lastArtSig) {
                     lastArtSig = state.optString("art_url")
                     artBitmap = loadArt(client)
@@ -236,6 +261,13 @@ class DesktopMediaService : Service() {
         }
     } catch (_: Exception) {
         null
+    }
+
+    private fun writeSystemClipboard(text: String) {
+        try {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+            cm.setPrimaryClip(ClipData.newPlainText("HyprLink", text))
+        } catch (_: Exception) {}
     }
 
     private fun render(state: JSONObject?) {
@@ -355,6 +387,18 @@ class DesktopMediaService : Service() {
         const val KEY_HOST = "host"
         const val KEY_KNOWN_URLS = "known_urls"
         const val KEY_ENABLED = "enabled"
+        const val KEY_AUTO_CLIP_SYNC = "auto_clip_sync"
+        @Volatile var lastBackgroundClip: String = ""
+
+        fun setAutoClipboardEnabled(ctx: Context, enabled: Boolean) {
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putBoolean(KEY_AUTO_CLIP_SYNC, enabled)
+                .apply()
+        }
+
+        fun isAutoClipboardEnabled(ctx: Context): Boolean =
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getBoolean(KEY_AUTO_CLIP_SYNC, true)
 
         fun configure(
             ctx: Context,

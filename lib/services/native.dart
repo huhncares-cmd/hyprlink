@@ -47,6 +47,12 @@ class Native {
     return true;
   }
 
+  static Future<void> setAutoClipboardSync(bool enabled) async {
+    try {
+      await files.invokeMethod<void>('setAutoClipboardSync', {'enabled': enabled});
+    } catch (_) {}
+  }
+
   static Future<Map<String, dynamic>> phoneStatus() async {
     try {
       final res = await files.invokeMapMethod<String, dynamic>('getPhoneStatus');

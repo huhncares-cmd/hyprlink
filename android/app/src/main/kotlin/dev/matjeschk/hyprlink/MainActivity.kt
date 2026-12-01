@@ -310,6 +310,11 @@ class MainActivity : FlutterActivity() {
                         val text = call.argument<String>("text").orEmpty()
                         result.success(writeClipboardText(text))
                     }
+                    "setAutoClipboardSync" -> {
+                        val enabled = call.argument<Boolean>("enabled") != false
+                        DesktopMediaService.setAutoClipboardEnabled(this, enabled)
+                        result.success(true)
+                    }
                     "openFileBytes" -> {
                         val filename = call.argument<String>("filename") ?: "hyprlink_file"
                         val rawBytes = call.argument<Any>("bytes")
@@ -380,6 +385,7 @@ class MainActivity : FlutterActivity() {
         return try {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return false
             lastObservedClip = text
+            DesktopMediaService.lastBackgroundClip = text
             cm.setPrimaryClip(ClipData.newPlainText("HyprLink", text))
             true
         } catch (_: Exception) {
@@ -389,8 +395,9 @@ class MainActivity : FlutterActivity() {
 
     private fun emitPhoneClipboardIfChanged() {
         val text = readClipboardText()
-        if (text.isBlank() || text == lastObservedClip) return
+        if (text.isBlank() || text == lastObservedClip || text == DesktopMediaService.lastBackgroundClip) return
         lastObservedClip = text
+        DesktopMediaService.lastBackgroundClip = text
         runOnUiThread {
             methodChannel?.invokeMethod("onPhoneClipboardChanged", text)
         }

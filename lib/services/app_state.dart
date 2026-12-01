@@ -68,6 +68,7 @@ class AppState extends ChangeNotifier {
     autoClipboardSync = enabled;
     notifyListeners();
     await Native.secureSet('auto_clip_sync', enabled ? '1' : '0');
+    await Native.setAutoClipboardSync(enabled);
   }
 
   /// Called by MainActivity whenever the phone clipboard changes while HyprLink has focus.
