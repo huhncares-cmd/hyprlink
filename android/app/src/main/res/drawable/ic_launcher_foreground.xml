@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Minimalist geometric "H + Link" monogram inside the 66dp adaptive safe zone -->
+    <!-- Left pillar -->
+    <path
+        android:pathData="M34,33 L34,75"
+        android:strokeWidth="9.5"
+        android:strokeLineCap="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="34"
+                android:startY="30"
+                android:endX="34"
+                android:endY="78">
+                <item android:offset="0.0" android:color="#89B4FA" />
+                <item android:offset="1.0" android:color="#6A92E8" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Right pillar -->
+    <path
+        android:pathData="M74,33 L74,75"
+        android:strokeWidth="9.5"
+        android:strokeLineCap="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="74"
+                android:startY="30"
+                android:endX="74"
+                android:endY="78">
+                <item android:offset="0.0" android:color="#7DCFFF" />
+                <item android:offset="1.0" android:color="#73DACA" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Link bridge connecting left & right with subtle diagonal flow -->
+    <path
+        android:pathData="M34,58 C46,58 62,50 74,50"
+        android:strokeWidth="8.5"
+        android:strokeLineCap="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="34"
+                android:startY="58"
+                android:endX="74"
+                android:endY="50">
+                <item android:offset="0.0" android:color="#7AA2F7" />
+                <item android:offset="1.0" android:color="#7DCFFF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Clean node accent on top-right representing active link -->
+    <path
+        android:fillColor="#73DACA"
+        android:pathData="M74,33 m-3.2,0 a3.2,3.2 0 1,0 6.4,0 a3.2,3.2 0 1,0 -6.4,0" />
+</vector>
