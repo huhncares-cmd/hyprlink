@@ -22,6 +22,7 @@ class DiscoveredHost {
   final String username;
   final String fingerprint;
   final int latencyMs;
+  final List<String> allUrls;
 
   const DiscoveredHost({
     required this.ip,
@@ -30,6 +31,7 @@ class DiscoveredHost {
     required this.username,
     required this.fingerprint,
     required this.latencyMs,
+    this.allUrls = const [],
   });
 }
 
@@ -190,9 +192,18 @@ class HyprApiClient {
   String shellToken = '';
   String lastFingerprint = '';
   bool _allowUnpinned = false;
-  late final HttpClient _http = _client(pinned: true);
+  late HttpClient _http = _client(pinned: true);
 
   HyprApiClient(this.session);
+
+  /// Drops pooled sockets (essential after switching Wi-Fi/VPN networks so stale TCP
+  /// keep-alives don't stall new requests).
+  void resetHttpClient() {
+    try {
+      _http.close(force: true);
+    } catch (_) {}
+    _http = _client(pinned: true);
+  }
 
   String get baseUrl => session.baseUrl;
   String get token => session.token;
@@ -301,6 +312,12 @@ class HyprApiClient {
       final resp = await req.close().timeout(timeout);
       final data = jsonDecode(await resp.transform(utf8.decoder).join().timeout(timeout));
       if (data is! Map || data['service'] != 'quickshell-ai-mobile-bridge') return null;
+      final port = (data['port'] as num?)?.toInt() ?? Uri.parse(url).port;
+      final extraIps = (data['ips'] is List) ? (data['ips'] as List).map((e) => e.toString().trim()).where((s) => s.isNotEmpty) : const <String>[];
+      final allUrls = <String>[
+        url,
+        for (final ip in extraIps) normalizeBaseUrl('$ip:$port'),
+      ];
       return DiscoveredHost(
         ip: Uri.parse(url).host,
         baseUrl: url,
@@ -308,6 +325,7 @@ class HyprApiClient {
         username: (data['username'] ?? '').toString(),
         fingerprint: api.lastFingerprint,
         latencyMs: sw.elapsedMilliseconds,
+        allUrls: allUrls.toSet().toList(),
       );
     } catch (_) {
       return null;
@@ -316,28 +334,197 @@ class HyprApiClient {
     }
   }
 
-  /// Scans the phone's /24 networks for bridges on the default port.
-  static Future<List<DiscoveredHost>> scan({String? hint}) async {
-    final prefixes = <String>{};
-    for (final iface in await NetworkInterface.list(type: InternetAddressType.IPv4)) {
-      for (final addr in iface.addresses) {
-        final p = addr.address.split('.');
-        if (p.length == 4 && !addr.isLoopback) prefixes.add('${p[0]}.${p[1]}.${p[2]}');
+  /// Broadcasts a lightweight UDP discovery packet on port 8766 and collects candidate URLs.
+  /// Bridges reply within ~10 ms on the same LAN, even across subnets larger than /24.
+  static Future<List<String>> udpDiscover({Duration timeout = const Duration(milliseconds: 550)}) async {
+    final urls = <String>{};
+    RawDatagramSocket? sock;
+    try {
+      sock = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+      sock.broadcastEnabled = true;
+      final discPort = HyprTheme.defaultPort + 1;
+      final payload = utf8.encode('HYPRLINK_DISCOVER');
+
+      final targets = <InternetAddress>{InternetAddress('255.255.255.255')};
+      try {
+        for (final iface in await NetworkInterface.list(type: InternetAddressType.IPv4)) {
+          for (final addr in iface.addresses) {
+            final p = addr.address.split('.');
+            if (p.length == 4 && !addr.isLoopback) {
+              targets.add(InternetAddress('${p[0]}.${p[1]}.${p[2]}.255'));
+            }
+          }
+        }
+      } catch (_) {}
+
+      final sub = sock.listen((event) {
+        if (event != RawSocketEvent.read) return;
+        final dg = sock?.receive();
+        if (dg == null) return;
+        try {
+          final data = jsonDecode(utf8.decode(dg.data));
+          if (data is! Map || data['service'] != 'quickshell-ai-mobile-bridge') return;
+          final port = (data['port'] as num?)?.toInt() ?? HyprTheme.defaultPort;
+          urls.add(normalizeBaseUrl('${dg.address.address}:$port'));
+          if (data['ips'] is List) {
+            for (final ip in data['ips'] as List) {
+              final s = ip.toString().trim();
+              if (s.isNotEmpty) urls.add(normalizeBaseUrl('$s:$port'));
+            }
+          }
+        } catch (_) {}
+      });
+
+      for (final target in targets) {
+        try {
+          sock.send(payload, target, discPort);
+        } catch (_) {}
       }
+      await Future<void>.delayed(timeout);
+      await sub.cancel();
+    } catch (_) {
+      // UDP broadcast blocked or unavailable on this interface
+    } finally {
+      sock?.close();
     }
-    final ips = <String>[
-      if (hint != null && Uri.tryParse(hint)?.host.isNotEmpty == true) Uri.parse(hint).host,
-      for (final p in prefixes)
-        for (var i = 1; i < 255; i++) '$p.$i',
-    ];
+    return urls.toList();
+  }
+
+  /// Multi-phase discovery:
+  /// 1. Fast probe of remembered URLs, `<hostname>.local`, and instant UDP LAN broadcast.
+  /// 2. Optional `/24` subnet scan fallback (needed on campus/enterprise Wi-Fi that drops broadcasts).
+  static Future<List<DiscoveredHost>> scan({
+    String? hint,
+    Iterable<String> knownUrls = const [],
+    String hostname = '',
+    String? matchFingerprint,
+    bool deepScan = true,
+  }) async {
     final found = <String, DiscoveredHost>{};
+    final probed = <String>{};
+
+    Future<bool> probeBatch(Iterable<String> rawUrls, Duration timeout) async {
+      final batch = <String>[];
+      for (final raw in rawUrls) {
+        final norm = normalizeBaseUrl(raw);
+        if (norm.isNotEmpty && probed.add(norm)) batch.add(norm);
+      }
+      if (batch.isEmpty) return false;
+      final results = await Future.wait(batch.map((u) => probe(u, timeout: timeout)));
+      for (final host in results) {
+        if (host == null) continue;
+        found[host.baseUrl] = host;
+        if (matchFingerprint != null && matchFingerprint.isNotEmpty && host.fingerprint == matchFingerprint) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    // Phase 1: remembered addresses + mDNS .local + instant UDP discovery
+    final udpFuture = udpDiscover();
+    final quickCandidates = <String>[
+      if (hint != null && hint.trim().isNotEmpty) hint,
+      ...knownUrls,
+      if (hostname.trim().isNotEmpty) '${hostname.trim()}.local:${HyprTheme.defaultPort}',
+    ];
+    if (await probeBatch(quickCandidates, const Duration(milliseconds: 900))) {
+      return found.values.toList()..sort((a, b) => a.latencyMs.compareTo(b.latencyMs));
+    }
+
+    final udpUrls = await udpFuture;
+    if (await probeBatch(udpUrls, const Duration(milliseconds: 900))) {
+      return found.values.toList()..sort((a, b) => a.latencyMs.compareTo(b.latencyMs));
+    }
+
+    if (!deepScan) {
+      return found.values.toList()..sort((a, b) => a.latencyMs.compareTo(b.latencyMs));
+    }
+
+    // Phase 2: /24 subnet scan on all active IPv4 interfaces
+    final prefixes = <String>{};
+    try {
+      for (final iface in await NetworkInterface.list(type: InternetAddressType.IPv4)) {
+        for (final addr in iface.addresses) {
+          final p = addr.address.split('.');
+          if (p.length == 4 && !addr.isLoopback) prefixes.add('${p[0]}.${p[1]}.${p[2]}');
+        }
+      }
+    } catch (_) {}
+
+    final ips = <String>[
+      for (final p in prefixes)
+        for (var i = 1; i < 255; i++) '$p.$i:${HyprTheme.defaultPort}',
+    ];
     for (var i = 0; i < ips.length; i += 48) {
-      final batch = ips.sublist(i, (i + 48).clamp(0, ips.length));
-      for (final host in await Future.wait(batch.map((ip) => probe('$ip:${HyprTheme.defaultPort}', timeout: const Duration(milliseconds: 500))))) {
-        if (host != null) found[host.baseUrl] = host;
+      final slice = ips.sublist(i, (i + 48).clamp(0, ips.length));
+      if (await probeBatch(slice, const Duration(milliseconds: 550))) {
+        break;
       }
     }
     return found.values.toList()..sort((a, b) => a.latencyMs.compareTo(b.latencyMs));
+  }
+
+  /// Searches for our already-signed-in desktop (verified by its pinned TLS certificate)
+  /// across remembered URLs, UDP discovery, and optionally the current LAN subnet.
+  /// If found on a new IP/Wi-Fi, seamlessly switches the endpoint without logging out.
+  Future<DiscoveredHost?> findPinnedDesktop({bool deepScan = true}) async {
+    if (session.certPin.isEmpty) return null;
+    final hosts = await scan(
+      hint: session.baseUrl,
+      knownUrls: session.allKnownUrls,
+      hostname: session.hostname,
+      matchFingerprint: session.certPin,
+      deepScan: deepScan,
+    );
+    final match = hosts.cast<DiscoveredHost?>().firstWhere(
+          (h) => h != null && h.fingerprint == session.certPin,
+          orElse: () => null,
+        );
+    if (match == null) return null;
+    session = session.withActiveUrl(match.baseUrl, extraUrls: match.allUrls);
+    if (match.hostname.isNotEmpty) {
+      session = session.copyWith(hostname: match.hostname);
+    }
+    resetHttpClient();
+    await SessionStore.save(session);
+    return match;
+  }
+
+  /// Manually switches to a new IP/URL while staying signed in (verifies the pinned TLS cert).
+  Future<Map<String, dynamic>> switchEndpoint(String rawUrl) async {
+    final norm = normalizeBaseUrl(rawUrl);
+    if (norm.isEmpty) return {'ok': false, 'error': 'Ungültige Adresse.'};
+    final host = await probe(norm, timeout: const Duration(seconds: 3));
+    if (host == null) return {'ok': false, 'error': 'Desktop unter $norm nicht erreichbar.'};
+    if (session.certPin.isNotEmpty && host.fingerprint != session.certPin) {
+      return {
+        'ok': false,
+        'error': 'Anderes Zertifikat – das ist ein anderer Desktop. Melde dich ab, um einen anderen Desktop zu verbinden.',
+      };
+    }
+    session = session.withActiveUrl(host.baseUrl, extraUrls: host.allUrls);
+    if (host.hostname.isNotEmpty) {
+      session = session.copyWith(hostname: host.hostname);
+    }
+    resetHttpClient();
+    await SessionStore.save(session);
+    return {'ok': true, 'host': host};
+  }
+
+  /// Remembers additional LAN/VPN IPs reported by the desktop so future Wi-Fi switches roam instantly.
+  Future<bool> learnServerIps(List<String> ips, int port) async {
+    if (ips.isEmpty) return false;
+    final extra = ips.map((ip) => normalizeBaseUrl('$ip:$port')).where((u) => u.isNotEmpty).toList();
+    final before = session.allKnownUrls;
+    final updated = session.withActiveUrl(session.baseUrl, extraUrls: extra);
+    if (updated.allKnownUrls.length == before.length &&
+        updated.allKnownUrls.every((u) => before.contains(u))) {
+      return false;
+    }
+    session = updated;
+    await SessionStore.save(session);
+    return true;
   }
 
   /// Logs in with the Linux account. The certificate seen during this login gets pinned.
@@ -346,8 +533,11 @@ class HyprApiClient {
     required String username,
     required String password,
     required String expectedFingerprint,
+    Iterable<String> extraUrls = const [],
   }) async {
-    session = session.copyWith(baseUrl: normalizeBaseUrl(baseUrl), username: username.trim(), token: '', certPin: '');
+    final norm = normalizeBaseUrl(baseUrl);
+    session = session.withActiveUrl(norm, extraUrls: extraUrls).copyWith(username: username.trim(), token: '', certPin: '');
+    resetHttpClient();
     _allowUnpinned = true;
     try {
       final res = await request('POST', '/api/v1/auth/login', body: {'username': username.trim(), 'password': password});
@@ -355,11 +545,11 @@ class HyprApiClient {
         if (expectedFingerprint.isNotEmpty && lastFingerprint != expectedFingerprint) {
           return {'ok': false, 'error': 'Zertifikat hat sich während der Anmeldung geändert.'};
         }
-        session = session.copyWith(
-          token: res['token'].toString(),
-          hostname: (res['hostname'] ?? '').toString(),
-          certPin: lastFingerprint,
-        );
+        session = session.withActiveUrl(norm, extraUrls: extraUrls).copyWith(
+              token: res['token'].toString(),
+              hostname: (res['hostname'] ?? '').toString(),
+              certPin: lastFingerprint,
+            );
         await SessionStore.save(session);
       }
       return res;

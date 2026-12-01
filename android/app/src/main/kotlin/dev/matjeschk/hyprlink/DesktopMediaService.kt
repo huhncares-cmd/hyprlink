@@ -20,6 +20,9 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
 import org.json.JSONObject
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
 import java.util.concurrent.Executors
 
 /**
@@ -33,6 +36,10 @@ class DesktopMediaService : Service() {
     private lateinit var notifications: NotificationManager
     @Volatile private var running = false
     @Volatile private var http: BridgeHttp? = null
+    @Volatile private var currentBaseUrl = ""
+    @Volatile private var currentToken = ""
+    @Volatile private var currentPin = ""
+    @Volatile private var knownUrls: List<String> = emptyList()
     private var worker: Thread? = null
     private var hostLabel = "Desktop"
     private var lastArtSig = ""
@@ -77,17 +84,29 @@ class DesktopMediaService : Service() {
         val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val base = prefs.getString(KEY_BASE_URL, "").orEmpty()
         val token = prefs.getString(KEY_TOKEN, "").orEmpty()
+        val pin = prefs.getString(KEY_PIN, "").orEmpty()
+        val savedKnown = prefs.getString(KEY_KNOWN_URLS, "").orEmpty()
+            .split("\n").map { it.trim() }.filter { it.isNotEmpty() }
         hostLabel = prefs.getString(KEY_HOST, "").orEmpty().ifEmpty { "Desktop" }
         if (base.isEmpty() || token.isEmpty() || !prefs.getBoolean(KEY_ENABLED, true)) {
             stopSelf()
             return START_NOT_STICKY
         }
-        http = BridgeHttp(base, token, prefs.getString(KEY_PIN, "").orEmpty())
+        val endpointChanged = base != currentBaseUrl || token != currentToken || pin != currentPin
+        currentBaseUrl = base
+        currentToken = token
+        currentPin = pin
+        knownUrls = (listOf(base) + savedKnown).distinct()
+        http = BridgeHttp(base, token, pin)
         val idle = idleNotification()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(NOTIFICATION_ID, idle, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
         } else {
             startForeground(NOTIFICATION_ID, idle)
+        }
+        if (endpointChanged && worker?.isAlive == true) {
+            worker?.interrupt()
+            worker = null
         }
         if (worker?.isAlive != true) {
             running = true
@@ -132,11 +151,81 @@ class DesktopMediaService : Service() {
             } catch (_: InterruptedException) {
                 return
             } catch (_: Exception) {
+                // Before showing offline, try roaming to another known URL or UDP-discovered IP of the same pinned desktop
+                if (tryRoamToReachableEndpoint()) {
+                    since = ""
+                    backoffMs = 3000L
+                    continue
+                }
                 main.post { render(null) }
                 sleepQuietly(backoffMs)
                 backoffMs = (backoffMs * 2).coerceAtMost(30000L)
             }
         }
+    }
+
+    private fun tryRoamToReachableEndpoint(): Boolean {
+        val candidates = LinkedHashSet<String>()
+        knownUrls.forEach { if (it != currentBaseUrl) candidates.add(it) }
+        udpDiscoverCandidates().forEach { candidates.add(it) }
+        for (url in candidates) {
+            if (!running) return false
+            try {
+                val probeClient = BridgeHttp(url, currentToken, currentPin)
+                val health = probeClient.getJson("/api/v1/health", readTimeoutMs = 2500)
+                if (health.optString("service") == "quickshell-ai-mobile-bridge") {
+                    currentBaseUrl = url
+                    http = probeClient
+                    knownUrls = (listOf(url) + knownUrls).distinct().take(12)
+                    getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                        .putString(KEY_BASE_URL, url)
+                        .putString(KEY_KNOWN_URLS, knownUrls.joinToString("\n"))
+                        .apply()
+                    return true
+                }
+            } catch (_: Exception) {
+                continue
+            }
+        }
+        return false
+    }
+
+    private fun udpDiscoverCandidates(): List<String> {
+        val out = LinkedHashSet<String>()
+        var sock: DatagramSocket? = null
+        try {
+            sock = DatagramSocket().apply {
+                broadcast = true
+                soTimeout = 450
+            }
+            val req = "HYPRLINK_DISCOVER".toByteArray(Charsets.UTF_8)
+            sock.send(DatagramPacket(req, req.size, InetAddress.getByName("255.255.255.255"), 8766))
+            val buf = ByteArray(1024)
+            val deadline = System.currentTimeMillis() + 500
+            while (System.currentTimeMillis() < deadline && running) {
+                val pkt = DatagramPacket(buf, buf.size)
+                try {
+                    sock.receive(pkt)
+                    val obj = JSONObject(String(pkt.data, 0, pkt.length, Charsets.UTF_8))
+                    if (obj.optString("service") != "quickshell-ai-mobile-bridge") continue
+                    val port = obj.optInt("port", 8765)
+                    pkt.address?.hostAddress?.let { out.add("https://$it:$port") }
+                    val ips = obj.optJSONArray("ips")
+                    if (ips != null) {
+                        for (i in 0 until ips.length()) {
+                            val ip = ips.optString(i).trim()
+                            if (ip.isNotEmpty()) out.add("https://$ip:$port")
+                        }
+                    }
+                } catch (_: Exception) {
+                    break
+                }
+            }
+        } catch (_: Exception) {
+        } finally {
+            sock?.close()
+        }
+        return out.toList()
     }
 
     private fun loadArt(client: BridgeHttp): Bitmap? = try {
@@ -264,14 +353,24 @@ class DesktopMediaService : Service() {
         const val KEY_TOKEN = "token"
         const val KEY_PIN = "pin"
         const val KEY_HOST = "host"
+        const val KEY_KNOWN_URLS = "known_urls"
         const val KEY_ENABLED = "enabled"
 
-        fun configure(ctx: Context, baseUrl: String, token: String, pin: String, host: String) {
+        fun configure(
+            ctx: Context,
+            baseUrl: String,
+            token: String,
+            pin: String,
+            host: String,
+            knownUrls: List<String> = emptyList(),
+        ) {
+            val merged = (listOf(baseUrl) + knownUrls).map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(12)
             ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .putString(KEY_BASE_URL, baseUrl)
                 .putString(KEY_TOKEN, token)
                 .putString(KEY_PIN, pin)
                 .putString(KEY_HOST, host)
+                .putString(KEY_KNOWN_URLS, merged.joinToString("\n"))
                 .apply()
         }
 

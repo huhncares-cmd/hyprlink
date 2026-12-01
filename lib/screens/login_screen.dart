@@ -53,7 +53,11 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Future<void> _scan() async {
     setState(() => _scanning = true);
-    final hosts = await HyprApiClient.scan(hint: _url.text.isEmpty ? null : HyprApiClient.normalizeBaseUrl(_url.text));
+    final hosts = await HyprApiClient.scan(
+      hint: _url.text.isEmpty ? null : HyprApiClient.normalizeBaseUrl(_url.text),
+      knownUrls: widget.api.session.allKnownUrls,
+      hostname: widget.api.session.hostname,
+    );
     if (!mounted) return;
     setState(() {
       _scanning = false;
@@ -85,6 +89,7 @@ class _LoginScreenState extends State<LoginScreen> {
         username: _user.text,
         password: _password.text,
         expectedFingerprint: host.fingerprint,
+        extraUrls: host.allUrls,
       );
       if (!mounted) return;
       if (res['ok'] == true && widget.api.token.isNotEmpty) {

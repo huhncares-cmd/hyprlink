@@ -8,12 +8,15 @@ import 'hypr_api_client.dart';
 import 'native.dart';
 import 'remote_terminal.dart';
 
-/// Shared state of the signed-in app: assistant, media, vault and the 2 s live poll.
+enum ConnectionStatus { connecting, connected, reconnecting, offline }
+
+/// Shared state of the signed-in app: assistant, media, vault, connection health, and live poll.
 class AppState extends ChangeNotifier {
   final HyprApiClient api;
   final VoidCallback onSessionLost;
+  final void Function(String baseUrl, List<String> knownUrls)? onEndpointChanged;
 
-  AppState(this.api, {required this.onSessionLost});
+  AppState(this.api, {required this.onSessionLost, this.onEndpointChanged});
 
   HyprAiState ai = const HyprAiState();
   String liveStatus = '';
@@ -23,6 +26,12 @@ class AppState extends ChangeNotifier {
   Uint8List? mediaArt;
   String _artKey = '';
   bool vaultOpen = false;
+  ConnectionStatus connection = ConnectionStatus.connecting;
+  String connectionDetail = '';
+  int _consecutiveFailures = 0;
+  bool _reconnecting = false;
+  DateTime? _lastFastScan;
+  DateTime? _lastDeepScan;
   final _messages = StreamController<String>.broadcast();
   Timer? _timer;
   bool _polling = false;
@@ -31,10 +40,121 @@ class AppState extends ChangeNotifier {
   Stream<String> get messages => _messages.stream;
 
   bool get busy => sending || ai.busy;
+  bool get isOnline => connection == ConnectionStatus.connected;
+  bool get isOffline => connection == ConnectionStatus.offline;
+  bool get isReconnecting => connection == ConnectionStatus.reconnecting || connection == ConnectionStatus.connecting;
+  String get currentHostIp => Uri.tryParse(api.baseUrl)?.host ?? api.baseUrl;
 
   void start() {
+    connection = ConnectionStatus.connecting;
+    connectionDetail = 'Verbinde…';
     refresh();
     _timer = Timer.periodic(const Duration(seconds: 2), (_) => poll());
+  }
+
+  /// Called when the app returns to foreground (e.g., right after switching Wi-Fi networks).
+  Future<void> onAppResumed() async {
+    api.resetHttpClient();
+    await refresh();
+  }
+
+  void _markConnected() {
+    final wasOffline = connection != ConnectionStatus.connected;
+    _consecutiveFailures = 0;
+    connection = ConnectionStatus.connected;
+    connectionDetail = currentHostIp;
+    if (wasOffline) notifyListeners();
+  }
+
+  void _handleNetworkFailure({bool immediateReconnect = false}) {
+    _consecutiveFailures++;
+    if (_consecutiveFailures == 1 && connection == ConnectionStatus.connected && !immediateReconnect) {
+      connection = ConnectionStatus.reconnecting;
+      connectionDetail = 'Verbindung prüfen…';
+      notifyListeners();
+      return;
+    }
+    // After 2 failed polls (or on startup / resume), show disconnected state and roam across networks.
+    if (media.isNotEmpty) {
+      media = const {};
+      mediaArt = null;
+      _artKey = '';
+    }
+    if (sending) {
+      sending = false;
+      liveStatus = '';
+    }
+    if (!_reconnecting) {
+      final now = DateTime.now();
+      final canDeep = _lastDeepScan == null || now.difference(_lastDeepScan!) >= const Duration(seconds: 25);
+      final canFast = _lastFastScan == null || now.difference(_lastFastScan!) >= const Duration(seconds: 6);
+      if (immediateReconnect || canDeep || canFast) {
+        unawaited(reconnect(deepScan: immediateReconnect || canDeep));
+      } else if (connection != ConnectionStatus.offline) {
+        connection = ConnectionStatus.offline;
+        connectionDetail = 'Nicht erreichbar';
+        notifyListeners();
+      }
+    } else {
+      notifyListeners();
+    }
+  }
+
+  /// Actively searches for our pinned desktop on remembered IPs, UDP broadcast, and LAN subnet.
+  Future<bool> reconnect({bool deepScan = true, bool userInitiated = false}) async {
+    if (_reconnecting) return false;
+    _reconnecting = true;
+    connection = ConnectionStatus.reconnecting;
+    connectionDetail = deepScan ? 'Suche Desktop im Netzwerk…' : 'Prüfe bekannte Adressen…';
+    notifyListeners();
+    try {
+      _lastFastScan = DateTime.now();
+      if (deepScan) _lastDeepScan = _lastFastScan;
+      final prevUrl = api.baseUrl;
+      final host = await api.findPinnedDesktop(deepScan: deepScan);
+      if (host != null) {
+        _consecutiveFailures = 0;
+        connection = ConnectionStatus.connected;
+        connectionDetail = host.ip;
+        onEndpointChanged?.call(api.baseUrl, api.session.allKnownUrls);
+        if (host.baseUrl != prevUrl) {
+          notice('Neu verbunden über ${host.ip}');
+        } else if (userInitiated) {
+          notice('Verbindung wiederhergestellt');
+        }
+        notifyListeners();
+        unawaited(refresh());
+        return true;
+      }
+      connection = ConnectionStatus.offline;
+      connectionDetail = 'Nicht erreichbar';
+      notifyListeners();
+      return false;
+    } finally {
+      _reconnecting = false;
+    }
+  }
+
+  /// Manually switches to a new desktop IP/URL without signing out.
+  Future<String?> switchEndpoint(String rawUrl) async {
+    connection = ConnectionStatus.reconnecting;
+    connectionDetail = 'Verbinde…';
+    notifyListeners();
+    final res = await api.switchEndpoint(rawUrl);
+    if (res['ok'] == true) {
+      _consecutiveFailures = 0;
+      connection = ConnectionStatus.connected;
+      connectionDetail = currentHostIp;
+      onEndpointChanged?.call(api.baseUrl, api.session.allKnownUrls);
+      notifyListeners();
+      await refresh();
+      notice('Verbunden mit $currentHostIp');
+      return null;
+    }
+    connection = ConnectionStatus.offline;
+    connectionDetail = 'Nicht erreichbar';
+    notifyListeners();
+    return (res['error'] ?? 'Verbindung fehlgeschlagen.').toString();
   }
 
   @override
@@ -82,19 +202,34 @@ class AppState extends ChangeNotifier {
 
   Future<void> refresh() async {
     try {
-      final res = await api.request('GET', '/api/v1/status');
+      final res = await api.request('GET', '/api/v1/status', timeout: const Duration(seconds: 6));
       if (!_check(res)) return;
+      _markConnected();
+      if (res['lan_ips'] is List) {
+        final ips = (res['lan_ips'] as List).map((e) => e.toString()).toList();
+        final port = (res['port'] as num?)?.toInt() ?? HyprTheme.defaultPort;
+        if (await api.learnServerIps(ips, port)) {
+          onEndpointChanged?.call(api.baseUrl, api.session.allKnownUrls);
+        }
+      }
       aiLocked = res['ai_locked'] == true;
       ai = HyprAiState.fromJson(res);
       if (res['media'] is Map) _setMedia(Map<String, dynamic>.from(res['media'] as Map));
       notifyListeners();
     } on CertificateMismatch {
-      onSessionLost();
-    } catch (_) {}
+      // A different device may now own the old IP on a new Wi-Fi! Try finding our pinned desktop first.
+      if (!await reconnect(deepScan: true)) {
+        connection = ConnectionStatus.offline;
+        connectionDetail = 'Anderes Gerät unter alter IP';
+        notifyListeners();
+      }
+    } catch (_) {
+      _handleNetworkFailure(immediateReconnect: connection == ConnectionStatus.connecting);
+    }
   }
 
   Future<void> poll() async {
-    if (_polling) return;
+    if (_polling || _reconnecting) return;
     _polling = true;
     try {
       final phone = await Native.phoneStatus();
@@ -104,6 +239,7 @@ class AppState extends ChangeNotifier {
         if (phone['model'] != null) 'model': '${phone['model']}',
       });
       if (!_check(res)) return;
+      _markConnected();
       if (res['media'] is Map) _setMedia(Map<String, dynamic>.from(res['media'] as Map));
       if (res['desktop_push'] is Map) await _handlePushes(Map<String, dynamic>.from(res['desktop_push'] as Map));
 
@@ -125,9 +261,13 @@ class AppState extends ChangeNotifier {
       }
       notifyListeners();
     } on CertificateMismatch {
-      onSessionLost();
+      if (!await reconnect(deepScan: true)) {
+        connection = ConnectionStatus.offline;
+        connectionDetail = 'Anderes Gerät unter alter IP';
+        notifyListeners();
+      }
     } catch (_) {
-      // desktop temporarily unreachable
+      _handleNetworkFailure();
     } finally {
       _polling = false;
     }

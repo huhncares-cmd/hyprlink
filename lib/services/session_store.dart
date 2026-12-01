@@ -6,6 +6,7 @@ import 'native.dart';
 /// Connection + login state, kept encrypted via the Android keystore.
 class StoredSession {
   final String baseUrl;
+  final List<String> knownUrls;
   final String username;
   final String hostname;
   final String token;
@@ -13,15 +14,35 @@ class StoredSession {
 
   const StoredSession({
     this.baseUrl = '',
+    this.knownUrls = const [],
     this.username = '',
     this.hostname = '',
     this.token = '',
     this.certPin = '',
   });
 
-  StoredSession copyWith({String? baseUrl, String? username, String? hostname, String? token, String? certPin}) {
+  /// All remembered endpoints for this desktop (current active URL first, deduplicated).
+  List<String> get allKnownUrls {
+    final seen = <String>{};
+    final out = <String>[];
+    for (final raw in [baseUrl, ...knownUrls]) {
+      final u = raw.trim();
+      if (u.isNotEmpty && seen.add(u)) out.add(u);
+    }
+    return out;
+  }
+
+  StoredSession copyWith({
+    String? baseUrl,
+    List<String>? knownUrls,
+    String? username,
+    String? hostname,
+    String? token,
+    String? certPin,
+  }) {
     return StoredSession(
       baseUrl: baseUrl ?? this.baseUrl,
+      knownUrls: knownUrls ?? this.knownUrls,
       username: username ?? this.username,
       hostname: hostname ?? this.hostname,
       token: token ?? this.token,
@@ -29,21 +50,44 @@ class StoredSession {
     );
   }
 
-  Map<String, String> toJson() => {
+  /// Switches the active URL and remembers it alongside any additional LAN/VPN URLs (max 12).
+  StoredSession withActiveUrl(String url, {Iterable<String> extraUrls = const []}) {
+    final merged = <String>[];
+    final seen = <String>{};
+    for (final raw in [url, ...extraUrls, baseUrl, ...knownUrls]) {
+      final u = raw.trim();
+      if (u.isNotEmpty && seen.add(u)) merged.add(u);
+      if (merged.length >= 12) break;
+    }
+    return copyWith(baseUrl: url.trim(), knownUrls: merged);
+  }
+
+  Map<String, dynamic> toJson() => {
         'base_url': baseUrl,
+        'known_urls': allKnownUrls,
         'username': username,
         'hostname': hostname,
         'token': token,
         'cert_pin': certPin,
       };
 
-  factory StoredSession.fromJson(Map<String, dynamic> j) => StoredSession(
-        baseUrl: (j['base_url'] ?? '').toString(),
-        username: (j['username'] ?? '').toString(),
-        hostname: (j['hostname'] ?? '').toString(),
-        token: (j['token'] ?? '').toString(),
-        certPin: (j['cert_pin'] ?? '').toString(),
-      );
+  factory StoredSession.fromJson(Map<String, dynamic> j) {
+    final base = (j['base_url'] ?? '').toString();
+    final rawKnown = j['known_urls'];
+    final known = <String>[
+      if (base.isNotEmpty) base,
+      if (rawKnown is List) ...rawKnown.map((e) => e.toString()).where((s) => s.isNotEmpty),
+    ];
+    final seen = <String>{};
+    return StoredSession(
+      baseUrl: base,
+      knownUrls: [for (final u in known) if (seen.add(u)) u],
+      username: (j['username'] ?? '').toString(),
+      hostname: (j['hostname'] ?? '').toString(),
+      token: (j['token'] ?? '').toString(),
+      certPin: (j['cert_pin'] ?? '').toString(),
+    );
+  }
 }
 
 class SessionStore {

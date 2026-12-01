@@ -117,12 +117,16 @@ class MainActivity : FlutterActivity() {
                         pendingOpenMedia = false
                     }
                     "start" -> {
+                        val known = (call.argument<List<*>>("known_urls") ?: emptyList<Any?>())
+                            .mapNotNull { it?.toString()?.trim() }
+                            .filter { it.isNotEmpty() }
                         DesktopMediaService.configure(
                             this,
                             call.argument<String>("base_url").orEmpty(),
                             call.argument<String>("token").orEmpty(),
                             call.argument<String>("pin").orEmpty(),
                             call.argument<String>("host").orEmpty(),
+                            known,
                         )
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                             checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
