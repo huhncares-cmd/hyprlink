@@ -36,6 +36,16 @@ class Native {
     }
   }
 
+  /// Reads text, image, or file URI from Android's ClipboardManager.
+  static Future<Map<String, dynamic>> getClipboardItem() async {
+    try {
+      final res = await files.invokeMapMethod<String, dynamic>('getClipboardItem');
+      if (res != null) return res;
+    } catch (_) {}
+    final text = await getClipboard();
+    return text.isNotEmpty ? {'kind': 'text', 'text': text} : {'kind': 'empty'};
+  }
+
   /// Native Android ClipboardManager write (also updates loop-guard in MainActivity for live sync).
   static Future<bool> setClipboard(String text) async {
     if (text.isEmpty) return false;
@@ -45,6 +55,21 @@ class Native {
     } catch (_) {}
     await Clipboard.setData(ClipboardData(text: text));
     return true;
+  }
+
+  /// Puts an image or file into Android's ClipboardManager via FileProvider so it can be pasted directly.
+  static Future<bool> setClipboardMedia(String filename, Uint8List bytes, {String mediaId = ''}) async {
+    if (bytes.isEmpty) return false;
+    try {
+      return await files.invokeMethod<bool>('setClipboardMedia', {
+            'filename': filename,
+            'media_id': mediaId,
+            'bytes': bytes,
+          }) ??
+          false;
+    } catch (_) {
+      return false;
+    }
   }
 
   static Future<void> setAutoClipboardSync(bool enabled) async {

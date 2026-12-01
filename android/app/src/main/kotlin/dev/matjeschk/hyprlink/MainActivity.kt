@@ -306,9 +306,29 @@ class MainActivity : FlutterActivity() {
                     "getClipboardText" -> {
                         result.success(readClipboardText())
                     }
+                    "getClipboardItem" -> {
+                        result.success(readClipboardItem())
+                    }
                     "setClipboardText" -> {
                         val text = call.argument<String>("text").orEmpty()
                         result.success(writeClipboardText(text))
+                    }
+                    "setClipboardMedia" -> {
+                        val filename = call.argument<String>("filename") ?: "clipboard.png"
+                        val mediaId = call.argument<String>("media_id").orEmpty()
+                        val rawBytes = call.argument<Any>("bytes")
+                        val bytes: ByteArray? = when (rawBytes) {
+                            is ByteArray -> rawBytes
+                            is List<*> -> ByteArray(rawBytes.size) { i -> (rawBytes[i] as Number).toByte() }
+                            else -> null
+                        }
+                        if (bytes == null || bytes.isEmpty()) {
+                            result.success(false)
+                            return@setMethodCallHandler
+                        }
+                        if (mediaId.isNotEmpty()) DesktopMediaService.lastBackgroundMediaId = mediaId
+                        lastObservedClip = "uri:$filename:${bytes.size}"
+                        result.success(DesktopMediaService.writeSystemClipboardMedia(this, filename, bytes))
                     }
                     "setAutoClipboardSync" -> {
                         val enabled = call.argument<Boolean>("enabled") != false
@@ -369,15 +389,45 @@ class MainActivity : FlutterActivity() {
         super.onDestroy()
     }
 
-    private fun readClipboardText(): String {
+    private fun readClipboardItem(): Map<String, Any?> {
         return try {
-            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return ""
-            val clip = cm.primaryClip ?: return ""
-            if (clip.itemCount <= 0) return ""
-            clip.getItemAt(0).coerceToText(this)?.toString().orEmpty()
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return mapOf("kind" to "empty")
+            val clip = cm.primaryClip ?: return mapOf("kind" to "empty")
+            if (clip.itemCount <= 0) return mapOf("kind" to "empty")
+            val item = clip.getItemAt(0)
+            val uri = item.uri
+            if (uri != null) {
+                val mime = contentResolver.getType(uri) ?: "application/octet-stream"
+                val name = resolveDisplayName(uri) ?: if (mime.startsWith("image/")) "clipboard.png" else "clipboard.bin"
+                val bytes = contentResolver.openInputStream(uri)?.use { stream ->
+                    val data = stream.readBytes()
+                    if (data.size <= 16 * 1024 * 1024) data else null
+                }
+                if (bytes != null && bytes.isNotEmpty()) {
+                    val kind = if (mime.startsWith("image/")) "image" else "file"
+                    return mapOf(
+                        "kind" to kind,
+                        "mime" to mime,
+                        "filename" to name,
+                        "bytes" to bytes,
+                        "sig" to "uri:$name:${bytes.size}",
+                    )
+                }
+            }
+            val text = item.coerceToText(this)?.toString().orEmpty()
+            if (text.isNotEmpty()) {
+                mapOf("kind" to "text", "text" to text, "sig" to text)
+            } else {
+                mapOf("kind" to "empty")
+            }
         } catch (_: Exception) {
-            ""
+            mapOf("kind" to "empty")
         }
+    }
+
+    private fun readClipboardText(): String {
+        val item = readClipboardItem()
+        return if (item["kind"] == "text") (item["text"] as? String).orEmpty() else ""
     }
 
     private fun writeClipboardText(text: String): Boolean {
@@ -394,12 +444,19 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun emitPhoneClipboardIfChanged() {
-        val text = readClipboardText()
-        if (text.isBlank() || text == lastObservedClip || text == DesktopMediaService.lastBackgroundClip) return
-        lastObservedClip = text
-        DesktopMediaService.lastBackgroundClip = text
+        val item = readClipboardItem()
+        val kind = item["kind"] as? String ?: "empty"
+        val sig = item["sig"] as? String ?: ""
+        if (kind == "empty" || sig.isBlank() || sig == lastObservedClip) return
+        if (kind == "text" && sig == DesktopMediaService.lastBackgroundClip) return
+        lastObservedClip = sig
+        if (kind == "text") DesktopMediaService.lastBackgroundClip = sig
         runOnUiThread {
-            methodChannel?.invokeMethod("onPhoneClipboardChanged", text)
+            if (kind == "text") {
+                methodChannel?.invokeMethod("onPhoneClipboardChanged", item["text"])
+            } else {
+                methodChannel?.invokeMethod("onPhoneClipboardMedia", item)
+            }
         }
     }
 

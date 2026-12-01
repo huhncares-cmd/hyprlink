@@ -21,7 +21,10 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
+import androidx.core.content.FileProvider
 import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -142,19 +145,28 @@ class DesktopMediaService : Service() {
                 val cb = state.optJSONObject("clipboard")
                 if (cb != null) {
                     val seq = cb.optInt("seq", 0)
+                    val kind = cb.optString("kind", "text")
                     val text = cb.optString("text", "")
+                    val mediaId = cb.optString("media_id", "")
+                    val filename = cb.optString("filename", "clipboard.bin")
                     val source = cb.optString("source", "desktop")
                     if (clipSeq < 0) {
                         clipSeq = seq
                     } else if (seq > clipSeq) {
                         clipSeq = seq
-                        if (isAutoClipboardEnabled(this) &&
-                            source != "phone" &&
-                            text.isNotEmpty() &&
-                            text != lastBackgroundClip
-                        ) {
-                            lastBackgroundClip = text
-                            main.post { writeSystemClipboard(text) }
+                        if (isAutoClipboardEnabled(this) && source != "phone") {
+                            if (kind == "text" && text.isNotEmpty() && text != lastBackgroundClip) {
+                                lastBackgroundClip = text
+                                main.post { writeSystemClipboard(text) }
+                            } else if ((kind == "image" || kind == "file") && mediaId.isNotEmpty() && mediaId != lastBackgroundMediaId) {
+                                lastBackgroundMediaId = mediaId
+                                try {
+                                    val bytes = client.getBytes("/api/v1/clipboard/media?id=$mediaId", readTimeoutMs = 20000)
+                                    if (bytes.isNotEmpty()) {
+                                        main.post { writeSystemClipboardMedia(this, filename, bytes) }
+                                    }
+                                } catch (_: Exception) {}
+                            }
                         }
                     }
                 }
@@ -389,6 +401,27 @@ class DesktopMediaService : Service() {
         const val KEY_ENABLED = "enabled"
         const val KEY_AUTO_CLIP_SYNC = "auto_clip_sync"
         @Volatile var lastBackgroundClip: String = ""
+        @Volatile var lastBackgroundMediaId: String = ""
+
+        fun writeSystemClipboardMedia(ctx: Context, filename: String, bytes: ByteArray): Boolean {
+            if (bytes.isEmpty()) return false
+            return try {
+                val safeName = filename.replace(Regex("[^a-zA-Z0-9._ -]"), "_").ifBlank { "clipboard.png" }
+                val dir = File(ctx.cacheDir, "hyprlink_clip").apply { mkdirs() }
+                dir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(10)?.forEach { it.delete() }
+                val outFile = File(dir, safeName)
+                FileOutputStream(outFile).use {
+                    it.write(bytes)
+                    it.flush()
+                }
+                val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", outFile)
+                val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return false
+                cm.setPrimaryClip(ClipData.newUri(ctx.contentResolver, safeName, uri))
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
 
         fun setAutoClipboardEnabled(ctx: Context, enabled: Boolean) {
             ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()

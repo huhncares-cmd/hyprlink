@@ -81,6 +81,21 @@ class AppState extends ChangeNotifier {
     } catch (_) {}
   }
 
+  /// Called by MainActivity when the user copied an image or file on the phone.
+  Future<void> onPhoneClipboardMedia(Map<dynamic, dynamic> item) async {
+    if (!autoClipboardSync || !isOnline) return;
+    final bytes = item['bytes'];
+    if (bytes is! Uint8List || bytes.isEmpty) return;
+    final sig = (item['sig'] ?? '').toString();
+    if (sig.isNotEmpty && sig == _lastSyncedClip) return;
+    if (sig.isNotEmpty) _lastSyncedClip = sig;
+    final name = (item['filename'] ?? 'clipboard.png').toString();
+    final mime = (item['mime'] ?? 'application/octet-stream').toString();
+    try {
+      await api.sendClipboardMedia(name, mime, bytes, notify: false);
+    } catch (_) {}
+  }
+
   void rememberSyncedClip(String text) {
     if (text.isNotEmpty) _lastSyncedClip = text;
   }
@@ -284,16 +299,29 @@ class AppState extends ChangeNotifier {
       if (res['clipboard'] is Map) {
         final cb = Map<String, dynamic>.from(res['clipboard'] as Map);
         final seq = (cb['seq'] as num?)?.toInt() ?? 0;
+        final kind = (cb['kind'] ?? 'text').toString();
         final text = (cb['text'] ?? '').toString();
+        final mediaId = (cb['media_id'] ?? '').toString();
+        final filename = (cb['filename'] ?? 'clipboard.png').toString();
         final source = (cb['source'] ?? 'desktop').toString();
         if (_lastRemoteClipSeq == 0) {
           // Baseline on first poll so we don't overwrite the phone's existing clipboard on startup.
           _lastRemoteClipSeq = seq;
         } else if (seq > _lastRemoteClipSeq) {
           _lastRemoteClipSeq = seq;
-          if (autoClipboardSync && source != 'phone' && text.isNotEmpty && text != _lastSyncedClip) {
-            _lastSyncedClip = text;
-            unawaited(Native.setClipboard(text));
+          if (autoClipboardSync && source != 'phone') {
+            if (kind == 'text' && text.isNotEmpty && text != _lastSyncedClip) {
+              _lastSyncedClip = text;
+              unawaited(Native.setClipboard(text));
+            } else if ((kind == 'image' || kind == 'file') && mediaId.isNotEmpty && 'media:$mediaId' != _lastSyncedClip) {
+              _lastSyncedClip = 'media:$mediaId';
+              unawaited(() async {
+                final bytes = await api.downloadClipboardMedia(mediaId);
+                if (bytes != null && bytes.isNotEmpty) {
+                  await Native.setClipboardMedia(filename, bytes, mediaId: mediaId);
+                }
+              }());
+            }
           }
         }
       }

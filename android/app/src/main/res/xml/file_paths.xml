@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <cache-path name="hyprlink_open" path="hyprlink_open/" />
+    <cache-path name="hyprlink_clip" path="hyprlink_clip/" />
     <external-files-path name="external_downloads" path="." />
 </paths>

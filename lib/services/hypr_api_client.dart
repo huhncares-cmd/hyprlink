@@ -662,6 +662,17 @@ class HyprApiClient {
   Future<Map<String, dynamic>> sendClipboard(String text, {bool notify = false}) =>
       request('POST', '/api/v1/clipboard', body: {'text': text, 'notify': notify});
 
+  Future<Map<String, dynamic>> sendClipboardMedia(String filename, String mime, Uint8List bytes, {bool notify = false}) =>
+      request('POST', '/api/v1/clipboard', timeout: const Duration(seconds: 60), body: {
+        'filename': filename,
+        'mime': mime,
+        'data_base64': base64Encode(bytes),
+        'notify': notify,
+      });
+
+  Future<Uint8List?> downloadClipboardMedia(String mediaId) =>
+      getBytes('/api/v1/clipboard/media', query: {'id': mediaId}, timeout: const Duration(seconds: 30));
+
   // ------------------------------------------------------------- desktop
   Future<Map<String, dynamic>> desktopAction(String action) async {
     final res = await request('POST', '/api/v1/desktop/action', body: {'action': action});

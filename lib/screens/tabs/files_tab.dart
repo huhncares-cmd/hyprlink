@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
 import '../../services/app_state.dart';
@@ -71,6 +73,32 @@ class FilesTabState extends State<FilesTab> {
       if (res['history'] is List) {
         setState(() => _clips = _list(res['history']));
       }
+      final item = res['item'] is Map ? Map<String, dynamic>.from(res['item'] as Map) : const <String, dynamic>{};
+      final kind = (item['kind'] ?? 'text').toString();
+      if ((kind == 'image' || kind == 'file') && (item['media_id'] ?? '').toString().isNotEmpty) {
+        final mediaId = item['media_id'].toString();
+        final filename = (item['filename'] ?? (kind == 'image' ? 'clipboard.png' : 'clipboard.bin')).toString();
+        toast(context, 'Lade „$filename“…');
+        final bytes = await s.api.downloadClipboardMedia(mediaId);
+        if (!mounted) return;
+        if (bytes == null || bytes.isEmpty) {
+          toast(context, 'Konnte „$filename“ nicht laden');
+          return;
+        }
+        s.rememberSyncedClip('media:$mediaId');
+        final ok = await Native.setClipboardMedia(filename, bytes, mediaId: mediaId);
+        if (!mounted) return;
+        ScaffoldMessenger.of(context)
+          ..clearSnackBars()
+          ..showSnackBar(SnackBar(
+            content: Text(ok ? '${kind == 'image' ? 'Bild' : 'Datei'} in Zwischenablage: $filename' : 'Kopieren fehlgeschlagen'),
+            action: SnackBarAction(
+              label: 'Öffnen',
+              onPressed: () => Native.openFileOnPhone(filename, bytes),
+            ),
+          ));
+        return;
+      }
       final text = (res['text'] ?? '').toString();
       if (text.trim().isEmpty) {
         toast(context, 'Zwischenablage am Desktop ist leer');
@@ -90,7 +118,32 @@ class FilesTabState extends State<FilesTab> {
 
   Future<void> _pushClipboard() async {
     try {
-      final text = await Native.getClipboard();
+      final item = await Native.getClipboardItem();
+      final kind = (item['kind'] ?? 'empty').toString();
+      if (kind == 'image' || kind == 'file') {
+        final bytes = item['bytes'];
+        if (bytes is! Uint8List || bytes.isEmpty) {
+          if (mounted) toast(context, 'Zwischenablage am Handy ist leer');
+          return;
+        }
+        final filename = (item['filename'] ?? (kind == 'image' ? 'clipboard.png' : 'clipboard.bin')).toString();
+        final mime = (item['mime'] ?? 'application/octet-stream').toString();
+        final sig = (item['sig'] ?? '').toString();
+        if (sig.isNotEmpty) s.rememberSyncedClip(sig);
+        if (mounted) toast(context, 'Sende „$filename“…');
+        final res = await s.api.sendClipboardMedia(filename, mime, bytes, notify: true);
+        if (!mounted) return;
+        if (res['history'] is List) {
+          setState(() => _clips = _list(res['history']));
+        } else {
+          await loadClipboard();
+        }
+        if (mounted) {
+          toast(context, res['ok'] == true ? '„$filename“ im PC-Clipboard (Strg+V)' : 'Senden fehlgeschlagen: ${res['error'] ?? ''}');
+        }
+        return;
+      }
+      final text = (item['text'] ?? '').toString();
       if (text.trim().isEmpty) {
         if (mounted) toast(context, 'Zwischenablage am Handy ist leer');
         return;
@@ -218,10 +271,28 @@ class FilesTabState extends State<FilesTab> {
                     ListTile(
                       dense: true,
                       contentPadding: const EdgeInsets.only(left: 4),
-                      leading: Icon(c['pinned'] == true ? Icons.push_pin_rounded : Icons.notes_rounded,
-                          size: 18, color: c['pinned'] == true ? HyprTheme.accent : HyprTheme.textMuted),
+                      leading: Icon(
+                        c['pinned'] == true
+                            ? Icons.push_pin_rounded
+                            : c['kind'] == 'image'
+                                ? Icons.image_outlined
+                                : c['kind'] == 'file'
+                                    ? Icons.insert_drive_file_outlined
+                                    : Icons.notes_rounded,
+                        size: 18,
+                        color: c['pinned'] == true
+                            ? HyprTheme.accent
+                            : (c['kind'] == 'image' || c['kind'] == 'file')
+                                ? HyprTheme.accentCyan
+                                : HyprTheme.textMuted,
+                      ),
                       minLeadingWidth: 18,
-                      title: Text((c['text'] ?? '').toString().replaceAll(RegExp(r'\s+'), ' '), maxLines: 1, overflow: TextOverflow.ellipsis),
+                      title: Text((c['filename'] ?? c['text'] ?? '').toString().replaceAll(RegExp(r'\s+'), ' '),
+                          maxLines: 1, overflow: TextOverflow.ellipsis),
+                      subtitle: (c['kind'] == 'image' || c['kind'] == 'file') && c['size'] is num
+                          ? Text('${c['kind'] == 'image' ? 'Bild' : 'Datei'} · ${formatBytes(c['size'] as num)}',
+                              style: TextStyle(fontSize: 11, color: HyprTheme.textMuted))
+                          : null,
                       trailing: PopupMenuButton<String>(
                         icon: Icon(Icons.more_horiz_rounded, size: 18, color: HyprTheme.textMuted),
                         onSelected: (a) => _clipAction(a, c['id'].toString()),
@@ -243,6 +314,30 @@ class FilesTabState extends State<FilesTab> {
                         ],
                       ),
                       onTap: () async {
+                        final kind = (c['kind'] ?? 'text').toString();
+                        final mediaId = (c['media_id'] ?? '').toString();
+                        if ((kind == 'image' || kind == 'file') && mediaId.isNotEmpty) {
+                          final filename = (c['filename'] ?? 'clipboard.bin').toString();
+                          final bytes = await s.api.downloadClipboardMedia(mediaId);
+                          if (!context.mounted) return;
+                          if (bytes == null || bytes.isEmpty) {
+                            toast(context, 'Medium nicht mehr im Cache');
+                            return;
+                          }
+                          s.rememberSyncedClip('media:$mediaId');
+                          await Native.setClipboardMedia(filename, bytes, mediaId: mediaId);
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context)
+                            ..clearSnackBars()
+                            ..showSnackBar(SnackBar(
+                              content: Text('In Zwischenablage: $filename'),
+                              action: SnackBarAction(
+                                label: 'Öffnen',
+                                onPressed: () => Native.openFileOnPhone(filename, bytes),
+                              ),
+                            ));
+                          return;
+                        }
                         final text = (c['text'] ?? '').toString();
                         s.rememberSyncedClip(text);
                         await Native.setClipboard(text);

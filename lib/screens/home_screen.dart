@@ -50,6 +50,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         _onShare(Map<dynamic, dynamic>.from(call.arguments as Map));
       } else if (call.method == 'onPhoneClipboardChanged' && call.arguments is String) {
         _state.onPhoneClipboardChanged(call.arguments as String);
+      } else if (call.method == 'onPhoneClipboardMedia' && call.arguments is Map) {
+        _state.onPhoneClipboardMedia(Map<dynamic, dynamic>.from(call.arguments as Map));
       }
     });
     Native.files.invokeMethod<dynamic>('consumeSharedIntent').then((initial) {
