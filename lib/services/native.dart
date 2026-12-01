@@ -72,6 +72,18 @@ class Native {
     } catch (_) {}
   }
 
+  /// Opens Android's native speech-to-text sheet and returns the transcribed utterance.
+  static Future<String?> voiceRecognize() async {
+    try {
+      final text = await files.invokeMethod<String>('voiceRecognize');
+      return (text != null && text.trim().isNotEmpty) ? text.trim() : null;
+    } on PlatformException {
+      return null;
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
   /// Values encrypted with a key from the Android keystore.
   static Future<String?> secureGet(String key) async {
     try {

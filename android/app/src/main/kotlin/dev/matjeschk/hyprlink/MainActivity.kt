@@ -13,6 +13,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.speech.RecognizerIntent
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -23,7 +24,9 @@ import java.net.URLConnection
 class MainActivity : FlutterActivity() {
     private val channelName = "dev.matjeschk.hyprlink/files"
     private val pickFileRequestCode = 9042
+    private val voiceRequestCode = 9044
     private var pendingPickResult: MethodChannel.Result? = null
+    private var pendingVoiceResult: MethodChannel.Result? = null
     private var methodChannel: MethodChannel? = null
     private var pendingSharePayload: Map<String, Any?>? = null
     private var mediaChannel: MethodChannel? = null
@@ -251,6 +254,24 @@ class MainActivity : FlutterActivity() {
                             result.error("IO_ERROR", e.message, null)
                         }
                     }
+                    "voiceRecognize" -> {
+                        if (pendingVoiceResult != null) {
+                            result.error("BUSY", "Spracheingabe läuft bereits", null)
+                            return@setMethodCallHandler
+                        }
+                        val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                            putExtra(RecognizerIntent.EXTRA_LANGUAGE, java.util.Locale.getDefault())
+                            putExtra(RecognizerIntent.EXTRA_PROMPT, "Sprich mit deinem Desktop-Assistenten…")
+                        }
+                        try {
+                            pendingVoiceResult = result
+                            startActivityForResult(speechIntent, voiceRequestCode)
+                        } catch (e: Exception) {
+                            pendingVoiceResult = null
+                            result.error("UNAVAILABLE", "Keine Spracherkennung installiert", null)
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -258,6 +279,18 @@ class MainActivity : FlutterActivity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == voiceRequestCode) {
+            val callback = pendingVoiceResult
+            pendingVoiceResult = null
+            if (callback == null) return
+            val matches = if (resultCode == Activity.RESULT_OK) {
+                data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            } else {
+                null
+            }
+            callback.success(matches?.firstOrNull()?.trim())
+            return
+        }
         if (requestCode == pickFileRequestCode) {
             val callback = pendingPickResult
             pendingPickResult = null

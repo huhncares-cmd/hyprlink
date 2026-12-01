@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../../services/app_state.dart';
 import '../../services/hypr_api_client.dart';
+import '../../services/native.dart';
 import '../../theme/hypr_theme.dart';
 import '../../widgets/markdown_message_view.dart';
 import '../../widgets/ui.dart';
@@ -280,6 +281,39 @@ class _AssistantTabState extends State<AssistantTab> {
                   enabledBorder: InputBorder.none,
                   focusedBorder: InputBorder.none,
                   contentPadding: EdgeInsets.symmetric(vertical: 12),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4, right: 4),
+              child: GestureDetector(
+                onLongPress: s.busy
+                    ? null
+                    : () async {
+                        HapticFeedback.mediumImpact();
+                        final spoken = await Native.voiceRecognize();
+                        if (!mounted || spoken == null) return;
+                        setState(() {
+                          _input.text = _input.text.isEmpty ? spoken : '${_input.text} $spoken';
+                        });
+                      },
+                child: IconButton(
+                  tooltip: 'Spracheingabe (Halten: nur einfügen)',
+                  style: IconButton.styleFrom(
+                    backgroundColor: HyprTheme.bgElevated,
+                    foregroundColor: HyprTheme.accentCyan,
+                    fixedSize: const Size(40, 40),
+                  ),
+                  padding: EdgeInsets.zero,
+                  onPressed: s.busy
+                      ? null
+                      : () async {
+                          HapticFeedback.selectionClick();
+                          final spoken = await Native.voiceRecognize();
+                          if (!mounted || spoken == null) return;
+                          s.send(spoken);
+                        },
+                  icon: const Icon(Icons.mic_rounded, size: 20),
                 ),
               ),
             ),
