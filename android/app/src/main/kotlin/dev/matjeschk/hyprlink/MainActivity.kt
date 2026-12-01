@@ -190,6 +190,36 @@ class MainActivity : FlutterActivity() {
                             result.success(false)
                         }
                     }
+                    "notificationMirrorStatus" -> {
+                        result.success(
+                            mapOf(
+                                "permission" to PhoneNotificationListener.hasPermission(this),
+                                "enabled" to PhoneNotificationListener.isMirroringEnabled(this),
+                            )
+                        )
+                    }
+                    "setNotificationMirror" -> {
+                        val enabled = call.argument<Boolean>("enabled") == true
+                        PhoneNotificationListener.setMirroringEnabled(this, enabled)
+                        result.success(true)
+                    }
+                    "openNotificationSettings" -> {
+                        try {
+                            startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                            result.success(true)
+                        } catch (_: Exception) {
+                            result.success(false)
+                        }
+                    }
+                    "replyNotification" -> {
+                        val key = call.argument<String>("key").orEmpty()
+                        val text = call.argument<String>("text").orEmpty()
+                        result.success(PhoneNotificationListener.replyTo(this, key, text))
+                    }
+                    "dismissNotification" -> {
+                        PhoneNotificationListener.dismiss(call.argument<String>("key").orEmpty())
+                        result.success(true)
+                    }
                     "pickFile" -> {
                         if (pendingPickResult != null) {
                             result.error("BUSY", "File picker already active", null)

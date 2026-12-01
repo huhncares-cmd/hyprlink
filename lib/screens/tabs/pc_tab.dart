@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../services/app_state.dart';
+import '../../services/native.dart';
 import '../../theme/hypr_theme.dart';
 import '../../widgets/terminal_panel.dart';
 import '../../widgets/ui.dart';
@@ -26,6 +27,8 @@ class PcTabState extends State<PcTab> {
   Map<String, dynamic> _system = const {};
   List<Map<String, dynamic>> _windows = const [];
   List<Map<String, dynamic>> _procs = const [];
+  bool _notifPerm = false;
+  bool _notifEnabled = true;
 
   AppState get s => widget.state;
 
@@ -35,7 +38,18 @@ class PcTabState extends State<PcTab> {
   void initState() {
     super.initState();
     refresh();
+    _loadNotifStatus();
     s.addListener(_onState);
+  }
+
+  Future<void> _loadNotifStatus() async {
+    final st = await Native.notificationMirrorStatus();
+    if (mounted) {
+      setState(() {
+        _notifPerm = st.permission;
+        _notifEnabled = st.enabled;
+      });
+    }
   }
 
   void _onState() {
@@ -56,6 +70,7 @@ class PcTabState extends State<PcTab> {
       raw is List ? raw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList() : const [];
 
   Future<void> refresh() async {
+    unawaited(_loadNotifStatus());
     try {
       final sys = await s.api.fetchSystem();
       if (!mounted) return;
@@ -169,6 +184,8 @@ class PcTabState extends State<PcTab> {
             ]),
           ),
           const SizedBox(height: 12),
+          _phoneToDesktopSection(),
+          const SizedBox(height: 12),
           _liveView(),
           const SizedBox(height: 12),
           _windowsSection(),
@@ -198,6 +215,51 @@ class PcTabState extends State<PcTab> {
             ),
         ],
       ),
+    );
+  }
+
+  Widget _phoneToDesktopSection() {
+    return Section(
+      icon: Icons.phonelink_ring_rounded,
+      tint: HyprTheme.accentCyan,
+      title: 'Handy → PC',
+      subtitle: 'Benachrichtigungen, 2FA-Codes & Handy-Bildschirm',
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (!_notifPerm)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: OutlinedButton.icon(
+              onPressed: () async {
+                await Native.openNotificationSettings();
+                Future.delayed(const Duration(seconds: 2), _loadNotifStatus);
+              },
+              icon: const Icon(Icons.notifications_active_outlined, size: 18),
+              label: const Text('Benachrichtigungszugriff erlauben'),
+            ),
+          )
+        else
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            title: Text('Benachrichtigungen & 2FA-Codes an PC', style: TextStyle(fontSize: 13.5, color: HyprTheme.textPrimary)),
+            subtitle: Text('Klick am PC öffnet die App via scrcpy', style: TextStyle(fontSize: 12, color: HyprTheme.textMuted)),
+            value: _notifEnabled,
+            onChanged: (v) async {
+              setState(() => _notifEnabled = v);
+              await Native.setNotificationMirror(v);
+            },
+          ),
+        FilledButton.tonalIcon(
+          onPressed: () async {
+            HapticFeedback.selectionClick();
+            final res = await s.api.launchPhoneScrcpy();
+            if (!mounted) return;
+            toast(context, (res['action_message'] ?? res['error'] ?? 'Handy-Bildschirm gestartet').toString());
+          },
+          icon: const Icon(Icons.screen_share_rounded, size: 18),
+          label: const Text('Handy-Bildschirm am PC öffnen (scrcpy)'),
+        ),
+      ]),
     );
   }
 

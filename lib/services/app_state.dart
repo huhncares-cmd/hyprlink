@@ -293,6 +293,14 @@ class AppState extends ChangeNotifier {
         notice('Gespeichert: ${saved ?? file['name']}');
       }
     }
+    if (push['pending_reply'] is Map) {
+      final r = Map<String, dynamic>.from(push['pending_reply'] as Map);
+      final ok = await Native.replyNotification((r['key'] ?? '').toString(), (r['text'] ?? '').toString());
+      if (ok) notice('Antwort vom PC gesendet');
+    }
+    if (push['pending_dismiss'] is String) {
+      await Native.dismissNotification(push['pending_dismiss'].toString());
+    }
   }
 
   Future<void> send(String prompt) async {

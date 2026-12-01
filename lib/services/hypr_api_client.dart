@@ -686,6 +686,9 @@ class HyprApiClient {
 
   Future<Map<String, dynamic>> fetchSystem() => request('GET', '/api/v1/system');
 
+  Future<Map<String, dynamic>> launchPhoneScrcpy({String package = '', String appName = ''}) =>
+      request('POST', '/api/v1/phone/scrcpy', body: {'package': package, 'app_name': appName});
+
   /// [output]: monitor name, 'focused' or null for the whole desktop. Lower [quality] = smaller frames.
   Future<Uint8List?> screenshot({String? output, int quality = 75}) => getBytes('/api/v1/screenshot.jpg',
       query: {'q': '$quality', 'output': ?output}, timeout: const Duration(seconds: 15));

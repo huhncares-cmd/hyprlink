@@ -35,6 +35,43 @@ class Native {
     }
   }
 
+  static Future<({bool permission, bool enabled})> notificationMirrorStatus() async {
+    try {
+      final res = await files.invokeMapMethod<String, dynamic>('notificationMirrorStatus') ?? const {};
+      return (permission: res['permission'] == true, enabled: res['enabled'] != false);
+    } on PlatformException {
+      return (permission: false, enabled: false);
+    } on MissingPluginException {
+      return (permission: false, enabled: false);
+    }
+  }
+
+  static Future<void> setNotificationMirror(bool enabled) async {
+    try {
+      await files.invokeMethod<void>('setNotificationMirror', {'enabled': enabled});
+    } catch (_) {}
+  }
+
+  static Future<void> openNotificationSettings() async {
+    try {
+      await files.invokeMethod<void>('openNotificationSettings');
+    } catch (_) {}
+  }
+
+  static Future<bool> replyNotification(String key, String text) async {
+    try {
+      return await files.invokeMethod<bool>('replyNotification', {'key': key, 'text': text}) ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> dismissNotification(String key) async {
+    try {
+      await files.invokeMethod<void>('dismissNotification', {'key': key});
+    } catch (_) {}
+  }
+
   /// Values encrypted with a key from the Android keystore.
   static Future<String?> secureGet(String key) async {
     try {
