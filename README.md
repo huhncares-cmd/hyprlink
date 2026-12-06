@@ -48,8 +48,8 @@ Direct LAN bridge between your Android phone and your Hyprland Linux desktop. No
 <table>
   <tr>
     <td width="54%" valign="top">
-      <img src="assets/screenshots/desktop-gui.png" alt="Standalone hyprlink-desktop GTK4/Libadwaita app">
-      <p align="center"><sub>Standalone Linux desktop app (<code>hyprlink gui</code>)</sub></p>
+      <img src="assets/screenshots/desktop-gui.png" alt="Standalone hyprlink-desktop Qt6/QML app">
+      <p align="center"><sub>Standalone Linux desktop app (<code>hyprlink gui</code>, Qt6 / QML)</sub></p>
     </td>
     <td width="46%" valign="top">
       <img src="assets/screenshots/desktop-notification.png" alt="Android notification mirrored to desktop with clickable actions">
