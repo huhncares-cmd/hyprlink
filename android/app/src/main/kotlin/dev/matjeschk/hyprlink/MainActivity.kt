@@ -335,6 +335,11 @@ class MainActivity : FlutterActivity() {
                         DesktopMediaService.setAutoClipboardEnabled(this, enabled)
                         result.success(true)
                     }
+                    "setAutoClipboardMediaSync" -> {
+                        val enabled = call.argument<Boolean>("enabled") == true
+                        DesktopMediaService.setAutoClipboardMediaEnabled(this, enabled)
+                        result.success(true)
+                    }
                     "openFileBytes" -> {
                         val filename = call.argument<String>("filename") ?: "hyprlink_file"
                         val rawBytes = call.argument<Any>("bytes")
@@ -389,7 +394,7 @@ class MainActivity : FlutterActivity() {
         super.onDestroy()
     }
 
-    private fun readClipboardItem(): Map<String, Any?> {
+    private fun readClipboardItem(includeMedia: Boolean = true): Map<String, Any?> {
         return try {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return mapOf("kind" to "empty")
             val clip = cm.primaryClip ?: return mapOf("kind" to "empty")
@@ -397,6 +402,7 @@ class MainActivity : FlutterActivity() {
             val item = clip.getItemAt(0)
             val uri = item.uri
             if (uri != null) {
+                if (!includeMedia) return mapOf("kind" to "empty")
                 val mime = contentResolver.getType(uri) ?: "application/octet-stream"
                 val name = resolveDisplayName(uri) ?: if (mime.startsWith("image/")) "clipboard.png" else "clipboard.bin"
                 val bytes = contentResolver.openInputStream(uri)?.use { stream ->
@@ -426,7 +432,7 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun readClipboardText(): String {
-        val item = readClipboardItem()
+        val item = readClipboardItem(includeMedia = false)
         return if (item["kind"] == "text") (item["text"] as? String).orEmpty() else ""
     }
 
@@ -444,11 +450,15 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun emitPhoneClipboardIfChanged() {
-        val item = readClipboardItem()
+        val allowText = DesktopMediaService.isAutoClipboardEnabled(this)
+        val allowMedia = DesktopMediaService.isAutoClipboardMediaEnabled(this)
+        if (!allowText && !allowMedia) return
+        val item = readClipboardItem(includeMedia = allowMedia)
         val kind = item["kind"] as? String ?: "empty"
         val sig = item["sig"] as? String ?: ""
         if (kind == "empty" || sig.isBlank() || sig == lastObservedClip) return
-        if (kind == "text" && sig == DesktopMediaService.lastBackgroundClip) return
+        if (kind == "text" && (!allowText || sig == DesktopMediaService.lastBackgroundClip)) return
+        if (kind != "text" && !allowMedia) return
         lastObservedClip = sig
         if (kind == "text") DesktopMediaService.lastBackgroundClip = sig
         runOnUiThread {

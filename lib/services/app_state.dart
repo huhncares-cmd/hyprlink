@@ -29,6 +29,7 @@ class AppState extends ChangeNotifier {
   String activeWindowTitle = '';
   List<Map<String, dynamic>> macros = const [];
   bool autoClipboardSync = true;
+  bool autoClipboardMediaSync = false;
   int _lastRemoteClipSeq = 0;
   String _lastSyncedClip = '';
   bool vaultOpen = false;
@@ -59,6 +60,12 @@ class AppState extends ChangeNotifier {
         autoClipboardSync = v != '0';
         notifyListeners();
       }
+      Native.setAutoClipboardSync(autoClipboardSync);
+    });
+    Native.secureGet('auto_clip_media_sync').then((v) {
+      autoClipboardMediaSync = v == '1';
+      Native.setAutoClipboardMediaSync(autoClipboardMediaSync);
+      notifyListeners();
     });
     refresh();
     _timer = Timer.periodic(const Duration(seconds: 2), (_) => poll());
@@ -69,6 +76,13 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     await Native.secureSet('auto_clip_sync', enabled ? '1' : '0');
     await Native.setAutoClipboardSync(enabled);
+  }
+
+  Future<void> setAutoClipboardMediaSync(bool enabled) async {
+    autoClipboardMediaSync = enabled;
+    notifyListeners();
+    await Native.secureSet('auto_clip_media_sync', enabled ? '1' : '0');
+    await Native.setAutoClipboardMediaSync(enabled);
   }
 
   /// Called by MainActivity whenever the phone clipboard changes while HyprLink has focus.
@@ -83,7 +97,7 @@ class AppState extends ChangeNotifier {
 
   /// Called by MainActivity when the user copied an image or file on the phone.
   Future<void> onPhoneClipboardMedia(Map<dynamic, dynamic> item) async {
-    if (!autoClipboardSync || !isOnline) return;
+    if (!autoClipboardMediaSync || !isOnline) return;
     final bytes = item['bytes'];
     if (bytes is! Uint8List || bytes.isEmpty) return;
     final sig = (item['sig'] ?? '').toString();
@@ -309,11 +323,14 @@ class AppState extends ChangeNotifier {
           _lastRemoteClipSeq = seq;
         } else if (seq > _lastRemoteClipSeq) {
           _lastRemoteClipSeq = seq;
-          if (autoClipboardSync && source != 'phone') {
-            if (kind == 'text' && text.isNotEmpty && text != _lastSyncedClip) {
+          if (source != 'phone') {
+            if (kind == 'text' && autoClipboardSync && text.isNotEmpty && text != _lastSyncedClip) {
               _lastSyncedClip = text;
               unawaited(Native.setClipboard(text));
-            } else if ((kind == 'image' || kind == 'file') && mediaId.isNotEmpty && 'media:$mediaId' != _lastSyncedClip) {
+            } else if ((kind == 'image' || kind == 'file') &&
+                autoClipboardMediaSync &&
+                mediaId.isNotEmpty &&
+                'media:$mediaId' != _lastSyncedClip) {
               _lastSyncedClip = 'media:$mediaId';
               unawaited(() async {
                 final bytes = await api.downloadClipboardMedia(mediaId);

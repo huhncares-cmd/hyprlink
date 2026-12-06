@@ -154,11 +154,11 @@ class DesktopMediaService : Service() {
                         clipSeq = seq
                     } else if (seq > clipSeq) {
                         clipSeq = seq
-                        if (isAutoClipboardEnabled(this) && source != "phone") {
-                            if (kind == "text" && text.isNotEmpty() && text != lastBackgroundClip) {
+                        if (source != "phone") {
+                            if (kind == "text" && isAutoClipboardEnabled(this) && text.isNotEmpty() && text != lastBackgroundClip) {
                                 lastBackgroundClip = text
                                 main.post { writeSystemClipboard(text) }
-                            } else if ((kind == "image" || kind == "file") && mediaId.isNotEmpty() && mediaId != lastBackgroundMediaId) {
+                            } else if ((kind == "image" || kind == "file") && isAutoClipboardMediaEnabled(this) && mediaId.isNotEmpty() && mediaId != lastBackgroundMediaId) {
                                 lastBackgroundMediaId = mediaId
                                 try {
                                     val bytes = client.getBytes("/api/v1/clipboard/media?id=$mediaId", readTimeoutMs = 20000)
@@ -400,6 +400,7 @@ class DesktopMediaService : Service() {
         const val KEY_KNOWN_URLS = "known_urls"
         const val KEY_ENABLED = "enabled"
         const val KEY_AUTO_CLIP_SYNC = "auto_clip_sync"
+        const val KEY_AUTO_CLIP_MEDIA_SYNC = "auto_clip_media_sync"
         @Volatile var lastBackgroundClip: String = ""
         @Volatile var lastBackgroundMediaId: String = ""
 
@@ -432,6 +433,16 @@ class DesktopMediaService : Service() {
         fun isAutoClipboardEnabled(ctx: Context): Boolean =
             ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .getBoolean(KEY_AUTO_CLIP_SYNC, true)
+
+        fun setAutoClipboardMediaEnabled(ctx: Context, enabled: Boolean) {
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putBoolean(KEY_AUTO_CLIP_MEDIA_SYNC, enabled)
+                .apply()
+        }
+
+        fun isAutoClipboardMediaEnabled(ctx: Context): Boolean =
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getBoolean(KEY_AUTO_CLIP_MEDIA_SYNC, false)
 
         fun configure(
             ctx: Context,

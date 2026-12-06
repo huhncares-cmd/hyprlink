@@ -234,19 +234,30 @@ class FilesTabState extends State<FilesTab> {
             builder: (context, _) => Section(
               icon: Icons.content_paste_rounded,
               title: 'Zwischenablage',
-              subtitle: s.autoClipboardSync ? 'Live-Sync aktiv · Tippen kopiert auf beide' : 'Tippen kopiert auf Handy und PC',
+              subtitle: s.autoClipboardSync
+                  ? (s.autoClipboardMediaSync ? 'Auto-Sync: Text & Bilder aktiv' : 'Auto-Sync: Text · Bilder nur manuell')
+                  : (s.autoClipboardMediaSync ? 'Auto-Sync: nur Bilder aktiv' : 'Manuell · Tippen kopiert auf beide'),
               actions: [
-                OptionChip(
-                  label: 'Live',
-                  icon: Icons.sync_rounded,
-                  selected: s.autoClipboardSync,
-                  onChanged: (v) => s.setAutoClipboardSync(v),
-                ),
                 if (_clips.isNotEmpty) SmallIconButton(Icons.clear_all_rounded, tooltip: 'Leeren', onPressed: () => _clipAction('clear')),
               ],
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  Wrap(spacing: 8, runSpacing: 6, children: [
+                    OptionChip(
+                      label: 'Text auto',
+                      icon: Icons.sync_rounded,
+                      selected: s.autoClipboardSync,
+                      onChanged: (v) => s.setAutoClipboardSync(v),
+                    ),
+                    OptionChip(
+                      label: 'Bilder auto',
+                      icon: Icons.image_outlined,
+                      selected: s.autoClipboardMediaSync,
+                      onChanged: (v) => s.setAutoClipboardMediaSync(v),
+                    ),
+                  ]),
+                  const SizedBox(height: 10),
                   Row(children: [
                     Expanded(
                       child: OutlinedButton.icon(
