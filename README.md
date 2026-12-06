@@ -16,7 +16,7 @@
 
 Direct LAN bridge between your Android phone and your Hyprland Linux desktop. No cloud relay, no proprietary Google Play SDKs, no analytics — just your phone and your PC communicating over TLS with hardware-backed biometric 2FA.
 
-> **For the most seamless desktop experience:** Combine HyprLink and [`hyprlink-desktop`](https://github.com/huhncares-cmd/hyprlink-desktop) with [`huhncares-cmd/dotfiles`](https://github.com/huhncares-cmd/dotfiles) for native Quickshell top-bar integration, inline notification replies right on desktop toasts, automatic wallpaper Material-You theme sync across phone and desktop, calendar sync, and the desktop AI sidebar.
+> **For the most seamless desktop experience:** Combine HyprLink and [`hyprlink-desktop`](https://github.com/huhncares-cmd/hyprlink-desktop) with [`hyprlink-shell`](https://github.com/huhncares-cmd/hyprlink-shell) for native Quickshell top-bar integration, inline notification replies right on desktop toasts, automatic wallpaper Material-You theme sync across phone and desktop, calendar sync, and the desktop AI sidebar.
 
 ## App & Desktop Preview
 
@@ -82,7 +82,7 @@ sequenceDiagram
 | **Files & Clipboard** | Bidirectional live text clipboard sync (including background PC → Phone sync), toggleable image/file clipboard auto-sync, clipboard history, Android Share Sheet → `~/Downloads/HyprLink`, and scoped desktop file browser with direct open-on-phone |
 | **PC (Terminal & Windows)** | Interactive login shell (`xterm` + PTY) surviving disconnects, Hyprland window focus/move/close, process monitor, and 1-tap `scrcpy` phone screen mirroring on PC |
 | **Background Services** | Native Android lock-screen media controls mirroring desktop MPRIS playback, plus phone notification mirroring with direct replies, quick actions, and automatic 2FA OTP extraction |
-| **Assistant Tab** | Hidden by default on standalone setups; automatically appears when enabled on the desktop via [`hyprlink-desktop`](https://github.com/huhncares-cmd/hyprlink-desktop) + [`dotfiles`](https://github.com/huhncares-cmd/dotfiles) |
+| **Assistant Tab** | Built into [`hyprlink-desktop`](https://github.com/huhncares-cmd/hyprlink-desktop) (disabled by default until enabled in Settings); also shares live sessions with the docked sidebar in [`hyprlink-shell`](https://github.com/huhncares-cmd/hyprlink-shell) |
 
 ## Security model
 
@@ -112,9 +112,9 @@ Install **HyprLink** from **F-Droid**, open it on the same Wi-Fi network, and si
 - `BIND_NOTIFICATION_LISTENER_SERVICE` — mirror phone notifications, inline replies, and 2FA OTPs to the desktop
 - `USE_BIOMETRIC` — hardware-backed vault unlock
 
-## Seamless Hyprland + Quickshell integration (`dotfiles`)
+## Seamless Hyprland + Quickshell integration (`hyprlink-shell`)
 
-Want the deepest desktop integration? Pair HyprLink and `hyprlink-desktop` with [`huhncares-cmd/dotfiles`](https://github.com/huhncares-cmd/dotfiles) (selectively install just the bar with `./stow_all.sh quickshell hyprlink`) for embedded top-bar phone controls, inline notification replies, dynamic wallpaper palette sync across phone and desktop, calendar sync, and the docked AI Assistant sidebar:
+Want the deepest desktop integration? Pair HyprLink and `hyprlink-desktop` with [`hyprlink-shell`](https://github.com/huhncares-cmd/hyprlink-shell) for embedded top-bar phone controls, inline notification replies, dynamic wallpaper palette sync across phone and desktop, calendar sync, and the docked AI Assistant sidebar:
 
 <table>
   <tr>
