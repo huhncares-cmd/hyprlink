@@ -89,7 +89,7 @@ class PhoneNotificationListener : NotificationListenerService() {
 
         // Capture Direct-Reply RemoteInput AND all clickable quick actions (Mark as read, Delete, etc.)
         var canReply = false
-        var replyTitle = "Antworten"
+        var replyTitle = "Reply"
         val actionsJson = JSONArray()
         val rawActions = n.actions?.toList() ?: emptyList()
         if (rawActions.isNotEmpty()) {
@@ -247,6 +247,7 @@ class PhoneNotificationListener : NotificationListenerService() {
         private val replyActions = ConcurrentHashMap<String, Pair<PendingIntent, RemoteInput>>()
         private val quickActions = ConcurrentHashMap<String, List<Notification.Action>>()
         private val contentIntents = ConcurrentHashMap<String, PendingIntent>()
+        private val recentReplies = ConcurrentHashMap<String, Long>()
 
         fun hasPermission(ctx: Context): Boolean {
             val flat = Settings.Secure.getString(ctx.contentResolver, "enabled_notification_listeners").orEmpty()
@@ -265,11 +266,20 @@ class PhoneNotificationListener : NotificationListenerService() {
         }
 
         fun replyTo(ctx: Context, key: String, replyText: String): Boolean {
+            val trimmed = replyText.trim()
+            if (trimmed.isEmpty()) return false
+            val dedupKey = "$key|$trimmed"
+            val now = System.currentTimeMillis()
+            val prev = recentReplies.put(dedupKey, now)
+            if (prev != null && now - prev < 5000L) return true
+            if (recentReplies.size > 32) {
+                recentReplies.entries.removeIf { now - it.value > 15_000L }
+            }
             val pair = replyActions[key] ?: return false
             return try {
                 val (pendingIntent, remoteInput) = pair
                 val fill = Intent()
-                val bundle = Bundle().apply { putCharSequence(remoteInput.resultKey, replyText) }
+                val bundle = Bundle().apply { putCharSequence(remoteInput.resultKey, trimmed) }
                 RemoteInput.addResultsToIntent(arrayOf(remoteInput), fill, bundle)
                 pendingIntent.send(ctx, 0, fill)
                 true
