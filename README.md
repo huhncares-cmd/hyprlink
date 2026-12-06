@@ -22,17 +22,25 @@ Direct LAN bridge between your Android phone and your Hyprland Linux desktop. No
 
 <table>
   <tr>
-    <td width="33%" align="center">
-      <img src="assets/screenshots/phone-control.png" alt="HyprLink Control tab with Trackpad and Keyboard">
-      <p><sub>Control · Trackpad &amp; Keyboard</sub></p>
+    <td width="20%" align="center">
+      <img src="assets/screenshots/phone-control.png" alt="HyprLink Control tab with Trackpad, Keyboard and Now Playing">
+      <p><sub>Control · Trackpad &amp; Now Playing</sub></p>
     </td>
-    <td width="33%" align="center">
-      <img src="assets/screenshots/phone-macropad.png" alt="HyprLink context-aware Macro Pad and Workspaces">
-      <p><sub>Macro Pad · Workspaces &amp; Media</sub></p>
+    <td width="20%" align="center">
+      <img src="assets/screenshots/phone-macropad.png" alt="HyprLink context-aware Macro Pad, Workspaces and Desktop sliders">
+      <p><sub>Macro Pad · Workspaces &amp; Volume</sub></p>
     </td>
-    <td width="33%" align="center">
-      <img src="assets/screenshots/phone-pc.png" alt="HyprLink PC tab with Biometric Vault and Quick Actions">
-      <p><sub>PC · Biometric Vault &amp; Quick Actions</sub></p>
+    <td width="20%" align="center">
+      <img src="assets/screenshots/phone-files.png" alt="HyprLink Files tab with Clipboard sync and File browser">
+      <p><sub>Files · Clipboard &amp; File Transfer</sub></p>
+    </td>
+    <td width="20%" align="center">
+      <img src="assets/screenshots/phone-pc.png" alt="HyprLink PC tab with live PTY Terminal and Quick Actions">
+      <p><sub>PC · Live Terminal &amp; Quick Actions</sub></p>
+    </td>
+    <td width="20%" align="center">
+      <img src="assets/screenshots/phone-assistant.png" alt="HyprLink Assistant tab with AI chat and desktop context toggles">
+      <p><sub>Assistant · AI Chat &amp; Desktop Context</sub></p>
     </td>
   </tr>
 </table>
