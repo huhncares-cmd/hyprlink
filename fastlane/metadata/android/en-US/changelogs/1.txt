@@ -1,0 +1,5 @@
+Initial public release under GPL-3.0-or-later:
+- TLS-pinned LAN discovery and PAM login with automatic network roaming
+- Trackpad, keyboard, context-aware Macro Pad, media & brightness controls
+- Bidirectional clipboard sync (text + opt-in images/files) and scoped file browser
+- Live screen & PipeWire audio streaming, interactive PTY terminal, and notification mirroring

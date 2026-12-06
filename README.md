@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <code>Android</code> · <code>F-Droid</code> · <code>Flutter + Kotlin</code> · <code>TLS-Pinned</code> · <code>No Cloud / No Trackers</code> · <code>MIT</code>
+  <code>Android</code> · <code>F-Droid</code> · <code>Flutter + Kotlin</code> · <code>TLS-Pinned</code> · <code>No Cloud / No Trackers</code> · <code>GPLv3</code>
 </p>
 
 ---
@@ -106,4 +106,4 @@ Install **HyprLink** from **F-Droid**, open it on the same Wi-Fi network, and si
 
 ## License
 
-[MIT](LICENSE)
+[GNU General Public License v3.0 or later (GPL-3.0-or-later)](LICENSE)
