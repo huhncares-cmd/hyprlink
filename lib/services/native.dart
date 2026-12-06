@@ -11,7 +11,7 @@ class Native {
   static Future<({String name, Uint8List bytes})?> pickFile() async {
     final picked = await files.invokeMethod<dynamic>('pickFile');
     if (picked is! Map || picked['bytes'] is! Uint8List) return null;
-    return (name: (picked['filename'] ?? 'datei').toString(), bytes: picked['bytes'] as Uint8List);
+    return (name: (picked['filename'] ?? 'file').toString(), bytes: picked['bytes'] as Uint8List);
   }
 
   static Future<String?> saveToDownloads(String name, Uint8List bytes) {

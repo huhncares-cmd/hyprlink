@@ -500,9 +500,15 @@ class MainActivity : FlutterActivity() {
         return URLConnection.guessContentTypeFromName(filename) ?: "*/*"
     }
 
+    private fun sanitizeFilename(raw: String, fallback: String): String {
+        val base = raw.replace('\\', '/').substringAfterLast('/')
+        val cleaned = base.replace(Regex("[\\x00-\\x1F\\x7F/\\\\:*?\"<>|]"), "_").trim().trimStart('.')
+        return cleaned.take(200).ifBlank { fallback }
+    }
+
     private fun openBytesExternally(filename: String, bytes: ByteArray): Boolean {
         return try {
-            val safeName = filename.replace(Regex("[^a-zA-Z0-9._ -]"), "_").ifBlank { "hyprlink_file" }
+            val safeName = sanitizeFilename(filename, "hyprlink_file")
             val dir = File(cacheDir, "hyprlink_open").apply { mkdirs() }
             // Keep cache tidy (at most 16 recent previewed files)
             dir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(15)?.forEach { it.delete() }
@@ -591,7 +597,7 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun saveBytesToDownloads(filename: String, bytes: ByteArray): String {
-        val safeName = filename.replace(Regex("[^a-zA-Z0-9._ -]"), "_").ifBlank { "hyprlink_download.bin" }
+        val safeName = sanitizeFilename(filename, "hyprlink_download.bin")
         val mimeType = URLConnection.guessContentTypeFromName(safeName) ?: "application/octet-stream"
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

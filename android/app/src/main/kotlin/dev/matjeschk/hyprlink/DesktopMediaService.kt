@@ -407,7 +407,14 @@ class DesktopMediaService : Service() {
         fun writeSystemClipboardMedia(ctx: Context, filename: String, bytes: ByteArray): Boolean {
             if (bytes.isEmpty()) return false
             return try {
-                val safeName = filename.replace(Regex("[^a-zA-Z0-9._ -]"), "_").ifBlank { "clipboard.png" }
+                val safeName = filename
+                    .replace('\\', '/')
+                    .substringAfterLast('/')
+                    .replace(Regex("[\\x00-\\x1F\\x7F/\\\\:*?\"<>|]"), "_")
+                    .trim()
+                    .trimStart('.')
+                    .take(200)
+                    .ifBlank { "clipboard.png" }
                 val dir = File(ctx.cacheDir, "hyprlink_clip").apply { mkdirs() }
                 dir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(10)?.forEach { it.delete() }
                 val outFile = File(dir, safeName)
