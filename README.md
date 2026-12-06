@@ -104,6 +104,23 @@ Install **HyprLink** from **F-Droid**, open it on the same Wi-Fi network, and si
 - `BIND_NOTIFICATION_LISTENER_SERVICE` — mirror phone notifications, inline replies, and 2FA OTPs to the desktop
 - `USE_BIOMETRIC` — hardware-backed vault unlock
 
+## Seamless Hyprland + Quickshell integration (`dotfiles`)
+
+Want the deepest desktop integration? Pair HyprLink and `hyprlink-desktop` with [`huhncares-cmd/dotfiles`](https://github.com/huhncares-cmd/dotfiles) (selectively install just the bar with `./stow_all.sh quickshell hyprlink`) for embedded top-bar phone controls, inline notification replies, dynamic wallpaper palette sync across phone and desktop, calendar sync, and the docked AI Assistant sidebar:
+
+<table>
+  <tr>
+    <td width="50%">
+      <img src="assets/screenshots/dotfiles-system.png" alt="Quickshell System Popup with integrated HyprLink controls">
+      <p align="center"><sub>Quickshell System Popup with native HyprLink controls &amp; paired device manager</sub></p>
+    </td>
+    <td width="50%">
+      <img src="assets/screenshots/dotfiles-ai-sidebar.png" alt="Quickshell AI Assistant sidebar and Calendar popup">
+      <p align="center"><sub>Docked AI Assistant sidebar (shared sessions with HyprLink on Android) &amp; Calendar</sub></p>
+    </td>
+  </tr>
+</table>
+
 ## License
 
 [GNU General Public License v3.0 or later (GPL-3.0-or-later)](LICENSE)
