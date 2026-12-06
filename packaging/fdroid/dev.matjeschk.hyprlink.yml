@@ -1,0 +1,38 @@
+Categories:
+  - Connectivity
+  - System
+License: GPL-3.0-or-later
+AuthorName: huhncares
+SourceCode: https://github.com/huhncares-cmd/hyprlink
+IssueTracker: https://github.com/huhncares-cmd/hyprlink/issues
+Changelog: https://github.com/huhncares-cmd/hyprlink/releases
+
+AutoName: HyprLink
+
+RepoType: git
+Repo: https://github.com/huhncares-cmd/hyprlink.git
+
+Builds:
+  - versionName: 1.0.0
+    versionCode: 1
+    commit: v1.0.0
+    subdir: android/app
+    output: ../../build/app/outputs/flutter-apk/app-release.apk
+    srclibs:
+      - flutter@3.41.6
+    rm:
+      - assets/screenshots
+    prebuild:
+      - pushd ../..
+      - $$flutter$$/bin/flutter config --no-analytics
+      - $$flutter$$/bin/flutter pub get
+      - popd
+    build:
+      - pushd ../..
+      - $$flutter$$/bin/flutter build apk --release --no-pub
+      - popd
+
+AutoUpdateMode: Version v%v
+UpdateCheckMode: Tags
+CurrentVersion: 1.0.0
+CurrentVersionCode: 1
