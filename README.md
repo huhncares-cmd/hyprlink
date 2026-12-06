@@ -1,45 +1,67 @@
-# HyprLink (`dev.matjeschk.hyprlink`)
+<p align="center">
+  <img src="assets/icon/hyprlink_icon.svg" width="96" height="96" alt="HyprLink icon">
+</p>
 
-Android companion app (Flutter) for an Arch Linux + Hyprland + Quickshell desktop. It talks to the
-Quickshell mobile bridge (`mobile-bridge.py`, HTTPS on port 8765) and takes over the desktop's
-wallpaper-derived colour palette.
+<h1 align="center">HyprLink</h1>
+
+<p align="center">
+  Android companion app for Hyprland Wayland desktops, powered by <a href="https://github.com/huhncares-cmd/hyprlink-desktop">hyprlink-desktop</a>.
+</p>
+
+---
+
+HyprLink connects your Android phone directly to your Linux desktop over your local network with TLS certificate pinning, Linux PAM login, and hardware-backed 2FA. No cloud relay, no third-party accounts, and no trackers.
 
 ## Features
 
-| Tab | What it does |
-|---|---|
-| **Steuerung** | Trackpad (tap / double tap / hold, scroll strip), mouse buttons, keyboard with special keys and shortcuts, workspace buttons, laptop volume and brightness |
-| **Dateien** | Clipboard sync and history, send files to `~/Downloads/HyprLink` (optionally open them), browse and download desktop files *(vault)* |
-| **PC** | Real terminal (desktop login shell in a PTY: live output, prompts, sudo, colours, fullscreen + landscape) *(vault)*, quick actions, live screen view incl. fullscreen stream with click-through *(vault)*, windows and processes, system info |
-| **Assistent** | Chats with the desktop assistant: sessions, rename, search, model choice, options, Markdown memory *(vault)* |
+- **Remote Control & Macro Pad**: Touchpad, keyboard input, media & PipeWire volume controls, brightness slider, Hyprland workspace/window management, and a context-aware Macro Pad (Code, Browser, Presentation, Terminal, Media + custom macros).
+- **Live Screen & Desktop Audio**: Low-latency MJPEG desktop stream with direct touch-to-click/drag, multi-monitor selection, and live PipeWire audio playback.
+- **Clipboard & File Transfer**:
+  - Bidirectional text clipboard sync (including background PC-to-phone sync).
+  - Opt-in automatic image/file clipboard sync, plus manual one-tap pull/push and clipboard history.
+  - Share files or URLs from Android's share sheet to `~/Downloads/HyprLink`, browse desktop directories, and open desktop files directly on the phone.
+- **Real Terminal (PTY)**: Interactive login shell via `xterm` with persistent sessions across reconnects.
+- **Phone Notifications to Desktop**: Mirrors Android notifications to the desktop with quick actions (inline reply, mark as read, archive, dismiss), automatic 2FA OTP extraction, and direct app launching via `scrcpy`.
+- **Media Lock-Screen Mirror**: Background foreground service mirrors the desktop MPRIS player as a native Android media notification.
+- **Optional AI Assistant Tab**: Automatically shown when enabled on the desktop (`capabilities.ai = true`), and completely hidden on standalone desktops without an AI backend.
 
-Media: a mini player above the navigation and a full player sheet (cover, seek, transport, volume).
-The desktop's playback is also mirrored as an Android media notification; tapping it opens the player.
+## Security Model
 
-## Security
+1. **HTTPS with Certificate Pinning (TOFU)**: Every request runs over TLS using the desktop's self-signed EC P-256 certificate. The SHA-256 fingerprint is pinned on first login; if the IP changes across Wi-Fi networks, HyprLink roams automatically and refuses mismatched certificates.
+2. **Linux Account Login (PAM)**: Authenticates against your real Linux user account and stores the signed session token encrypted via Android Keystore.
+3. **Biometric Hardware Vault**: Terminal, file browser, live screen/audio, process control, and the optional AI tab are additionally gated by an EC P-256 key generated inside Android Keystore (requiring fingerprint/device lock). Pairing must be explicitly approved on the desktop using a 6-digit verification code.
 
-- **Transport**: HTTPS only. The desktop uses a self-signed certificate whose SHA-256 fingerprint is
-  pinned on first login (compare it with the one in the desktop's power menu).
-- **Login**: Linux user + password, checked via PAM on the desktop → signed session token (30 days),
-  stored encrypted with an Android Keystore key.
-- **Vault** (files, shell, processes, assistant, screen view): requires a **paired phone**.
-  1. The app creates an EC P-256 key in the Android Keystore. It cannot be exported and can only
-     sign after fingerprint or screen-lock confirmation.
-  2. The public key is sent as a pairing request. The desktop shows a notification and opens the
-     power menu with a 6-digit code; the request is approved there if the code matches the app.
-  3. Unlocking is challenge-response: the desktop sends a random nonce (60 s, single use), the phone
-     signs it after the system prompt, the desktop verifies the signature against the paired key.
-     There is no shared secret, password or SSH key involved. An unlock lasts one hour.
-  4. Paired phones are listed (and can be removed) in the power menu; the app can unpair itself.
-- Pairing and terminal sessions are written to an audit log on the desktop.
+## Setup
 
-## Build & install
+### 1. Desktop daemon
+
+Install and start [`hyprlink-desktop`](https://github.com/huhncares-cmd/hyprlink-desktop) on your Linux machine:
 
 ```bash
-flutter analyze
-flutter build apk --release
-adb install -r build/app/outputs/flutter-apk/app-release.apk
+hyprlink serve
 ```
 
-The bridge runs on the desktop (`python3 ~/.config/quickshell/mobile-bridge.py --info` shows URL,
-fingerprint and status).
+### 2. Android app
+
+Download the latest APK from GitHub Releases or build from source:
+
+```bash
+flutter pub get
+flutter build apk --release
+# Output: build/app/outputs/flutter-apk/app-release.apk
+```
+
+Open HyprLink on your phone — it discovers your desktop automatically via LAN UDP broadcast (`:8766`). Verify the TLS fingerprint shown during login against `hyprlink status` on your desktop.
+
+## Permissions & Dependencies
+
+- **Dart dependencies**: `flutter`, `cupertino_icons`, `xterm` only (no analytics, ads, or proprietary Google Play SDKs).
+- **Android permissions**:
+  - `INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`: local LAN connection and discovery
+  - `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_CONNECTED_DEVICE`, `POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED`: desktop media notification & background clipboard sync
+  - `BIND_NOTIFICATION_LISTENER_SERVICE` (optional): mirror phone notifications and quick actions to the desktop
+  - `USE_BIOMETRIC`: hardware-backed vault unlock
+
+## License
+
+MIT

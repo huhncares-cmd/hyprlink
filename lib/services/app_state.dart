@@ -238,6 +238,9 @@ class AppState extends ChangeNotifier {
   /// The desktop hides chats, memory and the screen until the vault is open.
   bool aiLocked = true;
 
+  /// Controlled by the desktop (`capabilities.ai`). When false, the Assistant tab is hidden.
+  bool aiEnabled = true;
+
   /// The desktop shell (PTY); shared by the PC tab and the fullscreen terminal.
   late final RemoteTerminal terminal = RemoteTerminal(api, onVaultLost: () => setVault(false));
   double terminalFontSize = 10;
@@ -275,8 +278,14 @@ class AppState extends ChangeNotifier {
           onEndpointChanged?.call(api.baseUrl, api.session.allKnownUrls);
         }
       }
+      if (res['capabilities'] is Map) {
+        final caps = Map<String, dynamic>.from(res['capabilities'] as Map);
+        if (caps['ai'] is bool) aiEnabled = caps['ai'] == true;
+      } else if (res['ai_disabled'] == true) {
+        aiEnabled = false;
+      }
       aiLocked = res['ai_locked'] == true;
-      ai = HyprAiState.fromJson(res);
+      if (aiEnabled) ai = HyprAiState.fromJson(res);
       if (res['media'] is Map) _setMedia(Map<String, dynamic>.from(res['media'] as Map));
       unawaited(loadMacros());
       notifyListeners();
@@ -341,6 +350,10 @@ class AppState extends ChangeNotifier {
             }
           }
         }
+      }
+      if (res['capabilities'] is Map) {
+        final caps = Map<String, dynamic>.from(res['capabilities'] as Map);
+        if (caps['ai'] is bool) aiEnabled = caps['ai'] == true;
       }
       if (res['desktop_push'] is Map) await _handlePushes(Map<String, dynamic>.from(res['desktop_push'] as Map));
 

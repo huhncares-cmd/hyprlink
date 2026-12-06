@@ -401,31 +401,40 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final tabs = [
-      ControlTab(state: _state),
-      FilesTab(state: _state),
-      PcTab(key: _pcTab, state: _state),
-      AssistantTab(state: _state, onRunInShell: _runInShell),
-    ];
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light,
-      child: Scaffold(
-        appBar: AppBar(
-          backgroundColor: HyprTheme.bgBase,
-          surfaceTintColor: Colors.transparent,
-          titleSpacing: 16,
-          title: ListenableBuilder(
-            listenable: _state,
-            builder: (context, _) {
-              final dotColor = _state.isOnline
-                  ? HyprTheme.success
-                  : (_state.isReconnecting ? HyprTheme.warning : HyprTheme.danger);
-              final statusLabel = _state.isOnline
-                  ? 'Verbunden · ${_state.currentHostIp}'
-                  : (_state.isReconnecting
-                      ? (_state.connectionDetail.isNotEmpty ? _state.connectionDetail : 'Verbinde…')
-                      : 'Nicht verbunden · Tippen');
-              return InkWell(
+    return ListenableBuilder(
+      listenable: _state,
+      builder: (context, _) {
+        final showAi = _state.aiEnabled;
+        final tabs = <Widget>[
+          ControlTab(state: _state),
+          FilesTab(state: _state),
+          PcTab(key: _pcTab, state: _state),
+          if (showAi) AssistantTab(state: _state, onRunInShell: _runInShell),
+        ];
+        final navItems = <(IconData, IconData, String)>[
+          (Icons.touch_app_outlined, Icons.touch_app_rounded, 'Steuerung'),
+          (Icons.folder_outlined, Icons.folder_rounded, 'Dateien'),
+          (Icons.terminal_outlined, Icons.terminal_rounded, 'PC'),
+          if (showAi) (Icons.auto_awesome_outlined, Icons.auto_awesome_rounded, 'Assistent'),
+        ];
+        final activeTab = _tab.clamp(0, tabs.length - 1);
+        final dotColor = _state.isOnline
+            ? HyprTheme.success
+            : (_state.isReconnecting ? HyprTheme.warning : HyprTheme.danger);
+        final statusLabel = _state.isOnline
+            ? 'Verbunden · ${_state.currentHostIp}'
+            : (_state.isReconnecting
+                ? (_state.connectionDetail.isNotEmpty ? _state.connectionDetail : 'Verbinde…')
+                : 'Nicht verbunden · Tippen');
+
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: SystemUiOverlayStyle.light,
+          child: Scaffold(
+            appBar: AppBar(
+              backgroundColor: HyprTheme.bgBase,
+              surfaceTintColor: Colors.transparent,
+              titleSpacing: 16,
+              title: InkWell(
                 borderRadius: BorderRadius.circular(12),
                 onTap: _showConnectionSheet,
                 child: Padding(
@@ -457,49 +466,44 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     ),
                   ]),
                 ),
-              );
-            },
-          ),
-          actions: [
-            PopupMenuButton<String>(
-              icon: Icon(Icons.more_vert_rounded, color: HyprTheme.textSecondary),
-              onSelected: (v) {
-                if (v == 'refresh') _state.refresh();
-                if (v == 'network') _showConnectionSheet();
-                if (v == 'player') _openPlayer();
-                if (v == 'logout') _logout();
-                if (v == 'logout_all') _logout(everywhere: true);
-              },
-              itemBuilder: (_) => [
-                _menuItem('refresh', Icons.refresh_rounded, 'Aktualisieren'),
-                _menuItem('network', Icons.wifi_find_rounded, 'Netzwerk / Adresse'),
-                _menuItem('player', Icons.music_note_rounded, 'Wiedergabe'),
-                const PopupMenuDivider(),
-                _menuItem('logout', Icons.logout_rounded, 'Abmelden'),
-                _menuItem('logout_all', Icons.devices_other_rounded, 'Alle Geräte abmelden', danger: true),
+              ),
+              actions: [
+                PopupMenuButton<String>(
+                  icon: Icon(Icons.more_vert_rounded, color: HyprTheme.textSecondary),
+                  onSelected: (v) {
+                    if (v == 'refresh') _state.refresh();
+                    if (v == 'network') _showConnectionSheet();
+                    if (v == 'player') _openPlayer();
+                    if (v == 'logout') _logout();
+                    if (v == 'logout_all') _logout(everywhere: true);
+                  },
+                  itemBuilder: (_) => [
+                    _menuItem('refresh', Icons.refresh_rounded, 'Aktualisieren'),
+                    _menuItem('network', Icons.wifi_find_rounded, 'Netzwerk / Adresse'),
+                    _menuItem('player', Icons.music_note_rounded, 'Wiedergabe'),
+                    const PopupMenuDivider(),
+                    _menuItem('logout', Icons.logout_rounded, 'Abmelden'),
+                    _menuItem('logout_all', Icons.devices_other_rounded, 'Alle Geräte abmelden', danger: true),
+                  ],
+                ),
+                const SizedBox(width: 4),
               ],
             ),
-            const SizedBox(width: 4),
-          ],
-        ),
-        body: Column(children: [
-          ListenableBuilder(listenable: _state, builder: (_, _) => _buildConnectionBanner()),
-          Expanded(child: IndexedStack(index: _tab, children: tabs)),
-        ]),
-        bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [
-          NowPlayingBar(state: _state),
-          HyprNavBar(
-            selected: _tab,
-            onSelected: (i) => setState(() => _tab = i),
-            items: const [
-              (Icons.touch_app_outlined, Icons.touch_app_rounded, 'Steuerung'),
-              (Icons.folder_outlined, Icons.folder_rounded, 'Dateien'),
-              (Icons.terminal_outlined, Icons.terminal_rounded, 'PC'),
-              (Icons.auto_awesome_outlined, Icons.auto_awesome_rounded, 'Assistent'),
-            ],
+            body: Column(children: [
+              _buildConnectionBanner(),
+              Expanded(child: IndexedStack(index: activeTab, children: tabs)),
+            ]),
+            bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [
+              NowPlayingBar(state: _state),
+              HyprNavBar(
+                selected: activeTab,
+                onSelected: (i) => setState(() => _tab = i),
+                items: navItems,
+              ),
+            ]),
           ),
-        ]),
-      ),
+        );
+      },
     );
   }
 

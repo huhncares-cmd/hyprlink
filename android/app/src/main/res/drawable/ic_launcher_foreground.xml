@@ -4,21 +4,29 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Minimalist architectural interlocking H-Link mark (flat, crisp, 180-deg symmetric) -->
-    <!-- Left vertical pillar -->
+    <!-- Hyprland Rounded Tile Frame (inside 66dp adaptive safe zone) -->
     <path
-        android:fillColor="#F5F7FA"
-        android:pathData="M37.6,35 L40.2,35 A1.6,1.6 0 0,1 41.8,36.6 L41.8,71.4 A1.6,1.6 0 0,1 40.2,73 L37.6,73 A1.6,1.6 0 0,1 36,71.4 L36,36.6 A1.6,1.6 0 0,1 37.6,35 Z" />
-    <!-- Upper link arm -->
-    <path
-        android:fillColor="#F5F7FA"
-        android:pathData="M37.6,46.4 L57.4,46.4 A1.6,1.6 0 0,1 59,48 L59,50.6 A1.6,1.6 0 0,1 57.4,52.2 L37.6,52.2 A1.6,1.6 0 0,1 36,50.6 L36,48 A1.6,1.6 0 0,1 37.6,46.4 Z" />
-    <!-- Right vertical pillar -->
-    <path
-        android:fillColor="#8AB4F8"
-        android:pathData="M67.8,35 L70.4,35 A1.6,1.6 0 0,1 72,36.6 L72,71.4 A1.6,1.6 0 0,1 70.4,73 L67.8,73 A1.6,1.6 0 0,1 66.2,71.4 L66.2,36.6 A1.6,1.6 0 0,1 67.8,35 Z" />
-    <!-- Lower link arm -->
-    <path
-        android:fillColor="#8AB4F8"
-        android:pathData="M50.6,55.8 L70.4,55.8 A1.6,1.6 0 0,1 72,57.4 L72,60 A1.6,1.6 0 0,1 70.4,61.6 L50.6,61.6 A1.6,1.6 0 0,1 49,60 L49,57.4 A1.6,1.6 0 0,1 50.6,55.8 Z" />
+        android:fillColor="#171C26"
+        android:strokeColor="#36435C"
+        android:strokeWidth="2.6"
+        android:pathData="M39,23 L69,23 A16,16 0 0,1 85,39 L85,69 A16,16 0 0,1 69,85 L39,85 A16,16 0 0,1 23,69 L23,39 A16,16 0 0,1 39,23 Z" />
+
+    <!-- Minimalist Interlocking Link (tilted -45 deg, 180-deg symmetric) -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="-45">
+        <path
+            android:strokeColor="#F2F4F8"
+            android:strokeWidth="5.2"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M47.0,46.5 L39.5,46.5 A7.5,7.5 0 0,0 39.5,61.5 L50.5,61.5 A7.5,7.5 0 0,0 57.6,56.5" />
+        <path
+            android:strokeColor="#7AA2F7"
+            android:strokeWidth="5.2"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M61.0,61.5 L68.5,61.5 A7.5,7.5 0 0,0 68.5,46.5 L57.5,46.5 A7.5,7.5 0 0,0 50.4,51.5" />
+    </group>
 </vector>

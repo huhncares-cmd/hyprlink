@@ -7,14 +7,14 @@ import '../services/app_state.dart';
 import '../theme/hypr_theme.dart';
 import 'ui.dart';
 
-class _DeckButton {
+class _MacroButton {
   final String label;
   final IconData icon;
   final Color? tint;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
 
-  const _DeckButton({
+  const _MacroButton({
     required this.label,
     required this.icon,
     this.tint,
@@ -23,17 +23,17 @@ class _DeckButton {
   });
 }
 
-/// Context-aware Stream Deck / Macro Pad that adapts automatically to the focused
+/// Context-aware Macro Pad that adapts automatically to the focused
 /// Hyprland window (Code, Browser, Presentation, Terminal, Media) and supports custom macros.
-class StreamDeckSection extends StatefulWidget {
+class MacroPadSection extends StatefulWidget {
   final AppState state;
-  const StreamDeckSection({super.key, required this.state});
+  const MacroPadSection({super.key, required this.state});
 
   @override
-  State<StreamDeckSection> createState() => _StreamDeckSectionState();
+  State<MacroPadSection> createState() => _MacroPadSectionState();
 }
 
-class _StreamDeckSectionState extends State<StreamDeckSection> {
+class _MacroPadSectionState extends State<MacroPadSection> {
   String _selectedProfile = 'auto';
   Timer? _presTimer;
   int _presSeconds = 0;
@@ -117,62 +117,65 @@ class _StreamDeckSectionState extends State<StreamDeckSection> {
     return '$m:$r';
   }
 
-  List<_DeckButton> _presetButtons(String profile) {
+  List<_MacroButton> _presetButtons(String profile) {
     switch (profile) {
       case 'code':
         return [
-          _DeckButton(label: 'Speichern', icon: Icons.save_rounded, tint: HyprTheme.success, onTap: () => _sendKey('s', ['ctrl'])),
-          _DeckButton(label: 'Palette', icon: Icons.terminal_rounded, tint: HyprTheme.accent, onTap: () => _sendKey('p', ['ctrl', 'shift'])),
-          _DeckButton(label: 'Suchen', icon: Icons.search_rounded, onTap: () => _sendKey('f', ['ctrl', 'shift'])),
-          _DeckButton(label: 'Terminal', icon: Icons.code_rounded, onTap: () => _sendKey('j', ['ctrl'])),
-          _DeckButton(label: 'Format', icon: Icons.auto_fix_high_rounded, tint: HyprTheme.accentCyan, onTap: () => _sendKey('i', ['ctrl', 'shift'])),
-          _DeckButton(label: 'Rückgängig', icon: Icons.undo_rounded, onTap: () => _sendKey('z', ['ctrl'])),
-          _DeckButton(label: 'Tab zu', icon: Icons.close_rounded, tint: HyprTheme.warning, onTap: () => _sendKey('w', ['ctrl'])),
-          _DeckButton(label: 'Vollbild', icon: Icons.fullscreen_rounded, onTap: () => s.api.desktopAction('fullscreen')),
+          _MacroButton(label: 'Speichern', icon: Icons.save_rounded, tint: HyprTheme.success, onTap: () => _sendKey('s', ['ctrl'])),
+          _MacroButton(label: 'Palette', icon: Icons.terminal_rounded, tint: HyprTheme.accent, onTap: () => _sendKey('p', ['ctrl', 'shift'])),
+          _MacroButton(label: 'Suchen', icon: Icons.search_rounded, onTap: () => _sendKey('f', ['ctrl', 'shift'])),
+          _MacroButton(label: 'Terminal', icon: Icons.code_rounded, onTap: () => _sendKey('j', ['ctrl'])),
+          _MacroButton(label: 'Format', icon: Icons.auto_fix_high_rounded, tint: HyprTheme.accentCyan, onTap: () => _sendKey('i', ['ctrl', 'shift'])),
+          _MacroButton(label: 'Rückgängig', icon: Icons.undo_rounded, onTap: () => _sendKey('z', ['ctrl'])),
+          _MacroButton(label: 'Tab zu', icon: Icons.close_rounded, tint: HyprTheme.warning, onTap: () => _sendKey('w', ['ctrl'])),
+          _MacroButton(label: 'Vollbild', icon: Icons.fullscreen_rounded, onTap: () => s.api.desktopAction('fullscreen')),
         ];
       case 'browser':
         return [
-          _DeckButton(label: 'Neuer Tab', icon: Icons.add_box_outlined, tint: HyprTheme.accent, onTap: () => _sendKey('t', ['ctrl'])),
-          _DeckButton(label: 'Tab zu', icon: Icons.close_rounded, tint: HyprTheme.warning, onTap: () => _sendKey('w', ['ctrl'])),
-          _DeckButton(label: 'Tab ←', icon: Icons.chevron_left_rounded, onTap: () => _sendKey('tab', ['ctrl', 'shift'])),
-          _DeckButton(label: 'Tab →', icon: Icons.chevron_right_rounded, onTap: () => _sendKey('tab', ['ctrl'])),
-          _DeckButton(label: 'Neu laden', icon: Icons.refresh_rounded, tint: HyprTheme.accentCyan, onTap: () => _sendKey('r', ['ctrl'])),
-          _DeckButton(label: 'Zurück', icon: Icons.arrow_back_rounded, onTap: () => _sendKey('left', ['alt'])),
-          _DeckButton(label: 'Vor', icon: Icons.arrow_forward_rounded, onTap: () => _sendKey('right', ['alt'])),
-          _DeckButton(label: 'Vollbild', icon: Icons.fullscreen_rounded, onTap: () => _sendKey('f11')),
+          _MacroButton(label: 'Neuer Tab', icon: Icons.add_box_outlined, tint: HyprTheme.accent, onTap: () => _sendKey('t', ['ctrl'])),
+          _MacroButton(label: 'Tab zu', icon: Icons.close_rounded, tint: HyprTheme.warning, onTap: () => _sendKey('w', ['ctrl'])),
+          _MacroButton(label: 'Tab ←', icon: Icons.chevron_left_rounded, onTap: () => _sendKey('tab', ['ctrl', 'shift'])),
+          _MacroButton(label: 'Tab →', icon: Icons.chevron_right_rounded, onTap: () => _sendKey('tab', ['ctrl'])),
+          _MacroButton(label: 'Neu laden', icon: Icons.refresh_rounded, tint: HyprTheme.accentCyan, onTap: () => _sendKey('r', ['ctrl'])),
+          _MacroButton(label: 'Zurück', icon: Icons.arrow_back_rounded, onTap: () => _sendKey('left', ['alt'])),
+          _MacroButton(label: 'Vor', icon: Icons.arrow_forward_rounded, onTap: () => _sendKey('right', ['alt'])),
+          _MacroButton(label: 'Vollbild', icon: Icons.fullscreen_rounded, onTap: () => _sendKey('f11')),
         ];
       case 'presentation':
         return [
-          _DeckButton(label: 'Folie ←', icon: Icons.arrow_back_rounded, tint: HyprTheme.accent, onTap: () => _sendKey('left')),
-          _DeckButton(label: 'Folie →', icon: Icons.arrow_forward_rounded, tint: HyprTheme.success, onTap: () => _sendKey('right')),
-          _DeckButton(label: 'Start (F5)', icon: Icons.slideshow_rounded, tint: HyprTheme.accentCyan, onTap: () => _sendKey('f5')),
-          _DeckButton(label: 'Beenden', icon: Icons.stop_rounded, tint: HyprTheme.danger, onTap: () => _sendKey('esc')),
-          _DeckButton(label: 'Spiegeln', icon: Icons.cast_connected_rounded, tint: HyprTheme.warning, onTap: () => _sendKey('p', ['super', 'shift'])),
-          _DeckButton(label: 'Schwarz (B)', icon: Icons.brightness_2_rounded, onTap: () => _sendKey('b')),
-          _DeckButton(label: 'Pos 1', icon: Icons.first_page_rounded, onTap: () => _sendKey('home')),
-          _DeckButton(label: 'Vollbild', icon: Icons.fullscreen_rounded, onTap: () => _sendKey('f11')),
+          _MacroButton(label: 'Folie ←', icon: Icons.arrow_back_rounded, tint: HyprTheme.accent, onTap: () => _sendKey('left')),
+          _MacroButton(label: 'Folie →', icon: Icons.arrow_forward_rounded, tint: HyprTheme.success, onTap: () => _sendKey('right')),
+          _MacroButton(label: 'Start (F5)', icon: Icons.slideshow_rounded, tint: HyprTheme.accentCyan, onTap: () => _sendKey('f5')),
+          _MacroButton(label: 'Beenden', icon: Icons.stop_rounded, tint: HyprTheme.danger, onTap: () => _sendKey('esc')),
+          _MacroButton(label: 'Spiegeln', icon: Icons.cast_connected_rounded, tint: HyprTheme.warning, onTap: () => _sendKey('p', ['super', 'shift'])),
+          _MacroButton(label: 'Schwarz (B)', icon: Icons.brightness_2_rounded, onTap: () => _sendKey('b')),
+          _MacroButton(label: 'Pos 1', icon: Icons.first_page_rounded, onTap: () => _sendKey('home')),
+          _MacroButton(label: 'Vollbild', icon: Icons.fullscreen_rounded, onTap: () => _sendKey('f11')),
         ];
       case 'terminal':
         return [
-          _DeckButton(label: 'Abbruch ^C', icon: Icons.cancel_outlined, tint: HyprTheme.danger, onTap: () => _sendKey('c', ['ctrl'])),
-          _DeckButton(label: 'Leeren ^L', icon: Icons.cleaning_services_rounded, onTap: () => _sendKey('l', ['ctrl'])),
-          _DeckButton(label: 'Kopieren', icon: Icons.copy_rounded, tint: HyprTheme.accent, onTap: () => _sendKey('c', ['ctrl', 'shift'])),
-          _DeckButton(label: 'Einfügen', icon: Icons.paste_rounded, tint: HyprTheme.accentCyan, onTap: () => _sendKey('v', ['ctrl', 'shift'])),
-          _DeckButton(label: 'Neuer Tab', icon: Icons.tab_rounded, onTap: () => _sendKey('t', ['ctrl', 'shift'])),
-          _DeckButton(label: 'Tab ←', icon: Icons.chevron_left_rounded, onTap: () => _sendKey('left', ['ctrl', 'shift'])),
-          _DeckButton(label: 'Tab →', icon: Icons.chevron_right_rounded, onTap: () => _sendKey('right', ['ctrl', 'shift'])),
-          _DeckButton(label: 'Vollbild', icon: Icons.fullscreen_rounded, onTap: () => s.api.desktopAction('fullscreen')),
+          _MacroButton(label: 'Abbruch ^C', icon: Icons.cancel_outlined, tint: HyprTheme.danger, onTap: () => _sendKey('c', ['ctrl'])),
+          _MacroButton(label: 'Leeren ^L', icon: Icons.cleaning_services_rounded, onTap: () => _sendKey('l', ['ctrl'])),
+          _MacroButton(label: 'Kopieren', icon: Icons.copy_rounded, tint: HyprTheme.accent, onTap: () => _sendKey('c', ['ctrl', 'shift'])),
+          _MacroButton(label: 'Einfügen', icon: Icons.paste_rounded, tint: HyprTheme.accentCyan, onTap: () => _sendKey('v', ['ctrl', 'shift'])),
+          _MacroButton(label: 'Neuer Tab', icon: Icons.tab_rounded, onTap: () => _sendKey('t', ['ctrl', 'shift'])),
+          _MacroButton(label: 'Tab ←', icon: Icons.chevron_left_rounded, onTap: () => _sendKey('left', ['ctrl', 'shift'])),
+          _MacroButton(label: 'Tab →', icon: Icons.chevron_right_rounded, onTap: () => _sendKey('right', ['ctrl', 'shift'])),
+          _MacroButton(label: 'Vollbild', icon: Icons.fullscreen_rounded, onTap: () => s.api.desktopAction('fullscreen')),
         ];
       default:
         return [
-          _DeckButton(label: 'Play/Pause', icon: Icons.play_arrow_rounded, tint: HyprTheme.accent, onTap: () => s.controlMedia(action: 'play_pause')),
-          _DeckButton(label: 'Zurück', icon: Icons.skip_previous_rounded, onTap: () => s.controlMedia(action: 'prev')),
-          _DeckButton(label: 'Weiter', icon: Icons.skip_next_rounded, onTap: () => s.controlMedia(action: 'next')),
-          _DeckButton(label: 'Stumm', icon: Icons.volume_off_rounded, tint: HyprTheme.warning, onTap: () => s.controlMedia(action: 'mute')),
-          _DeckButton(label: 'Spiegeln', icon: Icons.cast_connected_rounded, tint: HyprTheme.accentCyan, onTap: () => _sendKey('p', ['super', 'shift'])),
-          _DeckButton(label: 'KI-Leiste', icon: Icons.auto_awesome_rounded, onTap: () => s.api.desktopAction('toggle_ai')),
-          _DeckButton(label: 'Kalender', icon: Icons.calendar_month_rounded, onTap: () => s.api.desktopAction('toggle_calendar')),
-          _DeckButton(label: 'Sperren', icon: Icons.lock_rounded, tint: HyprTheme.danger, onTap: () => s.api.desktopAction('lock_screen')),
+          _MacroButton(label: 'Play/Pause', icon: Icons.play_arrow_rounded, tint: HyprTheme.accent, onTap: () => s.controlMedia(action: 'play_pause')),
+          _MacroButton(label: 'Zurück', icon: Icons.skip_previous_rounded, onTap: () => s.controlMedia(action: 'prev')),
+          _MacroButton(label: 'Weiter', icon: Icons.skip_next_rounded, onTap: () => s.controlMedia(action: 'next')),
+          _MacroButton(label: 'Stumm', icon: Icons.volume_off_rounded, tint: HyprTheme.warning, onTap: () => s.controlMedia(action: 'mute')),
+          _MacroButton(label: 'Spiegeln', icon: Icons.cast_connected_rounded, tint: HyprTheme.accentCyan, onTap: () => _sendKey('p', ['super', 'shift'])),
+          if (s.aiEnabled)
+            _MacroButton(label: 'KI-Leiste', icon: Icons.auto_awesome_rounded, onTap: () => s.api.desktopAction('toggle_ai'))
+          else
+            _MacroButton(label: 'Vollbild', icon: Icons.fullscreen_rounded, onTap: () => s.api.desktopAction('fullscreen')),
+          _MacroButton(label: 'Fenster zu', icon: Icons.close_rounded, onTap: () => s.api.desktopAction('close_window')),
+          _MacroButton(label: 'Sperren', icon: Icons.lock_rounded, tint: HyprTheme.danger, onTap: () => s.api.desktopAction('lock_screen')),
         ];
     }
   }
@@ -276,7 +279,7 @@ class _StreamDeckSectionState extends State<StreamDeckSection> {
         final custom = s.macros.where((m) {
           final p = (m['profile'] ?? 'all').toString();
           return p == 'all' || p == activeProfile;
-        }).map((m) => _DeckButton(
+        }).map((m) => _MacroButton(
               label: (m['label'] ?? 'Makro').toString(),
               icon: (m['kind'] == 'text') ? Icons.text_fields_rounded : Icons.bolt_rounded,
               tint: HyprTheme.accentCyan,
@@ -293,7 +296,7 @@ class _StreamDeckSectionState extends State<StreamDeckSection> {
         return Section(
           icon: Icons.grid_view_rounded,
           tint: HyprTheme.accentCyan,
-          title: 'Stream Deck',
+          title: 'Makro-Pad',
           subtitle: ctxLabel,
           actions: [
             SmallIconButton(Icons.add_rounded, tooltip: 'Eigenes Makro', color: HyprTheme.accent, onPressed: _showAddMacroDialog),
