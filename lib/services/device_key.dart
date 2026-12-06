@@ -89,8 +89,8 @@ class DeviceKey {
 
   static DeviceKeyException _map(PlatformException e) {
     if (e.code == 'INVALIDATED' || e.code == 'NOT_PAIRED') {
-      return const DeviceKeyException('Der Geräteschlüssel ist nicht mehr gültig – bitte neu koppeln.', invalidated: true);
+      return const DeviceKeyException('Device key is no longer valid — please pair again.', invalidated: true);
     }
-    return DeviceKeyException(e.message ?? 'Fingerabdruck / Displaysperre nicht verfügbar');
+    return DeviceKeyException(e.message ?? 'Fingerprint / screen lock unavailable');
   }
 }

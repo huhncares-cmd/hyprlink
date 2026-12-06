@@ -94,7 +94,7 @@ class PcTabState extends State<PcTab> {
   Future<void> run(String command) async {
     final c = command.trim();
     if (c.isEmpty) return;
-    if (!s.vaultOpen) return toast(context, 'Erst entsperren');
+    if (!s.vaultOpen) return toast(context, 'Unlock vault first');
     await s.terminal.runCommand(c);
   }
 
@@ -129,7 +129,7 @@ class PcTabState extends State<PcTab> {
   Future<void> _windowAction(String action, {String? address, int? workspace, int? pid}) async {
     final res = await s.api.windowAction(action, address: address, workspace: workspace, pid: pid);
     if (!mounted) return;
-    if (res['ok'] != true) return toast(context, (res['error'] ?? 'Fehlgeschlagen').toString());
+    if (res['ok'] != true) return toast(context, (res['error'] ?? 'Failed').toString());
     setState(() {
       _windows = _list(res['windows']);
       _procs = _list(res['processes']);
@@ -147,7 +147,7 @@ class PcTabState extends State<PcTab> {
             listenable: s,
             builder: (context, _) => VaultGate(
               state: s,
-              purpose: 'Shell und Prozessverwaltung brauchen eine zweite Freigabe.',
+              purpose: 'Shell access and process management require biometric vault unlock.',
               child: _shell(),
             ),
           ),
@@ -155,21 +155,21 @@ class PcTabState extends State<PcTab> {
           Section(
             icon: Icons.bolt_rounded,
             tint: HyprTheme.warning,
-            title: 'Schnellaktionen',
+            title: 'Quick Actions',
             child: ActionGrid(tiles: [
               for (final a in const [
-                ('Leiser', 'volume_down', Icons.volume_down_rounded),
-                ('Stumm', 'volume_mute', Icons.volume_off_rounded),
-                ('Lauter', 'volume_up', Icons.volume_up_rounded),
+                ('Vol -', 'volume_down', Icons.volume_down_rounded),
+                ('Mute', 'volume_mute', Icons.volume_off_rounded),
+                ('Vol +', 'volume_up', Icons.volume_up_rounded),
                 ('Play/Pause', 'media_play_pause', Icons.play_arrow_rounded),
-                ('Weiter', 'media_next', Icons.skip_next_rounded),
-                ('Sperren', 'lock_screen', Icons.lock_rounded),
-                ('Monitore', 'monitors_on', Icons.monitor_rounded),
+                ('Next', 'media_next', Icons.skip_next_rounded),
+                ('Lock', 'lock_screen', Icons.lock_rounded),
+                ('Monitors', 'monitors_on', Icons.monitor_rounded),
                 ('Theme', 'toggle_theme', Icons.contrast_rounded),
-                ('Shell neu', 'reload_bar', Icons.restart_alt_rounded),
-                ('KI-Leiste', 'toggle_ai', Icons.auto_awesome_rounded),
-                ('Kalender', 'toggle_calendar', Icons.calendar_month_rounded),
-                ('Vollbild', 'fullscreen', Icons.fullscreen_rounded),
+                ('Reload Bar', 'reload_bar', Icons.restart_alt_rounded),
+                ('AI Bar', 'toggle_ai', Icons.auto_awesome_rounded),
+                ('Calendar', 'toggle_calendar', Icons.calendar_month_rounded),
+                ('Fullscreen', 'fullscreen', Icons.fullscreen_rounded),
               ])
                 ActionTile(
                   icon: a.$3,
@@ -178,7 +178,7 @@ class PcTabState extends State<PcTab> {
                   onTap: () async {
                     HapticFeedback.selectionClick();
                     final res = await s.api.desktopAction(a.$2);
-                    if (context.mounted && res['ok'] != true) toast(context, 'Fehlgeschlagen');
+                    if (context.mounted && res['ok'] != true) toast(context, 'Failed');
                   },
                 ),
             ]),
@@ -195,13 +195,13 @@ class PcTabState extends State<PcTab> {
               icon: Icons.memory_rounded,
               tint: HyprTheme.success,
               title: _system['hostname']?.toString() ?? 'System',
-              subtitle: 'Systemstatus',
+              subtitle: 'System status',
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 for (final row in [
                   ('Kernel', _system['kernel']),
-                  ('Laufzeit', _system['uptime']),
-                  ('Speicher', _system['memory']),
-                  ('Festplatte /', _system['disk_root']),
+                  ('Uptime', _system['uptime']),
+                  ('Memory', _system['memory']),
+                  ('Disk /', _system['disk_root']),
                 ])
                   if (row.$2 != null)
                     Padding(
@@ -222,8 +222,8 @@ class PcTabState extends State<PcTab> {
     return Section(
       icon: Icons.phonelink_ring_rounded,
       tint: HyprTheme.accentCyan,
-      title: 'Handy → PC',
-      subtitle: 'Benachrichtigungen, 2FA-Codes & Handy-Bildschirm',
+      title: 'Phone → PC',
+      subtitle: 'Notifications, 2FA codes & phone screen mirror',
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (!_notifPerm)
           Padding(
@@ -234,15 +234,15 @@ class PcTabState extends State<PcTab> {
                 Future.delayed(const Duration(seconds: 2), _loadNotifStatus);
               },
               icon: const Icon(Icons.notifications_active_outlined, size: 18),
-              label: const Text('Benachrichtigungszugriff erlauben'),
+              label: const Text('Grant notification access'),
             ),
           )
         else
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             dense: true,
-            title: Text('Benachrichtigungen & 2FA-Codes an PC', style: TextStyle(fontSize: 13.5, color: HyprTheme.textPrimary)),
-            subtitle: Text('Klick am PC öffnet die App via scrcpy', style: TextStyle(fontSize: 12, color: HyprTheme.textMuted)),
+            title: Text('Mirror notifications & 2FA codes', style: TextStyle(fontSize: 13.5, color: HyprTheme.textPrimary)),
+            subtitle: Text('Clicking on PC opens the app via scrcpy', style: TextStyle(fontSize: 12, color: HyprTheme.textMuted)),
             value: _notifEnabled,
             onChanged: (v) async {
               setState(() => _notifEnabled = v);
@@ -254,10 +254,10 @@ class PcTabState extends State<PcTab> {
             HapticFeedback.selectionClick();
             final res = await s.api.launchPhoneScrcpy();
             if (!mounted) return;
-            toast(context, (res['action_message'] ?? res['error'] ?? 'Handy-Bildschirm gestartet').toString());
+            toast(context, (res['action_message'] ?? res['error'] ?? 'Phone screen mirror launched').toString());
           },
           icon: const Icon(Icons.screen_share_rounded, size: 18),
-          label: const Text('Handy-Bildschirm am PC öffnen (scrcpy)'),
+          label: const Text('Mirror phone screen on PC (scrcpy)'),
         ),
       ]),
     );
@@ -271,9 +271,9 @@ class PcTabState extends State<PcTab> {
         icon: Icons.terminal_rounded,
         title: 'Terminal',
         actions: [
-          SmallIconButton(Icons.restart_alt_rounded, tooltip: 'Neu starten', onPressed: t.restart),
-          SmallIconButton(Icons.open_in_full_rounded, tooltip: 'Vollbild', color: HyprTheme.accent, onPressed: () => TerminalScreen.open(context, s)),
-          SmallIconButton(Icons.lock_outline_rounded, tooltip: 'Sperren', onPressed: () async {
+          SmallIconButton(Icons.restart_alt_rounded, tooltip: 'Restart', onPressed: t.restart),
+          SmallIconButton(Icons.open_in_full_rounded, tooltip: 'Fullscreen', color: HyprTheme.accent, onPressed: () => TerminalScreen.open(context, s)),
+          SmallIconButton(Icons.lock_outline_rounded, tooltip: 'Lock', onPressed: () async {
             await s.api.lockVault();
             s.setVault(false);
           }),
@@ -297,12 +297,12 @@ class PcTabState extends State<PcTab> {
       return Section(
         icon: Icons.monitor_rounded,
         tint: HyprTheme.accentCyan,
-        title: 'Bildschirm',
-        subtitle: 'Gesperrt – oben entsperren',
+        title: 'Screen',
+        subtitle: 'Locked — unlock vault above',
         child: Row(children: [
           Icon(Icons.lock_outline_rounded, size: 18, color: HyprTheme.textMuted),
           const SizedBox(width: 10),
-          Expanded(child: Text('Die Live-Ansicht zeigt deinen Desktop und ist deshalb hinter der zweiten Freigabe.',
+          Expanded(child: Text('Live view streams your desktop screen and requires biometric vault unlock.',
               style: TextStyle(fontSize: 13, color: HyprTheme.textMuted))),
         ]),
       );
@@ -310,14 +310,14 @@ class PcTabState extends State<PcTab> {
     return Section(
       icon: Icons.monitor_rounded,
       tint: HyprTheme.accentCyan,
-      title: 'Bildschirm',
+      title: 'Screen',
       actions: [
         OptionChip(label: 'Live', icon: Icons.videocam_outlined, selected: _live, onChanged: _toggleLive),
         SmallIconButton(Icons.refresh_rounded, onPressed: _capture),
-        SmallIconButton(Icons.fullscreen_rounded, tooltip: 'Vollbild', onPressed: _openFullscreen),
+        SmallIconButton(Icons.fullscreen_rounded, tooltip: 'Fullscreen', onPressed: _openFullscreen),
       ],
       child: _shot == null
-          ? const Hint('Tippen = Linksklick, Halten = Rechtsklick auf dem Desktop. Vollbild zeigt den aktiven Monitor live.')
+          ? const Hint('Tap = left-click, long-press = right-click on desktop. Fullscreen streams the active monitor live.')
           : LayoutBuilder(
               builder: (context, box) => GestureDetector(
                 onTapUp: (d) => _clickAt(d.localPosition, context.size ?? box.biggest, 'left'),
@@ -335,13 +335,13 @@ class PcTabState extends State<PcTab> {
     return Section(
       icon: Icons.web_asset_rounded,
       tint: HyprTheme.accent,
-      title: 'Fenster',
-      subtitle: '${_windows.length} offen',
+      title: 'Windows',
+      subtitle: '${_windows.length} open',
       actions: [SmallIconButton(Icons.refresh_rounded, onPressed: refresh)],
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (_windows.isEmpty) const Hint('Keine offenen Fenster'),
+          if (_windows.isEmpty) const Hint('No open windows'),
           for (final w in _windows)
             ListTile(
               dense: true,
@@ -363,14 +363,14 @@ class PcTabState extends State<PcTab> {
                     ? _windowAction('close', address: w['address'].toString())
                     : _windowAction('move_workspace', address: w['address'].toString(), workspace: int.parse(v)),
                 itemBuilder: (_) => [
-                  for (var ws = 1; ws <= 9; ws++) PopupMenuItem(value: '$ws', child: Text('Auf Workspace $ws')),
-                  const PopupMenuItem(value: 'close', child: Text('Schließen')),
+                  for (var ws = 1; ws <= 9; ws++) PopupMenuItem(value: '$ws', child: Text('Move to workspace $ws')),
+                  const PopupMenuItem(value: 'close', child: Text('Close')),
                 ],
               ),
             ),
           if (_procs.isNotEmpty) ...[
             const SizedBox(height: 10),
-            Text('Prozesse', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: HyprTheme.textSecondary)),
+            Text('Processes', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: HyprTheme.textSecondary)),
             for (final p in _procs.take(8))
               ListTile(
                 dense: true,
@@ -378,12 +378,12 @@ class PcTabState extends State<PcTab> {
                 leading: Icon(Icons.memory_rounded, size: 20, color: HyprTheme.textMuted),
                 minLeadingWidth: 28,
                 title: Text((p['name'] ?? '').toString()),
-                subtitle: Text('CPU ${p['cpu']} % · ${p['rss_mb']} MB', style: TextStyle(fontSize: 12, color: HyprTheme.textMuted)),
+                subtitle: Text('CPU ${p['cpu']}% · ${p['rss_mb']} MB', style: TextStyle(fontSize: 12, color: HyprTheme.textMuted)),
                 trailing: ListenableBuilder(
                   listenable: s,
                   builder: (context, _) => SmallIconButton(
                     Icons.stop_circle_outlined,
-                    tooltip: s.vaultOpen ? 'Beenden' : 'Erst entsperren',
+                    tooltip: s.vaultOpen ? 'Stop' : 'Unlock vault first',
                     onPressed: s.vaultOpen ? () => _windowAction('kill_process', pid: p['pid'] as int) : null,
                   ),
                 ),

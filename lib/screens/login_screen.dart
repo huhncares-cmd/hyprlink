@@ -47,7 +47,7 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() {
       _selected = host;
       if (host != null && _user.text.isEmpty) _user.text = host.username;
-      _error = host == null ? 'Desktop nicht erreichbar' : null;
+      _error = host == null ? 'Desktop unreachable' : null;
     });
   }
 
@@ -77,8 +77,8 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Future<void> _login() async {
     final host = _selected;
-    if (host == null) return setState(() => _error = 'Erst einen erreichbaren Desktop wählen');
-    if (_user.text.trim().isEmpty || _password.text.isEmpty) return setState(() => _error = 'Benutzer und Passwort eingeben');
+    if (host == null) return setState(() => _error = 'Select a reachable desktop first');
+    if (_user.text.trim().isEmpty || _password.text.isEmpty) return setState(() => _error = 'Enter username and password');
     setState(() {
       _submitting = true;
       _error = null;
@@ -95,10 +95,10 @@ class _LoginScreenState extends State<LoginScreen> {
       if (res['ok'] == true && widget.api.token.isNotEmpty) {
         widget.onAuthenticated();
       } else {
-        setState(() => _error = (res['error'] ?? 'Anmeldung fehlgeschlagen').toString());
+        setState(() => _error = (res['error'] ?? 'Sign-in failed').toString());
       }
     } catch (e) {
-      if (mounted) setState(() => _error = 'Verbindung fehlgeschlagen: $e');
+      if (mounted) setState(() => _error = 'Connection failed: $e');
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -135,15 +135,15 @@ class _LoginScreenState extends State<LoginScreen> {
                 const SizedBox(height: 16),
                 Text('HyprLink', textAlign: TextAlign.center, style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: HyprTheme.textPrimary)),
                 const SizedBox(height: 4),
-                Text('Mit deinem Desktop verbinden', textAlign: TextAlign.center, style: muted),
+                Text('Connect to your Linux desktop', textAlign: TextAlign.center, style: muted),
                 const SizedBox(height: 24),
 
                 // ---- discovery
                 Section(
                   icon: Icons.wifi_find_rounded,
                   tint: HyprTheme.accentCyan,
-                  title: 'Im Netzwerk gefunden',
-                  subtitle: _scanning ? 'Suche läuft…' : '${_hosts.length} Desktop${_hosts.length == 1 ? '' : 's'}',
+                  title: 'Found on network',
+                  subtitle: _scanning ? 'Scanning…' : '${_hosts.length} desktop${_hosts.length == 1 ? '' : 's'}',
                   actions: [
                     if (_scanning)
                       const Padding(
@@ -151,19 +151,19 @@ class _LoginScreenState extends State<LoginScreen> {
                         child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
                       )
                     else
-                      SmallIconButton(Icons.refresh_rounded, tooltip: 'Erneut suchen', color: HyprTheme.accent, onPressed: _scan),
+                      SmallIconButton(Icons.refresh_rounded, tooltip: 'Scan again', color: HyprTheme.accent, onPressed: _scan),
                   ],
                   child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    if (_hosts.isEmpty && !_scanning) Hint('Kein Desktop gefunden – Adresse unten eingeben.'),
+                    if (_hosts.isEmpty && !_scanning) Hint('No desktop found — enter the address below.'),
                     for (final h in _hosts) _hostTile(h),
                     const SizedBox(height: 8),
                     TextField(
                       controller: _url,
                       keyboardType: TextInputType.url,
                       decoration: InputDecoration(
-                        hintText: 'Adresse, z. B. 192.168.1.20',
+                        hintText: 'Address, e.g. 192.168.1.20',
                         prefixIcon: Icon(Icons.dns_rounded, size: 20, color: HyprTheme.textMuted),
-                        suffixIcon: SmallIconButton(Icons.arrow_forward_rounded, tooltip: 'Prüfen', onPressed: _probe),
+                        suffixIcon: SmallIconButton(Icons.arrow_forward_rounded, tooltip: 'Check', onPressed: _probe),
                       ),
                       onSubmitted: (_) => _probe(),
                     ),
@@ -174,18 +174,18 @@ class _LoginScreenState extends State<LoginScreen> {
                 // ---- account
                 Section(
                   icon: Icons.person_rounded,
-                  title: 'Linux-Konto',
-                  subtitle: 'Anmeldung wie am Desktop',
+                  title: 'Linux Account',
+                  subtitle: 'Same credentials as your desktop login',
                   child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     TextField(
                       controller: _user,
-                      decoration: InputDecoration(hintText: 'Benutzer', prefixIcon: Icon(Icons.person_outline_rounded, size: 20, color: HyprTheme.textMuted)),
+                      decoration: InputDecoration(hintText: 'Username', prefixIcon: Icon(Icons.person_outline_rounded, size: 20, color: HyprTheme.textMuted)),
                     ),
                     const SizedBox(height: 8),
                     TextField(
                       controller: _password,
                       obscureText: true,
-                      decoration: InputDecoration(hintText: 'Passwort', prefixIcon: Icon(Icons.password_rounded, size: 20, color: HyprTheme.textMuted)),
+                      decoration: InputDecoration(hintText: 'Password', prefixIcon: Icon(Icons.password_rounded, size: 20, color: HyprTheme.textMuted)),
                       onSubmitted: (_) => _login(),
                     ),
                   ]),
@@ -205,9 +205,9 @@ class _LoginScreenState extends State<LoginScreen> {
                       const SizedBox(width: 10),
                       Expanded(
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text('Zertifikat prüfen', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: HyprTheme.textPrimary)),
+                          Text('Verify TLS Certificate', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: HyprTheme.textPrimary)),
                           const SizedBox(height: 2),
-                          Text('Muss mit dem Fingerprint im Power-Menü am Desktop übereinstimmen.', style: TextStyle(fontSize: 12, color: HyprTheme.textMuted)),
+                          Text('Compare this fingerprint with HyprLink on your desktop.', style: TextStyle(fontSize: 12, color: HyprTheme.textMuted)),
                           const SizedBox(height: 6),
                           SelectableText(_selected!.fingerprint,
                               style: TextStyle(fontFamily: 'monospace', fontSize: 11.5, height: 1.4, color: HyprTheme.textSecondary)),
@@ -235,7 +235,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   icon: _submitting
                       ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
                       : const Icon(Icons.login_rounded),
-                  label: Text(_submitting ? 'Verbinde…' : 'Anmelden'),
+                  label: Text(_submitting ? 'Connecting…' : 'Sign in'),
                 ),
               ]),
             ),

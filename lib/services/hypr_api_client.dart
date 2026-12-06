@@ -12,7 +12,7 @@ class CertificateMismatch implements Exception {
   final String seen;
   const CertificateMismatch(this.seen);
   @override
-  String toString() => 'Das Zertifikat des Desktops hat sich geändert.';
+  String toString() => 'The desktop TLS certificate has changed.';
 }
 
 class DiscoveredHost {
@@ -90,11 +90,11 @@ class ChatSessionInfo {
   final String preview;
   final String match;
 
-  const ChatSessionInfo({required this.id, this.title = 'Neuer Chat', this.updated = 0, this.preview = '', this.match = ''});
+  const ChatSessionInfo({required this.id, this.title = 'New Chat', this.updated = 0, this.preview = '', this.match = ''});
 
   factory ChatSessionInfo.fromJson(Map<String, dynamic> j) => ChatSessionInfo(
         id: (j['id'] ?? '').toString(),
-        title: (j['title'] ?? 'Neuer Chat').toString(),
+        title: (j['title'] ?? 'New Chat').toString(),
         updated: (j['updated'] is num) ? (j['updated'] as num).toDouble() : 0,
         preview: (j['preview'] ?? '').toString(),
         match: (j['match'] ?? '').toString(),
@@ -129,7 +129,7 @@ class HyprAiState {
     this.history = const [],
     this.models = const {},
     this.sessionId = '',
-    this.sessionTitle = 'Neuer Chat',
+    this.sessionTitle = 'New Chat',
     this.sessions = const [],
   });
 
@@ -176,7 +176,7 @@ class HyprAiState {
       history: _maps(data['history']).map(ChatMessageItem.fromJson).toList(),
       models: models,
       sessionId: (session['id'] ?? '').toString(),
-      sessionTitle: (session['title'] ?? 'Neuer Chat').toString(),
+      sessionTitle: (session['title'] ?? 'New Chat').toString(),
       sessions: ChatSessionInfo.listFrom(data['sessions']),
     );
   }
@@ -504,13 +504,13 @@ class HyprApiClient {
   /// Manually switches to a new IP/URL while staying signed in (verifies the pinned TLS cert).
   Future<Map<String, dynamic>> switchEndpoint(String rawUrl) async {
     final norm = normalizeBaseUrl(rawUrl);
-    if (norm.isEmpty) return {'ok': false, 'error': 'Ungültige Adresse.'};
+    if (norm.isEmpty) return {'ok': false, 'error': 'Invalid address.'};
     final host = await probe(norm, timeout: const Duration(seconds: 3));
-    if (host == null) return {'ok': false, 'error': 'Desktop unter $norm nicht erreichbar.'};
+    if (host == null) return {'ok': false, 'error': 'Desktop unreachable at $norm.'};
     if (session.certPin.isNotEmpty && host.fingerprint != session.certPin) {
       return {
         'ok': false,
-        'error': 'Anderes Zertifikat – das ist ein anderer Desktop. Melde dich ab, um einen anderen Desktop zu verbinden.',
+        'error': 'Different TLS certificate — this is another desktop. Sign out to connect to a different machine.',
       };
     }
     session = session.withActiveUrl(host.baseUrl, extraUrls: host.allUrls);
@@ -553,7 +553,7 @@ class HyprApiClient {
       final res = await request('POST', '/api/v1/auth/login', body: {'username': username.trim(), 'password': password});
       if (res['ok'] == true && res['token'] != null) {
         if (expectedFingerprint.isNotEmpty && lastFingerprint != expectedFingerprint) {
-          return {'ok': false, 'error': 'Zertifikat hat sich während der Anmeldung geändert.'};
+          return {'ok': false, 'error': 'TLS certificate changed during sign-in.'};
         }
         session = session.withActiveUrl(norm, extraUrls: extraUrls).copyWith(
               token: res['token'].toString(),

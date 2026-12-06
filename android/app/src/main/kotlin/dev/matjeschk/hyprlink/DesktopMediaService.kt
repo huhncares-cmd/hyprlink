@@ -56,14 +56,14 @@ class DesktopMediaService : Service() {
         super.onCreate()
         notifications = getSystemService(NotificationManager::class.java)
         notifications.createNotificationChannel(
-            NotificationChannel(CHANNEL_MEDIA, "Desktop-Medien", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "Steuerung der Medienwiedergabe am Laptop"
+            NotificationChannel(CHANNEL_MEDIA, "Desktop Media", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "Controls media playback on your Linux desktop"
                 setShowBadge(false)
             },
         )
         notifications.createNotificationChannel(
-            NotificationChannel(CHANNEL_LINK, "Desktop-Verbindung", NotificationManager.IMPORTANCE_MIN).apply {
-                description = "Hält die Verbindung zum Desktop für Medien-Benachrichtigungen"
+            NotificationChannel(CHANNEL_LINK, "Desktop Connection", NotificationManager.IMPORTANCE_MIN).apply {
+                description = "Keeps the desktop connection active for media & clipboard sync"
                 setShowBadge(false)
             },
         )
@@ -321,18 +321,18 @@ class DesktopMediaService : Service() {
         val builder = Notification.Builder(this, CHANNEL_MEDIA)
             .setSmallIcon(R.drawable.ic_stat_media)
             .setContentTitle(title)
-            .setContentText(listOf(artist, "auf $hostLabel").filter { it.isNotEmpty() }.joinToString(" · "))
+            .setContentText(listOf(artist, "on $hostLabel").filter { it.isNotEmpty() }.joinToString(" · "))
             .setLargeIcon(artBitmap)
             .setContentIntent(openAppIntent())
             .setOngoing(true)
             .setShowWhen(false)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
-            .addAction(action(android.R.drawable.ic_media_previous, "Zurück", ACTION_PREV))
+            .addAction(action(android.R.drawable.ic_media_previous, "Previous", ACTION_PREV))
             .addAction(
                 if (playing) action(android.R.drawable.ic_media_pause, "Pause", ACTION_TOGGLE)
-                else action(android.R.drawable.ic_media_play, "Abspielen", ACTION_TOGGLE),
+                else action(android.R.drawable.ic_media_play, "Play", ACTION_TOGGLE),
             )
-            .addAction(action(android.R.drawable.ic_media_next, "Weiter", ACTION_NEXT))
+            .addAction(action(android.R.drawable.ic_media_next, "Next", ACTION_NEXT))
             .setStyle(Notification.MediaStyle().setMediaSession(session.sessionToken).setShowActionsInCompactView(0, 1, 2))
         notifications.notify(NOTIFICATION_ID, builder.build())
     }
@@ -340,8 +340,8 @@ class DesktopMediaService : Service() {
     private fun idleNotification(online: Boolean = true): Notification =
         Notification.Builder(this, CHANNEL_LINK)
             .setSmallIcon(R.drawable.ic_stat_media)
-            .setContentTitle(if (online) "Verbunden mit $hostLabel" else "$hostLabel nicht erreichbar")
-            .setContentText("Medien-Benachrichtigung aktiv")
+            .setContentTitle(if (online) "Connected to $hostLabel" else "$hostLabel unreachable")
+            .setContentText("Desktop sync active")
             .setContentIntent(openAppIntent())
             .setOngoing(true)
             .setShowWhen(false)

@@ -9,12 +9,46 @@
 </p>
 
 <p align="center">
-  <code>Android</code> · <code>Flutter + Kotlin</code> · <code>TLS-Pinned</code> · <code>No Cloud / No Trackers</code> · <code>MIT</code>
+  <code>Android</code> · <code>F-Droid</code> · <code>Flutter + Kotlin</code> · <code>TLS-Pinned</code> · <code>No Cloud / No Trackers</code> · <code>MIT</code>
 </p>
 
 ---
 
-Direct LAN connection between your Android phone and your Linux desktop. No cloud relay, no proprietary Google Play SDKs, no analytics — just your phone and your PC talking over TLS with hardware-backed 2FA.
+Direct LAN bridge between your Android phone and your Hyprland Linux desktop. No cloud relay, no proprietary Google Play SDKs, no analytics — just your phone and your PC communicating over TLS with hardware-backed biometric 2FA.
+
+> **For the most seamless desktop experience:** Combine HyprLink and [`hyprlink-desktop`](https://github.com/huhncares-cmd/hyprlink-desktop) with [`huhncares-cmd/dotfiles`](https://github.com/huhncares-cmd/dotfiles) for native Quickshell top-bar integration, inline notification replies right on desktop toasts, automatic wallpaper Material-You theme sync across phone and desktop, calendar sync, and the desktop AI sidebar.
+
+## App & Desktop Preview
+
+<table>
+  <tr>
+    <td width="33%" align="center">
+      <img src="assets/screenshots/phone-control.png" alt="HyprLink Control tab with Trackpad and Keyboard">
+      <p><sub>Control · Trackpad &amp; Keyboard</sub></p>
+    </td>
+    <td width="33%" align="center">
+      <img src="assets/screenshots/phone-macropad.png" alt="HyprLink context-aware Macro Pad and Workspaces">
+      <p><sub>Macro Pad · Workspaces &amp; Media</sub></p>
+    </td>
+    <td width="33%" align="center">
+      <img src="assets/screenshots/phone-pc.png" alt="HyprLink PC tab with Biometric Vault and Quick Actions">
+      <p><sub>PC · Biometric Vault &amp; Quick Actions</sub></p>
+    </td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td width="54%" valign="top">
+      <img src="assets/screenshots/desktop-gui.png" alt="Standalone hyprlink-desktop GTK4/Libadwaita app">
+      <p align="center"><sub>Standalone Linux desktop app (<code>hyprlink gui</code>)</sub></p>
+    </td>
+    <td width="46%" valign="top">
+      <img src="assets/screenshots/desktop-notification.png" alt="Android notification mirrored to desktop with clickable actions">
+      <p align="center"><sub>Mirrored Android notifications with quick actions, inline reply &amp; 2FA OTP copy</sub></p>
+    </td>
+  </tr>
+</table>
 
 ## How it connects
 
@@ -31,70 +65,45 @@ sequenceDiagram
     PC-->>Phone: Short-lived Vault Token
 ```
 
-## Desktop integration preview
-
-<table>
-  <tr>
-    <td width="55%" valign="top">
-      <img src="assets/screenshots/desktop-notification.png" alt="Android notification mirrored to desktop with clickable actions">
-      <p align="center"><sub>Android notifications mirrored to Linux with clickable quick actions (open via scrcpy, inline reply, mark as read, copy 2FA OTP)</sub></p>
-    </td>
-    <td width="45%" valign="top">
-      <img src="assets/screenshots/desktop-panel.png" alt="Optional Quickshell desktop panel controlling HyprLink">
-      <p align="center"><sub>Optional desktop shell integration (status, AI tab toggle, file/clipboard push, scrcpy)</sub></p>
-    </td>
-  </tr>
-</table>
-
 ## Features
 
 | Tab / Module | Capabilities |
 |---|---|
-| **Steuerung (Control)** | Touchpad (tap, double-tap, drag, two-finger scroll), keyboard input, media & PipeWire volume controls, display brightness, workspace switcher, and context-aware **Makro-Pad** (auto-switches between Code, Browser, Presentation, Terminal, Media + custom macros) |
-| **Live-Screen & Audio** | Low-latency MJPEG desktop stream with direct touch-to-click/drag, multi-monitor picker, and live PipeWire desktop audio playback |
-| **Dateien & Zwischenablage** | Bidirectional live text clipboard sync (including background PC → Phone sync), opt-in automatic image/file clipboard sync, clipboard history, Android Share Sheet → `~/Downloads/HyprLink`, and scoped desktop file browser with direct open-on-phone |
-| **PC (Terminal & Windows)** | Real interactive login shell (`xterm` + PTY) surviving disconnects, Hyprland window focus/move/float/close, and process monitor |
-| **Background Services** | Native Android media lock-screen notification mirroring desktop MPRIS playback; optional notification listener forwarding phone notifications + quick actions + 2FA OTPs to the desktop |
-| **Optional Assistent Tab** | Automatically shown when enabled on the desktop (`capabilities.ai = true`), and completely hidden on standalone desktops without an AI backend |
+| **Control** | Trackpad (tap, double-tap, drag, scroll strip), keyboard input, media & PipeWire volume controls, display brightness, workspace switcher, and context-aware **Macro Pad** (auto-switches between Code, Browser, Slides, Terminal, Media + custom macros) |
+| **Live Screen & Audio** | Low-latency MJPEG desktop stream with direct touch-to-click/drag, multi-monitor picker, and live PipeWire desktop audio playback |
+| **Files & Clipboard** | Bidirectional live text clipboard sync (including background PC → Phone sync), toggleable image/file clipboard auto-sync, clipboard history, Android Share Sheet → `~/Downloads/HyprLink`, and scoped desktop file browser with direct open-on-phone |
+| **PC (Terminal & Windows)** | Interactive login shell (`xterm` + PTY) surviving disconnects, Hyprland window focus/move/close, process monitor, and 1-tap `scrcpy` phone screen mirroring on PC |
+| **Background Services** | Native Android lock-screen media controls mirroring desktop MPRIS playback, plus phone notification mirroring with direct replies, quick actions, and automatic 2FA OTP extraction |
+| **Assistant Tab** | Hidden by default on standalone setups; automatically appears when enabled on the desktop via [`hyprlink-desktop`](https://github.com/huhncares-cmd/hyprlink-desktop) + [`dotfiles`](https://github.com/huhncares-cmd/dotfiles) |
 
 ## Security model
 
 1. **HTTPS with Certificate Pinning (TOFU)**: Every request uses TLS against the desktop's self-signed EC P-256 certificate. The SHA-256 fingerprint is pinned on first login; if your desktop's IP changes on another Wi-Fi, HyprLink roams automatically and rejects mismatched certificates.
 2. **Linux Account Login (PAM)**: Authenticates against your Linux user account and stores session tokens encrypted via Android Keystore.
-3. **Hardware-Backed Biometric Vault**: Terminal, file manager, live screen/audio, process control, and the optional AI tab are gated by a non-exportable EC P-256 key inside Android Keystore (requiring fingerprint or device lock). Pairing must be explicitly approved on the desktop with a 6-digit verification code.
+3. **Hardware-Backed Biometric Vault**: Terminal, file manager, live screen/audio, process control, and the Assistant tab are gated by a non-exportable EC P-256 key inside Android Keystore (requiring fingerprint or screen lock). Pairing must be explicitly approved on the desktop with a 6-digit verification code.
 
 ## Quick start
 
-### 1. Start the desktop daemon
-
-Install [`hyprlink-desktop`](https://github.com/huhncares-cmd/hyprlink-desktop) on your Linux machine:
+### 1. Install the desktop daemon on Arch Linux
 
 ```bash
-yay -S hyprlink-desktop-git
+yay -S hyprlink-desktop
 systemctl --user enable --now hyprlink.service
 ```
 
-### 2. Install the Android app
+Launch **HyprLink** from your app menu (or run `hyprlink gui`) to inspect the TLS fingerprint and manage paired devices.
 
-Download the release APK or build from source:
+### 2. Install HyprLink on Android
 
-```bash
-flutter pub get
-flutter build apk --release
-# Output: build/app/outputs/flutter-apk/app-release.apk
-```
+Install **HyprLink** from **F-Droid**, open it on the same Wi-Fi network, and sign in with your Linux account. Verify the TLS SHA-256 fingerprint shown during login against `hyprlink gui` or `hyprlink status`.
 
-Open HyprLink on your phone — it discovers your desktop automatically over LAN UDP broadcast (`:8766`). Verify the TLS fingerprint shown during login against `hyprlink status`.
+## Android permissions
 
-## Dependencies & permissions
-
-- **Dart packages**: `flutter`, `cupertino_icons`, `xterm` only (zero trackers, zero Google Play Services).
-- **Android permissions**:
-  - `INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE` — local LAN connection & discovery
-  - `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_CONNECTED_DEVICE`, `POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED` — desktop media notification & background clipboard sync
-  - `BIND_NOTIFICATION_LISTENER_SERVICE` *(optional)* — mirror phone notifications and quick actions to the desktop
-  - `USE_BIOMETRIC` — hardware-backed vault unlock
+- `INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE` — local LAN connection & discovery
+- `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_CONNECTED_DEVICE`, `POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED` — desktop media notification & background clipboard sync
+- `BIND_NOTIFICATION_LISTENER_SERVICE` — mirror phone notifications, inline replies, and 2FA OTPs to the desktop
+- `USE_BIOMETRIC` — hardware-backed vault unlock
 
 ## License
 
-MIT
+[MIT](LICENSE)

@@ -270,20 +270,20 @@ class MainActivity : FlutterActivity() {
                     }
                     "voiceRecognize" -> {
                         if (pendingVoiceResult != null) {
-                            result.error("BUSY", "Spracheingabe läuft bereits", null)
+                            result.error("BUSY", "Voice input already active", null)
                             return@setMethodCallHandler
                         }
                         val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                             putExtra(RecognizerIntent.EXTRA_LANGUAGE, java.util.Locale.getDefault())
-                            putExtra(RecognizerIntent.EXTRA_PROMPT, "Sprich mit deinem Desktop-Assistenten…")
+                            putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to your desktop assistant…")
                         }
                         try {
                             pendingVoiceResult = result
                             startActivityForResult(speechIntent, voiceRequestCode)
                         } catch (e: Exception) {
                             pendingVoiceResult = null
-                            result.error("UNAVAILABLE", "Keine Spracherkennung installiert", null)
+                            result.error("UNAVAILABLE", "No speech recognition installed", null)
                         }
                     }
                     "startDesktopAudio" -> {
@@ -524,7 +524,7 @@ class MainActivity : FlutterActivity() {
                     setDataAndType(uri, "*/*")
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
-                startActivity(Intent.createChooser(fallback, "Öffnen mit"))
+                startActivity(Intent.createChooser(fallback, "Open with"))
             }
             true
         } catch (_: Exception) {

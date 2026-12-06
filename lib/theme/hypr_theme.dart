@@ -113,7 +113,7 @@ class HyprTheme {
     'openai_oauth': 'ChatGPT',
     'openai_api': 'OpenAI',
     'gemini_api': 'Gemini',
-    'custom': 'Eigene API',
+    'custom': 'Custom API',
   };
 
   static ThemeData buildTheme([HyprPalette? customPalette]) {

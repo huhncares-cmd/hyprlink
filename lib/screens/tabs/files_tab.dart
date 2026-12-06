@@ -78,11 +78,11 @@ class FilesTabState extends State<FilesTab> {
       if ((kind == 'image' || kind == 'file') && (item['media_id'] ?? '').toString().isNotEmpty) {
         final mediaId = item['media_id'].toString();
         final filename = (item['filename'] ?? (kind == 'image' ? 'clipboard.png' : 'clipboard.bin')).toString();
-        toast(context, 'Lade „$filename“…');
+        toast(context, 'Downloading "$filename"…');
         final bytes = await s.api.downloadClipboardMedia(mediaId);
         if (!mounted) return;
         if (bytes == null || bytes.isEmpty) {
-          toast(context, 'Konnte „$filename“ nicht laden');
+          toast(context, 'Could not download "$filename"');
           return;
         }
         s.rememberSyncedClip('media:$mediaId');
@@ -91,9 +91,9 @@ class FilesTabState extends State<FilesTab> {
         ScaffoldMessenger.of(context)
           ..clearSnackBars()
           ..showSnackBar(SnackBar(
-            content: Text(ok ? '${kind == 'image' ? 'Bild' : 'Datei'} in Zwischenablage: $filename' : 'Kopieren fehlgeschlagen'),
+            content: Text(ok ? '${kind == 'image' ? 'Image' : 'File'} copied to clipboard: $filename' : 'Copy failed'),
             action: SnackBarAction(
-              label: 'Öffnen',
+              label: 'Open',
               onPressed: () => Native.openFileOnPhone(filename, bytes),
             ),
           ));
@@ -101,7 +101,7 @@ class FilesTabState extends State<FilesTab> {
       }
       final text = (res['text'] ?? '').toString();
       if (text.trim().isEmpty) {
-        toast(context, 'Zwischenablage am Desktop ist leer');
+        toast(context, 'Desktop clipboard is empty');
         return;
       }
       s.rememberSyncedClip(text);
@@ -109,10 +109,10 @@ class FilesTabState extends State<FilesTab> {
       if (mounted) {
         final preview = text.trim().replaceAll(RegExp(r'\s+'), ' ');
         final short = preview.length > 36 ? '${preview.substring(0, 36)}…' : preview;
-        toast(context, ok ? 'Übernommen: „$short“' : 'Konnte nicht in die Zwischenablage kopieren');
+        toast(context, ok ? 'Copied: "$short"' : 'Could not copy to clipboard');
       }
     } catch (e) {
-      if (mounted) toast(context, 'Fehler beim Abrufen: $e');
+      if (mounted) toast(context, 'Fetch error: $e');
     }
   }
 
@@ -123,14 +123,14 @@ class FilesTabState extends State<FilesTab> {
       if (kind == 'image' || kind == 'file') {
         final bytes = item['bytes'];
         if (bytes is! Uint8List || bytes.isEmpty) {
-          if (mounted) toast(context, 'Zwischenablage am Handy ist leer');
+          if (mounted) toast(context, 'Phone clipboard is empty');
           return;
         }
         final filename = (item['filename'] ?? (kind == 'image' ? 'clipboard.png' : 'clipboard.bin')).toString();
         final mime = (item['mime'] ?? 'application/octet-stream').toString();
         final sig = (item['sig'] ?? '').toString();
         if (sig.isNotEmpty) s.rememberSyncedClip(sig);
-        if (mounted) toast(context, 'Sende „$filename“…');
+        if (mounted) toast(context, 'Sending "$filename"…');
         final res = await s.api.sendClipboardMedia(filename, mime, bytes, notify: true);
         if (!mounted) return;
         if (res['history'] is List) {
@@ -139,13 +139,13 @@ class FilesTabState extends State<FilesTab> {
           await loadClipboard();
         }
         if (mounted) {
-          toast(context, res['ok'] == true ? '„$filename“ im PC-Clipboard (Strg+V)' : 'Senden fehlgeschlagen: ${res['error'] ?? ''}');
+          toast(context, res['ok'] == true ? '"$filename" in PC clipboard (Ctrl+V)' : 'Send failed: ${res['error'] ?? ''}');
         }
         return;
       }
       final text = (item['text'] ?? '').toString();
       if (text.trim().isEmpty) {
-        if (mounted) toast(context, 'Zwischenablage am Handy ist leer');
+        if (mounted) toast(context, 'Phone clipboard is empty');
         return;
       }
       s.rememberSyncedClip(text);
@@ -157,10 +157,10 @@ class FilesTabState extends State<FilesTab> {
         await loadClipboard();
       }
       if (mounted) {
-        toast(context, res['ok'] == true ? 'An den PC gesendet' : 'Senden fehlgeschlagen: ${res['error'] ?? ''}');
+        toast(context, res['ok'] == true ? 'Sent to PC' : 'Send failed: ${res['error'] ?? ''}');
       }
     } catch (e) {
-      if (mounted) toast(context, 'Fehler beim Senden: $e');
+      if (mounted) toast(context, 'Send error: $e');
     }
   }
 
@@ -171,7 +171,7 @@ class FilesTabState extends State<FilesTab> {
     final res = await s.api.shareToDesktop(filename: file.name, bytes: file.bytes, open: open);
     if (!mounted) return;
     setState(() => _uploading = false);
-    toast(context, res['ok'] == true ? '„${file.name}“ liegt in ~/Downloads/HyprLink' : 'Senden fehlgeschlagen: ${res['error']}');
+    toast(context, res['ok'] == true ? '"${file.name}" saved to ~/Downloads/HyprLink' : 'Send failed: ${res['error']}');
   }
 
   Future<void> openDir(String dir) async {
@@ -187,33 +187,33 @@ class FilesTabState extends State<FilesTab> {
   }
 
   Future<void> _openOnPhone(Map<String, dynamic> f) async {
-    final name = (f['name'] ?? 'datei').toString();
-    toast(context, 'Öffne „$name“…');
+    final name = (f['name'] ?? 'file').toString();
+    toast(context, 'Opening "$name"…');
     final bytes = await s.api.downloadFile((f['path'] ?? '').toString());
     if (!mounted) return;
-    if (bytes == null) return toast(context, 'Laden fehlgeschlagen');
+    if (bytes == null) return toast(context, 'Download failed');
     final opened = await Native.openFileOnPhone(name, bytes);
     if (!mounted) return;
     if (!opened) {
       final saved = await Native.saveToDownloads(name, bytes);
-      if (mounted) toast(context, 'Keine App gefunden – gespeichert: ${saved ?? name}');
+      if (mounted) toast(context, 'No app found — saved: ${saved ?? name}');
     }
   }
 
   Future<void> _download(Map<String, dynamic> f) async {
-    final name = (f['name'] ?? 'datei').toString();
-    toast(context, 'Lade „$name“…');
+    final name = (f['name'] ?? 'file').toString();
+    toast(context, 'Downloading "$name"…');
     final bytes = await s.api.downloadFile((f['path'] ?? '').toString());
     if (!mounted) return;
-    if (bytes == null) return toast(context, 'Download fehlgeschlagen');
+    if (bytes == null) return toast(context, 'Download failed');
     final saved = await Native.saveToDownloads(name, bytes);
     if (!mounted) return;
     ScaffoldMessenger.of(context)
       ..clearSnackBars()
       ..showSnackBar(SnackBar(
-        content: Text('Gespeichert: ${saved ?? name}'),
+        content: Text('Saved: ${saved ?? name}'),
         action: SnackBarAction(
-          label: 'Öffnen',
+          label: 'Open',
           onPressed: () => Native.openFileOnPhone(name, bytes),
         ),
       ));
@@ -233,25 +233,25 @@ class FilesTabState extends State<FilesTab> {
             listenable: s,
             builder: (context, _) => Section(
               icon: Icons.content_paste_rounded,
-              title: 'Zwischenablage',
+              title: 'Clipboard',
               subtitle: s.autoClipboardSync
-                  ? (s.autoClipboardMediaSync ? 'Auto-Sync: Text & Bilder aktiv' : 'Auto-Sync: Text · Bilder nur manuell')
-                  : (s.autoClipboardMediaSync ? 'Auto-Sync: nur Bilder aktiv' : 'Manuell · Tippen kopiert auf beide'),
+                  ? (s.autoClipboardMediaSync ? 'Auto-sync: text & images on' : 'Auto-sync: text · images manual')
+                  : (s.autoClipboardMediaSync ? 'Auto-sync: images only' : 'Manual · tap copies to both'),
               actions: [
-                if (_clips.isNotEmpty) SmallIconButton(Icons.clear_all_rounded, tooltip: 'Leeren', onPressed: () => _clipAction('clear')),
+                if (_clips.isNotEmpty) SmallIconButton(Icons.clear_all_rounded, tooltip: 'Clear', onPressed: () => _clipAction('clear')),
               ],
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Wrap(spacing: 8, runSpacing: 6, children: [
                     OptionChip(
-                      label: 'Text auto',
+                      label: 'Auto text',
                       icon: Icons.sync_rounded,
                       selected: s.autoClipboardSync,
                       onChanged: (v) => s.setAutoClipboardSync(v),
                     ),
                     OptionChip(
-                      label: 'Bilder auto',
+                      label: 'Auto images',
                       icon: Icons.image_outlined,
                       selected: s.autoClipboardMediaSync,
                       onChanged: (v) => s.setAutoClipboardMediaSync(v),
@@ -264,7 +264,7 @@ class FilesTabState extends State<FilesTab> {
                         style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46)),
                         onPressed: _pullClipboard,
                         icon: Icon(Icons.download_rounded, size: 18, color: HyprTheme.accent),
-                        label: const Text('Vom PC'),
+                        label: const Text('From PC'),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -273,7 +273,7 @@ class FilesTabState extends State<FilesTab> {
                         style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46)),
                         onPressed: _pushClipboard,
                         icon: Icon(Icons.upload_rounded, size: 18, color: HyprTheme.accent),
-                        label: const Text('An den PC'),
+                        label: const Text('To PC'),
                       ),
                     ),
                   ]),
@@ -301,7 +301,7 @@ class FilesTabState extends State<FilesTab> {
                       title: Text((c['filename'] ?? c['text'] ?? '').toString().replaceAll(RegExp(r'\s+'), ' '),
                           maxLines: 1, overflow: TextOverflow.ellipsis),
                       subtitle: (c['kind'] == 'image' || c['kind'] == 'file') && c['size'] is num
-                          ? Text('${c['kind'] == 'image' ? 'Bild' : 'Datei'} · ${formatBytes(c['size'] as num)}',
+                          ? Text('${c['kind'] == 'image' ? 'Image' : 'File'} · ${formatBytes(c['size'] as num)}',
                               style: TextStyle(fontSize: 11, color: HyprTheme.textMuted))
                           : null,
                       trailing: PopupMenuButton<String>(
@@ -313,14 +313,14 @@ class FilesTabState extends State<FilesTab> {
                               child: Row(children: [
                                 Icon(Icons.push_pin_outlined, size: 18, color: HyprTheme.textSecondary),
                                 const SizedBox(width: 12),
-                                Text(c['pinned'] == true ? 'Lösen' : 'Anheften'),
+                                Text(c['pinned'] == true ? 'Unpin' : 'Pin'),
                               ])),
                           PopupMenuItem(
                               value: 'delete',
                               child: Row(children: [
                                 Icon(Icons.delete_outline_rounded, size: 18, color: HyprTheme.danger),
                                 const SizedBox(width: 12),
-                                Text('Löschen', style: TextStyle(color: HyprTheme.danger)),
+                                Text('Delete', style: TextStyle(color: HyprTheme.danger)),
                               ])),
                         ],
                       ),
@@ -332,7 +332,7 @@ class FilesTabState extends State<FilesTab> {
                           final bytes = await s.api.downloadClipboardMedia(mediaId);
                           if (!context.mounted) return;
                           if (bytes == null || bytes.isEmpty) {
-                            toast(context, 'Medium nicht mehr im Cache');
+                            toast(context, 'Media no longer cached');
                             return;
                           }
                           s.rememberSyncedClip('media:$mediaId');
@@ -341,9 +341,9 @@ class FilesTabState extends State<FilesTab> {
                           ScaffoldMessenger.of(context)
                             ..clearSnackBars()
                             ..showSnackBar(SnackBar(
-                              content: Text('In Zwischenablage: $filename'),
+                              content: Text('Copied to clipboard: $filename'),
                               action: SnackBarAction(
-                                label: 'Öffnen',
+                                label: 'Open',
                                 onPressed: () => Native.openFileOnPhone(filename, bytes),
                               ),
                             ));
@@ -353,7 +353,7 @@ class FilesTabState extends State<FilesTab> {
                         s.rememberSyncedClip(text);
                         await Native.setClipboard(text);
                         await s.api.sendClipboard(text, notify: false);
-                        if (context.mounted) toast(context, 'Kopiert (Handy & PC)');
+                        if (context.mounted) toast(context, 'Copied (phone & PC)');
                       },
                     ),
                   if (_clips.length > 3)
@@ -361,7 +361,7 @@ class FilesTabState extends State<FilesTab> {
                       child: TextButton.icon(
                         onPressed: () => setState(() => _clipsExpanded = !_clipsExpanded),
                         icon: Icon(_clipsExpanded ? Icons.expand_less_rounded : Icons.expand_more_rounded, size: 20),
-                        label: Text(_clipsExpanded ? 'Weniger anzeigen' : '${(_clips.length - 3).clamp(0, 12)} weitere anzeigen'),
+                        label: Text(_clipsExpanded ? 'Show less' : 'Show ${(_clips.length - 3).clamp(0, 12)} more'),
                       ),
                     ),
                 ],
@@ -372,8 +372,8 @@ class FilesTabState extends State<FilesTab> {
           Section(
             icon: Icons.upload_file_rounded,
             tint: HyprTheme.accentCyan,
-            title: 'Datei an den PC',
-            subtitle: 'Landet in ~/Downloads/HyprLink',
+            title: 'Send File to PC',
+            subtitle: 'Saved to ~/Downloads/HyprLink',
             child: Row(children: [
               Expanded(
                 child: FilledButton.icon(
@@ -382,7 +382,7 @@ class FilesTabState extends State<FilesTab> {
                   icon: _uploading
                       ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
                       : const Icon(Icons.attach_file_rounded, size: 18),
-                  label: Text(_uploading ? 'Sende…' : 'Datei wählen'),
+                  label: Text(_uploading ? 'Sending…' : 'Pick file'),
                 ),
               ),
               const SizedBox(width: 8),
@@ -391,7 +391,7 @@ class FilesTabState extends State<FilesTab> {
                   style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46)),
                   onPressed: _uploading ? null : () => _sendFile(open: true),
                   icon: Icon(Icons.open_in_new_rounded, size: 18, color: HyprTheme.accent),
-                  label: const Text('Am PC öffnen'),
+                  label: const Text('Open on PC'),
                 ),
               ),
             ]),
@@ -401,7 +401,7 @@ class FilesTabState extends State<FilesTab> {
             listenable: s,
             builder: (context, _) => VaultGate(
               state: s,
-              purpose: 'Der Zugriff auf die Dateien des Desktops ist zusätzlich geschützt.',
+              purpose: 'Access to your desktop files requires biometric vault unlock.',
               child: _browser(),
             ),
           ),
@@ -417,10 +417,10 @@ class FilesTabState extends State<FilesTab> {
       icon: Icons.folder_open_rounded,
       tint: HyprTheme.warning,
       title: label(_dir).isEmpty ? 'Desktop' : label(_dir),
-      subtitle: '${_dirs.length} Ordner · ${_files.length} Dateien',
+      subtitle: '${_dirs.length} folders · ${_files.length} files',
       actions: [
-        SmallIconButton(Icons.arrow_upward_rounded, tooltip: 'Übergeordneter Ordner', onPressed: _parent.isEmpty ? null : () => openDir(_parent)),
-        SmallIconButton(Icons.lock_outline_rounded, tooltip: 'Sperren', onPressed: () async {
+        SmallIconButton(Icons.arrow_upward_rounded, tooltip: 'Parent folder', onPressed: _parent.isEmpty ? null : () => openDir(_parent)),
+        SmallIconButton(Icons.lock_outline_rounded, tooltip: 'Lock', onPressed: () async {
           await s.api.lockVault();
           s.setVault(false);
         }),
@@ -433,13 +433,13 @@ class FilesTabState extends State<FilesTab> {
               ('Home', '~', Icons.home_rounded),
               ('Downloads', '~/Downloads', Icons.download_rounded),
               ('HyprLink', '~/Downloads/HyprLink', Icons.phone_android_rounded),
-              ('Dokumente', '~/Documents', Icons.description_rounded),
-              ('Bilder', '~/Pictures', Icons.image_rounded),
+              ('Documents', '~/Documents', Icons.description_rounded),
+              ('Pictures', '~/Pictures', Icons.image_rounded),
             ])
               KeyChip(q.$1, icon: q.$3, mono: false, onTap: () => openDir(q.$2)),
           ]),
           const SizedBox(height: 8),
-          if (_dirs.isEmpty && _files.isEmpty) const Hint('Ordner ist leer'),
+          if (_dirs.isEmpty && _files.isEmpty) const Hint('Folder is empty'),
           for (final d in _dirs)
             ListTile(
               dense: true,
@@ -456,8 +456,8 @@ class FilesTabState extends State<FilesTab> {
               title: Text((f['name'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
               subtitle: Text(formatBytes((f['size'] as num?) ?? 0), style: TextStyle(fontSize: 12, color: HyprTheme.textMuted)),
               trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                SmallIconButton(Icons.desktop_windows_rounded, tooltip: 'Am PC öffnen', onPressed: () => s.api.openOnDesktop((f['path'] ?? '').toString())),
-                SmallIconButton(Icons.download_rounded, tooltip: 'Speichern', onPressed: () => _download(f)),
+                SmallIconButton(Icons.desktop_windows_rounded, tooltip: 'Open on PC', onPressed: () => s.api.openOnDesktop((f['path'] ?? '').toString())),
+                SmallIconButton(Icons.download_rounded, tooltip: 'Save', onPressed: () => _download(f)),
               ]),
               onTap: () => _openOnPhone(f),
             ),

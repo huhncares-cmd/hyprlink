@@ -73,7 +73,7 @@ class _VaultGateState extends State<VaultGate> {
       final phone = await Native.phoneStatus();
       final name = (phone['model'] ?? 'Smartphone').toString();
       final res = await s.api.requestPairing(name, publicKey);
-      if (res['ok'] != true) return _fail((res['error'] ?? 'Kopplung fehlgeschlagen').toString());
+      if (res['ok'] != true) return _fail((res['error'] ?? 'Pairing failed').toString());
       setState(() {
         _pairRequest = res['request_id'].toString();
         _pairCode = res['code'].toString();
@@ -83,7 +83,7 @@ class _VaultGateState extends State<VaultGate> {
     } on DeviceKeyException catch (e) {
       _fail(e.message);
     } catch (e) {
-      _fail('Kopplung fehlgeschlagen: $e');
+      _fail('Pairing failed: $e');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -104,7 +104,7 @@ class _VaultGateState extends State<VaultGate> {
       await _unlock(); // first unlock right away
     } else {
       await DeviceKey.clear();
-      _fail(status == 'denied' ? 'Am PC abgelehnt.' : 'Anfrage abgelaufen – bitte erneut koppeln.');
+      _fail(status == 'denied' ? 'Denied on PC.' : 'Request expired — please pair again.');
     }
   }
 
@@ -128,9 +128,9 @@ class _VaultGateState extends State<VaultGate> {
       final challenge = await s.api.vaultChallenge(deviceId);
       if (challenge['device_unknown'] == true) {
         await DeviceKey.clear();
-        return _fail('Dieses Handy ist am PC nicht mehr gekoppelt – bitte neu koppeln.');
+        return _fail('This phone is no longer paired with the PC — please pair again.');
       }
-      if (challenge['ok'] != true) return _fail((challenge['error'] ?? 'Desktop nicht erreichbar').toString());
+      if (challenge['ok'] != true) return _fail((challenge['error'] ?? 'Desktop unreachable').toString());
       final signature = await DeviceKey.sign(challenge['nonce'].toString());
       if (signature == null) return; // cancelled
       final res = await s.api.unlockVault(deviceId, challenge['challenge_id'].toString(), signature);
@@ -138,13 +138,13 @@ class _VaultGateState extends State<VaultGate> {
         s.setVault(true);
       } else {
         if (res['device_unknown'] == true) await DeviceKey.clear();
-        _fail((res['error'] ?? 'Entsperren fehlgeschlagen').toString());
+        _fail((res['error'] ?? 'Unlock failed').toString());
       }
     } on DeviceKeyException catch (e) {
       if (e.invalidated) await DeviceKey.clear();
       _fail(e.message);
     } catch (e) {
-      _fail('Entsperren fehlgeschlagen: $e');
+      _fail('Unlock failed: $e');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -154,14 +154,14 @@ class _VaultGateState extends State<VaultGate> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Kopplung aufheben?'),
-        content: const Text('Der Geräteschlüssel wird gelöscht und am PC entfernt. Danach musst du das Handy neu koppeln.'),
+        title: const Text('Unpair device?'),
+        content: const Text('The hardware device key will be deleted and removed from the PC. You will need to pair again afterwards.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Abbrechen')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: HyprTheme.danger),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Aufheben'),
+            child: const Text('Unpair'),
           ),
         ],
       ),
@@ -182,17 +182,17 @@ class _VaultGateState extends State<VaultGate> {
     return Section(
       icon: waiting ? Icons.phonelink_lock_rounded : (_status.paired ? Icons.lock_rounded : Icons.phonelink_setup_rounded),
       tint: HyprTheme.warning,
-      title: waiting ? 'Am PC bestätigen' : (_status.paired ? 'Gesperrt' : 'Handy koppeln'),
-      subtitle: waiting ? 'Code im Power-Menü vergleichen' : (_status.paired ? 'Mit Fingerabdruck entsperren' : 'Einmalig, danach per Fingerabdruck'),
+      title: waiting ? 'Confirm on PC' : (_status.paired ? 'Locked' : 'Pair Phone'),
+      subtitle: waiting ? 'Compare the pairing code on your desktop' : (_status.paired ? 'Unlock with biometrics' : 'One-time setup, then unlock with fingerprint'),
       actions: [
-        if (_status.paired && !waiting) SmallIconButton(Icons.link_off_rounded, tooltip: 'Kopplung aufheben', onPressed: _busy ? null : _unpair),
+        if (_status.paired && !waiting) SmallIconButton(Icons.link_off_rounded, tooltip: 'Unpair', onPressed: _busy ? null : _unpair),
       ],
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text(widget.purpose, style: TextStyle(fontSize: 13, height: 1.35, color: HyprTheme.textMuted)),
         const SizedBox(height: 14),
         if (!_status.available)
-          _note(Icons.fingerprint_rounded, 'Richte am Handy eine Displaysperre oder einen Fingerabdruck ein – '
-              'der Geräteschlüssel lässt sich nur damit benutzen.')
+          _note(Icons.fingerprint_rounded, 'Set up a screen lock or fingerprint on your phone — '
+              'the hardware device key requires biometric authentication.')
         else if (waiting)
           _waiting()
         else if (_status.paired)
@@ -200,18 +200,18 @@ class _VaultGateState extends State<VaultGate> {
             onPressed: _busy ? null : _unlock,
             style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
             icon: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.fingerprint_rounded),
-            label: const Text('Entsperren'),
+            label: const Text('Unlock'),
           )
         else ...[
-          _step('1', 'Handy erzeugt einen eigenen Schlüssel im Sicherheitschip.'),
-          _step('2', 'Am PC öffnet sich das Power-Menü mit einem Code.'),
-          _step('3', 'Stimmt der Code überein, dort auf „Erlauben“ klicken.'),
+          _step('1', 'Phone generates a hardware-backed ECDSA key in Android Keystore.'),
+          _step('2', 'A pairing prompt with a 6-digit code appears on your desktop.'),
+          _step('3', 'Verify the code matches and click "Approve" on your desktop.'),
           const SizedBox(height: 12),
           FilledButton.icon(
             onPressed: _busy ? null : _startPairing,
             style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
             icon: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.link_rounded),
-            label: const Text('Mit diesem PC koppeln'),
+            label: const Text('Pair with this PC'),
           ),
         ],
         if (_error.isNotEmpty)
@@ -246,12 +246,12 @@ class _VaultGateState extends State<VaultGate> {
           Row(mainAxisAlignment: MainAxisAlignment.center, children: [
             SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: HyprTheme.accent)),
             const SizedBox(width: 10),
-            Text('Warte auf Bestätigung am PC…', style: TextStyle(fontSize: 13, height: 1.0, color: HyprTheme.textSecondary)),
+            Text('Waiting for approval on PC…', style: TextStyle(fontSize: 13, height: 1.0, color: HyprTheme.textSecondary)),
           ]),
         ]),
       ),
       const SizedBox(height: 10),
-      TextButton.icon(onPressed: _cancelPairing, icon: const Icon(Icons.close_rounded, size: 18), label: const Text('Abbrechen')),
+      TextButton.icon(onPressed: _cancelPairing, icon: const Icon(Icons.close_rounded, size: 18), label: const Text('Cancel')),
     ]);
   }
 

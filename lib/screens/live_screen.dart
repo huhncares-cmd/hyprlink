@@ -156,7 +156,7 @@ class _LiveScreenState extends State<LiveScreen> {
     setState(() => _audioOn = ok);
     if (!ok) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Desktop-Audio konnte nicht gestartet werden (Vault entsperrt?)')),
+        const SnackBar(content: Text('Could not start desktop audio (is the vault unlocked?)')),
       );
     }
   }
@@ -240,7 +240,7 @@ class _LiveScreenState extends State<LiveScreen> {
           TextField(
             controller: ctrl,
             autofocus: true,
-            decoration: const InputDecoration(hintText: 'Text an den Desktop senden'),
+            decoration: const InputDecoration(hintText: 'Send text to desktop'),
             onSubmitted: (t) {
               api.sendKeyboard(text: t, enter: true);
               ctrl.clear();
@@ -249,7 +249,7 @@ class _LiveScreenState extends State<LiveScreen> {
           const SizedBox(height: 10),
           Wrap(spacing: 8, runSpacing: 8, children: [
             for (final k in const [
-              ('Senden', ''),
+              ('Send', ''),
               ('⏎', 'enter'),
               ('⌫', 'backspace'),
               ('Esc', 'esc'),
@@ -290,7 +290,7 @@ class _LiveScreenState extends State<LiveScreen> {
             maxScale: 5,
             child: Center(
               child: _frame == null
-                  ? Text(_failed ? 'Kein Bild – Verbindung prüfen' : 'Verbinde Live-Stream …',
+                  ? Text(_failed ? 'No frame — check connection' : 'Connecting live stream…',
                       style: const TextStyle(color: Colors.white54))
                   : AspectRatio(
                       aspectRatio: _aspect,
@@ -368,7 +368,7 @@ class _LiveScreenState extends State<LiveScreen> {
                       Padding(
                         padding: const EdgeInsets.only(right: 6),
                         child: ChoiceChip(
-                          label: Text(o == 'focused' ? 'Aktiv' : o == 'all' ? 'Alle' : o),
+                          label: Text(o == 'focused' ? 'Active' : o == 'all' ? 'All' : o),
                           selected: _output == o,
                           onSelected: (_) => _selectOutput(o),
                           visualDensity: VisualDensity.compact,

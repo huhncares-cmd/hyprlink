@@ -133,13 +133,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         builder: (ctx, setSheet) => Padding(
           padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.viewInsetsOf(ctx).bottom + 20),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text('An ${widget.api.hostname} senden', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: HyprTheme.textPrimary)),
+            Text('Send to ${widget.api.hostname}', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: HyprTheme.textPrimary)),
             const SizedBox(height: 10),
             if (text.isNotEmpty) Text(text, maxLines: 4, overflow: TextOverflow.ellipsis, style: TextStyle(color: HyprTheme.textSecondary)),
-            if (bytes != null) Text('${filename ?? 'Datei'} · ${formatBytes(bytes.length)}', style: TextStyle(color: HyprTheme.textSecondary)),
+            if (bytes != null) Text('${filename ?? 'File'} · ${formatBytes(bytes.length)}', style: TextStyle(color: HyprTheme.textSecondary)),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('Am PC öffnen'),
+              title: const Text('Open on PC'),
               value: open,
               onChanged: (v) => setSheet(() => open = v),
             ),
@@ -150,10 +150,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       setSheet(() => sending = true);
                       final res = await widget.api.shareToDesktop(text: text, subject: subject, filename: filename, bytes: bytes, open: open);
                       if (ctx.mounted) Navigator.pop(ctx);
-                      if (mounted) toast(context, res['ok'] == true ? 'An den PC gesendet' : 'Senden fehlgeschlagen');
+                      if (mounted) toast(context, res['ok'] == true ? 'Sent to PC' : 'Send failed');
                     },
               style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-              child: Text(sending ? 'Sende…' : 'Senden'),
+              child: Text(sending ? 'Sending…' : 'Send'),
             ),
           ]),
         ),
@@ -232,10 +232,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         const SizedBox(width: 10),
                         Expanded(
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            Text('Netzwerk & Verbindung',
+                            Text('Network & Connection',
                                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: HyprTheme.textPrimary)),
                             Text(
-                              'Bleib angemeldet – wechsle einfach auf die neue IP im aktuellen WLAN.',
+                              'Stay signed in — switch to your desktop IP on the current Wi-Fi.',
                               style: TextStyle(fontSize: 12, color: HyprTheme.textMuted),
                             ),
                           ]),
@@ -243,11 +243,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         if (scanning)
                           const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
                         else
-                          SmallIconButton(Icons.refresh_rounded, tooltip: 'Neu suchen', color: HyprTheme.accent, onPressed: runScan),
+                          SmallIconButton(Icons.refresh_rounded, tooltip: 'Scan again', color: HyprTheme.accent, onPressed: runScan),
                       ]),
                       const SizedBox(height: 14),
                       if (foundHosts.isNotEmpty) ...[
-                        Text('Im aktuellen Netzwerk gefunden',
+                        Text('Found on this network',
                             style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: HyprTheme.textSecondary)),
                         const SizedBox(height: 6),
                         for (final h in foundHosts)
@@ -277,7 +277,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                           style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: HyprTheme.textPrimary),
                                         ),
                                         Text(
-                                          '${h.ip} · ${h.latencyMs} ms${h.fingerprint == pin ? ' · Dein Desktop' : ' · Anderer Desktop'}',
+                                          '${h.ip} · ${h.latencyMs} ms${h.fingerprint == pin ? ' · Your desktop' : ' · Different desktop'}',
                                           style: TextStyle(fontSize: 11.5, color: HyprTheme.textMuted),
                                         ),
                                       ]),
@@ -290,11 +290,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           ),
                         const SizedBox(height: 8),
                       ] else if (!scanning) ...[
-                        Hint('Kein Desktop per Scan gefunden. Wähle eine bekannte Adresse oder gib die aktuelle IP ein.'),
+                        Hint('No desktop found via scan. Pick a remembered address or enter the current IP.'),
                         const SizedBox(height: 10),
                       ],
                       if (known.isNotEmpty) ...[
-                        Text('Bekannte Adressen',
+                        Text('Known addresses',
                             style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: HyprTheme.textSecondary)),
                         const SizedBox(height: 6),
                         Wrap(
@@ -319,7 +319,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         controller: addrCtrl,
                         keyboardType: TextInputType.url,
                         decoration: InputDecoration(
-                          hintText: 'Manuelle IP, z. B. 141.57.63.42',
+                          hintText: 'Manual IP, e.g. 192.168.1.20',
                           prefixIcon: Icon(Icons.dns_rounded, size: 20, color: HyprTheme.textMuted),
                           suffixIcon: switching
                               ? const Padding(
@@ -328,7 +328,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                 )
                               : SmallIconButton(
                                   Icons.arrow_forward_rounded,
-                                  tooltip: 'Verbinden',
+                                  tooltip: 'Connect',
                                   color: HyprTheme.accent,
                                   onPressed: () => connectTo(addrCtrl.text),
                                 ),
@@ -379,8 +379,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         Expanded(
           child: Text(
             searching
-                ? (_state.connectionDetail.isNotEmpty ? _state.connectionDetail : 'Suche Desktop im Netzwerk…')
-                : '${widget.api.hostname.isEmpty ? 'Desktop' : widget.api.hostname} nicht erreichbar – anderes WLAN?',
+                ? (_state.connectionDetail.isNotEmpty ? _state.connectionDetail : 'Searching for desktop on network…')
+                : '${widget.api.hostname.isEmpty ? 'Desktop' : widget.api.hostname} unreachable — different Wi-Fi?',
             style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: HyprTheme.textPrimary),
           ),
         ),
@@ -388,12 +388,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           TextButton(
             onPressed: () => _state.reconnect(deepScan: true, userInitiated: true),
             style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 8)),
-            child: const Text('Suchen', style: TextStyle(fontSize: 12)),
+            child: const Text('Scan', style: TextStyle(fontSize: 12)),
           ),
         TextButton(
           onPressed: _showConnectionSheet,
           style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 8)),
-          child: const Text('Netzwerk', style: TextStyle(fontSize: 12)),
+          child: const Text('Network', style: TextStyle(fontSize: 12)),
         ),
       ]),
     );
@@ -412,20 +412,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           if (showAi) AssistantTab(state: _state, onRunInShell: _runInShell),
         ];
         final navItems = <(IconData, IconData, String)>[
-          (Icons.touch_app_outlined, Icons.touch_app_rounded, 'Steuerung'),
-          (Icons.folder_outlined, Icons.folder_rounded, 'Dateien'),
+          (Icons.touch_app_outlined, Icons.touch_app_rounded, 'Control'),
+          (Icons.folder_outlined, Icons.folder_rounded, 'Files'),
           (Icons.terminal_outlined, Icons.terminal_rounded, 'PC'),
-          if (showAi) (Icons.auto_awesome_outlined, Icons.auto_awesome_rounded, 'Assistent'),
+          if (showAi) (Icons.auto_awesome_outlined, Icons.auto_awesome_rounded, 'Assistant'),
         ];
         final activeTab = _tab.clamp(0, tabs.length - 1);
         final dotColor = _state.isOnline
             ? HyprTheme.success
             : (_state.isReconnecting ? HyprTheme.warning : HyprTheme.danger);
         final statusLabel = _state.isOnline
-            ? 'Verbunden · ${_state.currentHostIp}'
+            ? 'Connected · ${_state.currentHostIp}'
             : (_state.isReconnecting
-                ? (_state.connectionDetail.isNotEmpty ? _state.connectionDetail : 'Verbinde…')
-                : 'Nicht verbunden · Tippen');
+                ? (_state.connectionDetail.isNotEmpty ? _state.connectionDetail : 'Connecting…')
+                : 'Disconnected · Tap');
 
         return AnnotatedRegion<SystemUiOverlayStyle>(
           value: SystemUiOverlayStyle.light,
@@ -478,12 +478,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     if (v == 'logout_all') _logout(everywhere: true);
                   },
                   itemBuilder: (_) => [
-                    _menuItem('refresh', Icons.refresh_rounded, 'Aktualisieren'),
-                    _menuItem('network', Icons.wifi_find_rounded, 'Netzwerk / Adresse'),
-                    _menuItem('player', Icons.music_note_rounded, 'Wiedergabe'),
+                    _menuItem('refresh', Icons.refresh_rounded, 'Refresh'),
+                    _menuItem('network', Icons.wifi_find_rounded, 'Network & Address'),
+                    _menuItem('player', Icons.music_note_rounded, 'Media Player'),
                     const PopupMenuDivider(),
-                    _menuItem('logout', Icons.logout_rounded, 'Abmelden'),
-                    _menuItem('logout_all', Icons.devices_other_rounded, 'Alle Geräte abmelden', danger: true),
+                    _menuItem('logout', Icons.logout_rounded, 'Sign out'),
+                    _menuItem('logout_all', Icons.devices_other_rounded, 'Sign out all devices', danger: true),
                   ],
                 ),
                 const SizedBox(width: 4),

@@ -81,7 +81,7 @@ class BiometricVault(private val activity: Activity) : MethodChannel.MethodCallH
     /** Creates a fresh key pair and returns the public key (X.509 SubjectPublicKeyInfo, base64). */
     private fun createKey(result: MethodChannel.Result) {
         if (!isAvailable()) {
-            return result.error("UNAVAILABLE", "Bitte am Handy eine Displaysperre bzw. einen Fingerabdruck einrichten.", null)
+            return result.error("UNAVAILABLE", "Please set up a screen lock or fingerprint on your phone.", null)
         }
         try {
             clear()
@@ -104,18 +104,18 @@ class BiometricVault(private val activity: Activity) : MethodChannel.MethodCallH
 
     /** Signs the server's challenge (base64) after fingerprint / screen lock; returns the DER signature (base64). */
     private fun sign(nonceB64: String, result: MethodChannel.Result) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return result.error("UNAVAILABLE", "Android 11+ erforderlich", null)
-        val key = privateKey() ?: return result.error("NOT_PAIRED", "Kein Geräteschlüssel vorhanden", null)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return result.error("UNAVAILABLE", "Android 11+ required", null)
+        val key = privateKey() ?: return result.error("NOT_PAIRED", "No device key paired", null)
         val nonce = try {
             Base64.decode(nonceB64, Base64.DEFAULT)
         } catch (_: Exception) {
-            return result.error("INVALID", "Ungültige Challenge", null)
+            return result.error("INVALID", "Invalid challenge", null)
         }
         val signature = try {
             Signature.getInstance("SHA256withECDSA").apply { initSign(key) }
         } catch (_: KeyPermanentlyInvalidatedException) {
             clear()
-            return result.error("INVALIDATED", "Geräteschlüssel ungültig (Biometrie geändert)", null)
+            return result.error("INVALIDATED", "Device key invalidated (biometrics changed)", null)
         } catch (e: Exception) {
             return result.error("KEYSTORE", e.message, null)
         }
@@ -128,8 +128,8 @@ class BiometricVault(private val activity: Activity) : MethodChannel.MethodCallH
             }
         }
         val prompt = BiometricPrompt.Builder(activity)
-            .setTitle("Vault entsperren")
-            .setSubtitle("HyprLink · Desktop-Zugriff freigeben")
+            .setTitle("Unlock Vault")
+            .setSubtitle("HyprLink · Authorize desktop access")
             .setAllowedAuthenticators(AUTHENTICATORS)
             .build()
         prompt.authenticate(

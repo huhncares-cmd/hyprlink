@@ -60,7 +60,7 @@ class _AssistantTabState extends State<AssistantTab> {
           return ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
             VaultGate(
               state: s,
-              purpose: 'Der Assistent sieht deinen Bildschirm und kann Befehle ausführen – Chats und Gedächtnis sind deshalb geschützt.',
+              purpose: 'The assistant can see your screen and run commands — chats and memory are protected by the biometric vault.',
               child: const SizedBox.shrink(),
             ),
           ]);
@@ -105,7 +105,7 @@ class _AssistantTabState extends State<AssistantTab> {
                       Icon(Icons.auto_awesome_rounded, size: 14, color: HyprTheme.accent),
                       const SizedBox(width: 6),
                       Flexible(
-                        child: Text(ai.model.isEmpty ? 'Modell' : ai.model,
+                        child: Text(ai.model.isEmpty ? 'Model' : ai.model,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(fontSize: 12, height: 1.0, fontWeight: FontWeight.w600, color: HyprTheme.textPrimary)),
@@ -114,8 +114,8 @@ class _AssistantTabState extends State<AssistantTab> {
                   ),
                 ),
               ),
-              SmallIconButton(Icons.psychology_outlined, tooltip: 'Gedächtnis', onPressed: _showMemory),
-              SmallIconButton(Icons.add_comment_rounded, color: HyprTheme.accent, tooltip: 'Neuer Chat', onPressed: () => s.sessionAction('new')),
+              SmallIconButton(Icons.psychology_outlined, tooltip: 'Memory', onPressed: _showMemory),
+              SmallIconButton(Icons.add_comment_rounded, color: HyprTheme.accent, tooltip: 'New chat', onPressed: () => s.sessionAction('new')),
             ]),
           ),
           Expanded(
@@ -171,14 +171,14 @@ class _AssistantTabState extends State<AssistantTab> {
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           IconBadge(Icons.auto_awesome_rounded, size: 56),
           const SizedBox(height: 14),
-          Text('Wobei kann ich helfen?', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: HyprTheme.textPrimary)),
+          Text('How can I help?', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: HyprTheme.textPrimary)),
           const SizedBox(height: 6),
-          Text('Der Assistent läuft auf deinem Desktop und kann dort Befehle ausführen.',
+          Text('The assistant runs on your desktop and can inspect windows or execute commands.',
               textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: HyprTheme.textMuted)),
           const SizedBox(height: 20),
-          suggestion(Icons.monitor_rounded, 'Was ist gerade auf meinem Bildschirm?'),
-          suggestion(Icons.storage_rounded, 'Zeig Speicherplatz und Top-Prozesse'),
-          suggestion(Icons.window_rounded, 'Liste alle offenen Fenster auf'),
+          suggestion(Icons.monitor_rounded, 'What is currently on my screen?'),
+          suggestion(Icons.storage_rounded, 'Show disk usage and top processes'),
+          suggestion(Icons.window_rounded, 'List all open windows'),
         ]),
       ),
     );
@@ -216,9 +216,9 @@ class _AssistantTabState extends State<AssistantTab> {
                 live && s.liveStatus.isNotEmpty
                     ? s.liveStatus
                     : [
-                        if (m.thinking.isNotEmpty) 'Überlegungen',
-                        if (m.steps.isNotEmpty) '${m.steps.length} Schritte',
-                        if (m.actions.isNotEmpty) '${m.actions.length} Befehle',
+                        if (m.thinking.isNotEmpty) 'Reasoning',
+                        if (m.steps.isNotEmpty) '${m.steps.length} steps',
+                        if (m.actions.isNotEmpty) '${m.actions.length} commands',
                       ].join(' · '),
                 style: TextStyle(fontSize: 12.5, color: HyprTheme.textMuted),
               ),
@@ -245,7 +245,7 @@ class _AssistantTabState extends State<AssistantTab> {
           GestureDetector(
             onLongPress: () {
               Clipboard.setData(ClipboardData(text: m.text));
-              toast(context, 'Antwort kopiert');
+              toast(context, 'Response copied');
             },
             child: MarkdownMessageView(text: m.text, onRunCommand: widget.onRunInShell),
           ),
@@ -275,7 +275,7 @@ class _AssistantTabState extends State<AssistantTab> {
                 textInputAction: TextInputAction.send,
                 onSubmitted: (_) => _send(),
                 decoration: const InputDecoration(
-                  hintText: 'Nachricht',
+                  hintText: 'Message',
                   filled: false,
                   border: InputBorder.none,
                   enabledBorder: InputBorder.none,
@@ -298,7 +298,7 @@ class _AssistantTabState extends State<AssistantTab> {
                         });
                       },
                 child: IconButton(
-                  tooltip: 'Spracheingabe (Halten: nur einfügen)',
+                  tooltip: 'Voice input (long-press to insert only)',
                   style: IconButton.styleFrom(
                     backgroundColor: HyprTheme.bgElevated,
                     foregroundColor: HyprTheme.accentCyan,
@@ -338,16 +338,16 @@ class _AssistantTabState extends State<AssistantTab> {
             padding: const EdgeInsets.fromLTRB(0, 2, 10, 10),
             child: Row(children: [
               Expanded(
-                child: OptionChip(label: 'Kontext', icon: Icons.monitor_rounded, selected: ai.screenContext, onChanged: (v) => toggle('screen_context', v)),
+                child: OptionChip(label: 'Context', icon: Icons.monitor_rounded, selected: ai.screenContext, onChanged: (v) => toggle('screen_context', v)),
               ),
               const SizedBox(width: 6),
               Expanded(
                 child: OptionChip(
-                    label: 'Bild', icon: Icons.image_outlined, selected: ai.screenContext && ai.attachScreenshot, onChanged: (v) => toggle('attach_screenshot', v)),
+                    label: 'Screen', icon: Icons.image_outlined, selected: ai.screenContext && ai.attachScreenshot, onChanged: (v) => toggle('attach_screenshot', v)),
               ),
               const SizedBox(width: 6),
               Expanded(
-                child: OptionChip(label: 'Befehle', icon: Icons.terminal_rounded, selected: ai.systemActions, onChanged: (v) => toggle('system_actions', v)),
+                child: OptionChip(label: 'Shell', icon: Icons.terminal_rounded, selected: ai.systemActions, onChanged: (v) => toggle('system_actions', v)),
               ),
             ]),
           ),
@@ -363,17 +363,17 @@ class _AssistantTabState extends State<AssistantTab> {
     final title = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Chat umbenennen'),
+        title: const Text('Rename chat'),
         content: TextField(
           controller: ctrl,
           autofocus: true,
           maxLength: 80,
-          decoration: const InputDecoration(hintText: 'Titel'),
+          decoration: const InputDecoration(hintText: 'Title'),
           onSubmitted: (v) => Navigator.pop(ctx, v),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Abbrechen')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text), child: const Text('Speichern')),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text), child: const Text('Save')),
         ],
       ),
     );
@@ -400,7 +400,7 @@ class _AssistantTabState extends State<AssistantTab> {
               padding: EdgeInsets.fromLTRB(16, 0, 16, MediaQuery.viewInsetsOf(ctx).bottom + 12),
               child: Column(children: [
                 TextField(
-                  decoration: const InputDecoration(hintText: 'Chats durchsuchen', prefixIcon: Icon(Icons.search_rounded, size: 20)),
+                  decoration: const InputDecoration(hintText: 'Search chats', prefixIcon: Icon(Icons.search_rounded, size: 20)),
                   onChanged: (v) {
                     debounce?.cancel();
                     debounce = Timer(const Duration(milliseconds: 280), () async {
@@ -416,7 +416,7 @@ class _AssistantTabState extends State<AssistantTab> {
                 const SizedBox(height: 8),
                 Expanded(
                   child: items.isEmpty
-                      ? Hint(query.isEmpty ? 'Noch keine Chats' : 'Keine Treffer')
+                      ? Hint(query.isEmpty ? 'No chats yet' : 'No matches')
                       : ListView(children: [
                           for (final c in items)
                             ListTile(
@@ -428,12 +428,12 @@ class _AssistantTabState extends State<AssistantTab> {
                                       maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: HyprTheme.textMuted))
                                   : null,
                               trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                                SmallIconButton(Icons.edit_outlined, tooltip: 'Umbenennen', onPressed: () async {
+                                SmallIconButton(Icons.edit_outlined, tooltip: 'Rename', onPressed: () async {
                                   if (!await _renameSession(c.id, c.title)) return;
                                   final found = query.isEmpty ? <ChatSessionInfo>[] : await s.api.searchSessions(query);
                                   setSheet(() => results = found);
                                 }),
-                                SmallIconButton(Icons.delete_outline_rounded, tooltip: 'Löschen', onPressed: () async {
+                                SmallIconButton(Icons.delete_outline_rounded, tooltip: 'Delete', onPressed: () async {
                                   await s.sessionAction('delete', id: c.id);
                                   setSheet(() => results = results.where((e) => e.id != c.id).toList());
                                 }),
@@ -559,7 +559,7 @@ class _AssistantTabState extends State<AssistantTab> {
             child: Padding(
               padding: EdgeInsets.fromLTRB(16, 0, 16, MediaQuery.viewInsetsOf(ctx).bottom + 12),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Text('Notizen in ~/ai-memory, die der Assistent immer kennt.', style: TextStyle(fontSize: 13, color: HyprTheme.textMuted)),
+                Text('Notes in ~/ai-memory that the assistant always remembers.', style: TextStyle(fontSize: 13, color: HyprTheme.textMuted)),
                 const SizedBox(height: 10),
                 Expanded(
                   child: ListView(children: [
@@ -576,9 +576,9 @@ class _AssistantTabState extends State<AssistantTab> {
                       ),
                   ]),
                 ),
-                TextField(controller: title, decoration: const InputDecoration(hintText: 'Thema')),
+                TextField(controller: title, decoration: const InputDecoration(hintText: 'Topic')),
                 const SizedBox(height: 6),
-                TextField(controller: body, minLines: 1, maxLines: 4, decoration: const InputDecoration(hintText: 'Inhalt (Markdown)')),
+                TextField(controller: body, minLines: 1, maxLines: 4, decoration: const InputDecoration(hintText: 'Content (Markdown)')),
                 const SizedBox(height: 8),
                 FilledButton(
                   onPressed: () async {
@@ -588,7 +588,7 @@ class _AssistantTabState extends State<AssistantTab> {
                     body.clear();
                     await load();
                   },
-                  child: const Text('Merken'),
+                  child: const Text('Save'),
                 ),
               ]),
             ),

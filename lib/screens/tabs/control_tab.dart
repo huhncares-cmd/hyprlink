@@ -101,16 +101,16 @@ class _ControlTabState extends State<ControlTab> {
         Section(
           icon: Icons.touch_app_rounded,
           title: 'Trackpad',
-          subtitle: 'Tippen · Doppeltippen · Halten für Rechtsklick',
+          subtitle: 'Tap · Double-tap · Long-press for right-click',
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             _trackpad(),
             const SizedBox(height: 10),
             Row(children: [
-              mouseButton(Icons.mouse_rounded, 'Links', () => _click('left')),
+              mouseButton(Icons.mouse_rounded, 'Left', () => _click('left')),
               const SizedBox(width: 8),
-              mouseButton(Icons.radio_button_checked_rounded, 'Mitte', () => _click('middle')),
+              mouseButton(Icons.radio_button_checked_rounded, 'Middle', () => _click('middle')),
               const SizedBox(width: 8),
-              mouseButton(Icons.ads_click_rounded, 'Rechts', () => _click('right')),
+              mouseButton(Icons.ads_click_rounded, 'Right', () => _click('right')),
             ]),
             const SizedBox(height: 4),
             LabeledSlider(
@@ -127,7 +127,7 @@ class _ControlTabState extends State<ControlTab> {
         Section(
           icon: Icons.keyboard_rounded,
           tint: HyprTheme.accentCyan,
-          title: 'Tastatur',
+          title: 'Keyboard',
           actions: [
             OptionChip(label: 'Enter', icon: Icons.keyboard_return_rounded, selected: _sendEnter, onChanged: (v) => setState(() => _sendEnter = v)),
           ],
@@ -137,7 +137,7 @@ class _ControlTabState extends State<ControlTab> {
               TextField(
                 controller: _text,
                 decoration: InputDecoration(
-                  hintText: 'Text an den Desktop senden',
+                  hintText: 'Send text to desktop',
                   prefixIcon: Icon(Icons.text_fields_rounded, size: 20, color: HyprTheme.textMuted),
                   suffixIcon: SmallIconButton(Icons.send_rounded, color: HyprTheme.accent, onPressed: _type),
                 ),
@@ -156,9 +156,9 @@ class _ControlTabState extends State<ControlTab> {
                 KeyChip('', icon: Icons.keyboard_arrow_up_rounded, onTap: () => _key('up')),
                 KeyChip('', icon: Icons.keyboard_arrow_right_rounded, onTap: () => _key('right')),
                 KeyChip('F11', onTap: () => _key('f11')),
-                KeyChip('Strg+C', icon: Icons.copy_rounded, mono: false, onTap: () => _key('c', ['ctrl'])),
-                KeyChip('Strg+V', icon: Icons.paste_rounded, mono: false, onTap: () => _key('v', ['ctrl'])),
-                KeyChip('Strg+Z', icon: Icons.undo_rounded, mono: false, onTap: () => _key('z', ['ctrl'])),
+                KeyChip('Ctrl+C', icon: Icons.copy_rounded, mono: false, onTap: () => _key('c', ['ctrl'])),
+                KeyChip('Ctrl+V', icon: Icons.paste_rounded, mono: false, onTap: () => _key('v', ['ctrl'])),
+                KeyChip('Ctrl+Z', icon: Icons.undo_rounded, mono: false, onTap: () => _key('z', ['ctrl'])),
                 KeyChip('Alt+Tab', icon: Icons.swap_horiz_rounded, mono: false, onTap: () => _key('tab', ['alt'])),
               ]),
             ],
@@ -263,8 +263,8 @@ class _ControlTabState extends State<ControlTab> {
     return Section(
       icon: Icons.laptop_rounded,
       tint: HyprTheme.success,
-      title: 'Laptop',
-      subtitle: 'Lautstärke, Helligkeit und Wiedergabe',
+      title: 'Desktop',
+      subtitle: 'Volume, brightness & playback',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -306,10 +306,10 @@ class _ControlTabState extends State<ControlTab> {
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(title.isEmpty ? 'Keine Wiedergabe' : title,
+                      Text(title.isEmpty ? 'Nothing playing' : title,
                           maxLines: 1, overflow: TextOverflow.ellipsis,
                           style: TextStyle(fontSize: 14, height: 1.2, fontWeight: FontWeight.w600, color: HyprTheme.textPrimary)),
-                      Text(artist.isNotEmpty ? artist : 'Player öffnen',
+                      Text(artist.isNotEmpty ? artist : 'Open player',
                           maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, height: 1.3, color: HyprTheme.textMuted)),
                     ]),
                   ),

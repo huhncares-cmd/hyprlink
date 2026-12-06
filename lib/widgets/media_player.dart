@@ -203,12 +203,12 @@ class _MediaPlayerSheetState extends State<MediaPlayerSheet> {
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
                   Icon(Icons.laptop_rounded, size: 14, color: HyprTheme.accent),
                   const SizedBox(width: 6),
-                  Text('Läuft am PC · $player', style: TextStyle(fontSize: 12, height: 1.0, color: HyprTheme.accent, fontWeight: FontWeight.w600)),
+                  Text('Playing on PC · $player', style: TextStyle(fontSize: 12, height: 1.0, color: HyprTheme.accent, fontWeight: FontWeight.w600)),
                 ]),
               ),
             MediaArt(state: s, size: (width - 96).clamp(160.0, 320.0), radius: 22),
             const SizedBox(height: 22),
-            Text(title.isEmpty ? 'Keine Wiedergabe' : title,
+            Text(title.isEmpty ? 'Nothing playing' : title,
                 textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700, color: HyprTheme.textPrimary)),
             if (artist.isNotEmpty) ...[
@@ -249,7 +249,7 @@ class _MediaPlayerSheetState extends State<MediaPlayerSheet> {
               decoration: BoxDecoration(color: HyprTheme.bgElevated, borderRadius: BorderRadius.circular(14)),
               child: SwitchListTile(
                 secondary: Icon(Icons.notifications_active_outlined, color: HyprTheme.accent),
-                title: Text('Als Benachrichtigung anzeigen', style: TextStyle(fontSize: 13.5, color: HyprTheme.textPrimary)),
+                title: Text('Show media notification', style: TextStyle(fontSize: 13.5, color: HyprTheme.textPrimary)),
                 value: _notify,
                 onChanged: (v) {
                   setState(() => _notify = v);

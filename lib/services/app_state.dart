@@ -54,7 +54,7 @@ class AppState extends ChangeNotifier {
 
   void start() {
     connection = ConnectionStatus.connecting;
-    connectionDetail = 'Verbinde…';
+    connectionDetail = 'Connecting…';
     Native.secureGet('auto_clip_sync').then((v) {
       if (v != null) {
         autoClipboardSync = v != '0';
@@ -133,7 +133,7 @@ class AppState extends ChangeNotifier {
     _consecutiveFailures++;
     if (_consecutiveFailures == 1 && connection == ConnectionStatus.connected && !immediateReconnect) {
       connection = ConnectionStatus.reconnecting;
-      connectionDetail = 'Verbindung prüfen…';
+      connectionDetail = 'Checking connection…';
       notifyListeners();
       return;
     }
@@ -155,7 +155,7 @@ class AppState extends ChangeNotifier {
         unawaited(reconnect(deepScan: immediateReconnect || canDeep));
       } else if (connection != ConnectionStatus.offline) {
         connection = ConnectionStatus.offline;
-        connectionDetail = 'Nicht erreichbar';
+        connectionDetail = 'Unreachable';
         notifyListeners();
       }
     } else {
@@ -168,7 +168,7 @@ class AppState extends ChangeNotifier {
     if (_reconnecting) return false;
     _reconnecting = true;
     connection = ConnectionStatus.reconnecting;
-    connectionDetail = deepScan ? 'Suche Desktop im Netzwerk…' : 'Prüfe bekannte Adressen…';
+    connectionDetail = deepScan ? 'Searching for desktop on network…' : 'Checking known addresses…';
     notifyListeners();
     try {
       _lastFastScan = DateTime.now();
@@ -181,16 +181,16 @@ class AppState extends ChangeNotifier {
         connectionDetail = host.ip;
         onEndpointChanged?.call(api.baseUrl, api.session.allKnownUrls);
         if (host.baseUrl != prevUrl) {
-          notice('Neu verbunden über ${host.ip}');
+          notice('Reconnected via ${host.ip}');
         } else if (userInitiated) {
-          notice('Verbindung wiederhergestellt');
+          notice('Connection restored');
         }
         notifyListeners();
         unawaited(refresh());
         return true;
       }
       connection = ConnectionStatus.offline;
-      connectionDetail = 'Nicht erreichbar';
+      connectionDetail = 'Unreachable';
       notifyListeners();
       return false;
     } finally {
@@ -201,7 +201,7 @@ class AppState extends ChangeNotifier {
   /// Manually switches to a new desktop IP/URL without signing out.
   Future<String?> switchEndpoint(String rawUrl) async {
     connection = ConnectionStatus.reconnecting;
-    connectionDetail = 'Verbinde…';
+    connectionDetail = 'Connecting…';
     notifyListeners();
     final res = await api.switchEndpoint(rawUrl);
     if (res['ok'] == true) {
@@ -211,13 +211,13 @@ class AppState extends ChangeNotifier {
       onEndpointChanged?.call(api.baseUrl, api.session.allKnownUrls);
       notifyListeners();
       await refresh();
-      notice('Verbunden mit $currentHostIp');
+      notice('Connected to $currentHostIp');
       return null;
     }
     connection = ConnectionStatus.offline;
-    connectionDetail = 'Nicht erreichbar';
+    connectionDetail = 'Unreachable';
     notifyListeners();
-    return (res['error'] ?? 'Verbindung fehlgeschlagen.').toString();
+    return (res['error'] ?? 'Connection failed.').toString();
   }
 
   @override
@@ -239,7 +239,7 @@ class AppState extends ChangeNotifier {
   bool aiLocked = true;
 
   /// Controlled by the desktop (`capabilities.ai`). When false, the Assistant tab is hidden.
-  bool aiEnabled = true;
+  bool aiEnabled = false;
 
   /// The desktop shell (PTY); shared by the PC tab and the fullscreen terminal.
   late final RemoteTerminal terminal = RemoteTerminal(api, onVaultLost: () => setVault(false));
@@ -293,7 +293,7 @@ class AppState extends ChangeNotifier {
       // A different device may now own the old IP on a new Wi-Fi! Try finding our pinned desktop first.
       if (!await reconnect(deepScan: true)) {
         connection = ConnectionStatus.offline;
-        connectionDetail = 'Anderes Gerät unter alter IP';
+        connectionDetail = 'Different device at old IP';
         notifyListeners();
       }
     } catch (_) {
@@ -377,7 +377,7 @@ class AppState extends ChangeNotifier {
     } on CertificateMismatch {
       if (!await reconnect(deepScan: true)) {
         connection = ConnectionStatus.offline;
-        connectionDetail = 'Anderes Gerät unter alter IP';
+        connectionDetail = 'Different device at old IP';
         notifyListeners();
       }
     } catch (_) {
@@ -392,27 +392,27 @@ class AppState extends ChangeNotifier {
     if (clip.isNotEmpty) {
       _lastSyncedClip = clip;
       await Native.setClipboard(clip);
-      notice('Zwischenablage vom Desktop übernommen');
+      notice('Clipboard copied from desktop');
     }
     if (push['pending_ping'] != null) {
       HapticFeedback.heavyImpact();
       await Native.ring();
-      notice('Ping vom Desktop');
+      notice('Ping from desktop');
     }
     if (push['pending_file'] is Map) {
       final file = Map<String, dynamic>.from(push['pending_file'] as Map);
-      final name = (file['name'] ?? 'datei').toString();
+      final name = (file['name'] ?? 'file').toString();
       final bytes = await api.downloadPushedFile((file['id'] ?? '').toString());
       if (bytes != null) {
         final saved = await Native.saveToDownloads(name, bytes);
         final opened = await Native.openFileOnPhone(name, bytes);
-        notice(opened ? 'Geöffnet & gespeichert: ${saved ?? name}' : 'Gespeichert: ${saved ?? name}');
+        notice(opened ? 'Opened & saved: ${saved ?? name}' : 'Saved: ${saved ?? name}');
       }
     }
     if (push['pending_reply'] is Map) {
       final r = Map<String, dynamic>.from(push['pending_reply'] as Map);
       final ok = await Native.replyNotification((r['key'] ?? '').toString(), (r['text'] ?? '').toString());
-      if (ok) notice('Antwort vom PC gesendet');
+      if (ok) notice('Reply sent from PC');
     }
     if (push['pending_notif_action'] is Map) {
       final a = Map<String, dynamic>.from(push['pending_notif_action'] as Map);
@@ -430,7 +430,7 @@ class AppState extends ChangeNotifier {
     final text = prompt.trim();
     if (text.isEmpty || busy) return;
     sending = true;
-    liveStatus = 'Wird gesendet…';
+    liveStatus = 'Sending…';
     ai = ai.withHistory([...ai.history, ChatMessageItem(role: 'user', text: text)], busy: true);
     notifyListeners();
     try {
@@ -439,13 +439,13 @@ class AppState extends ChangeNotifier {
         _check(res);
         sending = false;
         liveStatus = '';
-        notice((res['error'] ?? 'Senden fehlgeschlagen').toString());
+        notice((res['error'] ?? 'Send failed').toString());
         await refresh();
       }
     } catch (e) {
       sending = false;
       liveStatus = '';
-      notice('Senden fehlgeschlagen: $e');
+      notice('Send failed: $e');
       notifyListeners();
     }
   }
@@ -454,7 +454,7 @@ class AppState extends ChangeNotifier {
     try {
       setAi(await api.sessionAction(action, id: id, title: title));
     } catch (e) {
-      notice('Aktion fehlgeschlagen: $e');
+      notice('Action failed: $e');
     }
   }
 
@@ -462,7 +462,7 @@ class AppState extends ChangeNotifier {
     try {
       setAi(await api.updateConfig(patch));
     } catch (e) {
-      notice('Einstellung nicht gespeichert: $e');
+      notice('Setting not saved: $e');
     }
   }
 
@@ -478,7 +478,7 @@ class AppState extends ChangeNotifier {
       macros = await api.saveMacro(macro);
       notifyListeners();
     } catch (e) {
-      notice('Makro nicht gespeichert: $e');
+      notice('Macro not saved: $e');
     }
   }
 
