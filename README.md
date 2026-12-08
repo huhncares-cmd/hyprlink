@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <code>Android</code> · <code>F-Droid</code> · <code>Flutter + Kotlin</code> · <code>TLS-Pinned</code> · <code>No Cloud / No Trackers</code> · <code>GPLv3</code>
+  <code>Android</code> · <code>Flutter + Kotlin</code> · <code>TLS-Pinned</code> · <code>No Cloud / No Trackers</code> · <code>GPLv3</code>
 </p>
 
 ---
@@ -102,11 +102,7 @@ systemctl --user enable --now hyprlink.service
 
 Launch **HyprLink** from your app menu (or run `hyprlink gui`) to inspect the TLS fingerprint and manage paired devices.
 
-### 2. Install HyprLink on Android
-
-Install **HyprLink** from **F-Droid**, open it on the same Wi-Fi network, and sign in with your Linux account. Verify the TLS SHA-256 fingerprint shown during login against `hyprlink gui` or `hyprlink status`.
-
-## Building from source
+### 2. Build & install HyprLink on Android
 
 Requires the Flutter SDK (`3.41.x` / Dart `^3.11.4`), JDK 17, and the Android SDK (no proprietary IDE or Google Play libraries required):
 
@@ -117,7 +113,7 @@ flutter pub get
 flutter build apk --release
 ```
 
-The resulting APK is written to `build/app/outputs/flutter-apk/app-release.apk`.
+Install the resulting APK (`build/app/outputs/flutter-apk/app-release.apk`) on your phone, open **HyprLink** on the same Wi-Fi network, and sign in with your Linux account. Verify the TLS SHA-256 fingerprint shown during login against `hyprlink gui` or `hyprlink status`.
 
 ## Android permissions
 
