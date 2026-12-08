@@ -290,14 +290,18 @@ class AppState extends ChangeNotifier {
       unawaited(loadMacros());
       notifyListeners();
     } on CertificateMismatch {
-      // A different device may now own the old IP on a new Wi-Fi! Try finding our pinned desktop first.
-      if (!await reconnect(deepScan: true)) {
-        connection = ConnectionStatus.offline;
-        connectionDetail = 'Different device at old IP';
-        notifyListeners();
-      }
+      await _handleCertificateMismatch();
     } catch (_) {
       _handleNetworkFailure(immediateReconnect: connection == ConnectionStatus.connecting);
+    }
+  }
+
+  Future<void> _handleCertificateMismatch() async {
+    // A different device may own the old IP on another Wi-Fi: try finding our pinned desktop first.
+    if (!await reconnect(deepScan: true)) {
+      connection = ConnectionStatus.offline;
+      connectionDetail = 'Different device at old IP';
+      notifyListeners();
     }
   }
 
@@ -319,71 +323,71 @@ class AppState extends ChangeNotifier {
         activeWindowClass = (aw['class'] ?? '').toString();
         activeWindowTitle = (aw['title'] ?? '').toString();
       }
-      if (res['clipboard'] is Map) {
-        final cb = Map<String, dynamic>.from(res['clipboard'] as Map);
-        final seq = (cb['seq'] as num?)?.toInt() ?? 0;
-        final kind = (cb['kind'] ?? 'text').toString();
-        final text = (cb['text'] ?? '').toString();
-        final mediaId = (cb['media_id'] ?? '').toString();
-        final filename = (cb['filename'] ?? 'clipboard.png').toString();
-        final source = (cb['source'] ?? 'desktop').toString();
-        if (_lastRemoteClipSeq == 0) {
-          // Baseline on first poll so we don't overwrite the phone's existing clipboard on startup.
-          _lastRemoteClipSeq = seq;
-        } else if (seq > _lastRemoteClipSeq) {
-          _lastRemoteClipSeq = seq;
-          if (source != 'phone') {
-            if (kind == 'text' && autoClipboardSync && text.isNotEmpty && text != _lastSyncedClip) {
-              _lastSyncedClip = text;
-              unawaited(Native.setClipboard(text));
-            } else if ((kind == 'image' || kind == 'file') &&
-                autoClipboardMediaSync &&
-                mediaId.isNotEmpty &&
-                'media:$mediaId' != _lastSyncedClip) {
-              _lastSyncedClip = 'media:$mediaId';
-              unawaited(() async {
-                final bytes = await api.downloadClipboardMedia(mediaId);
-                if (bytes != null && bytes.isNotEmpty) {
-                  await Native.setClipboardMedia(filename, bytes, mediaId: mediaId);
-                }
-              }());
-            }
-          }
-        }
-      }
+      if (res['clipboard'] is Map) _handleRemoteClipboard(Map<String, dynamic>.from(res['clipboard'] as Map));
       if (res['capabilities'] is Map) {
         final caps = Map<String, dynamic>.from(res['capabilities'] as Map);
         if (caps['ai'] is bool) aiEnabled = caps['ai'] == true;
       }
       if (res['desktop_push'] is Map) await _handlePushes(Map<String, dynamic>.from(res['desktop_push'] as Map));
-
-      final busyNow = res['busy'] == true;
-      final live = res['live'];
-      if (live is Map && (live['session_id'] ?? ai.sessionId) == ai.sessionId) {
-        liveStatus = (live['live_status'] ?? '').toString();
-        if (live['history'] is List) {
-          ai = ai.withHistory(
-            (live['history'] as List).whereType<Map>().map((m) => ChatMessageItem.fromJson(Map<String, dynamic>.from(m))).toList(),
-            busy: true,
-          );
-        }
-      }
-      if (!busyNow && (sending || ai.busy)) {
-        sending = false;
-        liveStatus = '';
-        await refresh();
-      }
+      await _handleLiveAiUpdate(res);
       notifyListeners();
     } on CertificateMismatch {
-      if (!await reconnect(deepScan: true)) {
-        connection = ConnectionStatus.offline;
-        connectionDetail = 'Different device at old IP';
-        notifyListeners();
-      }
+      await _handleCertificateMismatch();
     } catch (_) {
       _handleNetworkFailure();
     } finally {
       _polling = false;
+    }
+  }
+
+  void _handleRemoteClipboard(Map<String, dynamic> cb) {
+    final seq = (cb['seq'] as num?)?.toInt() ?? 0;
+    final kind = (cb['kind'] ?? 'text').toString();
+    final text = (cb['text'] ?? '').toString();
+    final mediaId = (cb['media_id'] ?? '').toString();
+    final filename = (cb['filename'] ?? 'clipboard.png').toString();
+    final source = (cb['source'] ?? 'desktop').toString();
+    if (_lastRemoteClipSeq == 0) {
+      // Baseline on first poll so startup never overwrites the phone's existing clipboard.
+      _lastRemoteClipSeq = seq;
+      return;
+    }
+    if (seq <= _lastRemoteClipSeq) return;
+    _lastRemoteClipSeq = seq;
+    if (source == 'phone') return;
+
+    if (kind == 'text' && autoClipboardSync && text.isNotEmpty && text != _lastSyncedClip) {
+      _lastSyncedClip = text;
+      unawaited(Native.setClipboard(text));
+    } else if ((kind == 'image' || kind == 'file') &&
+        autoClipboardMediaSync &&
+        mediaId.isNotEmpty &&
+        'media:$mediaId' != _lastSyncedClip) {
+      _lastSyncedClip = 'media:$mediaId';
+      unawaited(_pullRemoteClipboardMedia(mediaId, filename));
+    }
+  }
+
+  Future<void> _pullRemoteClipboardMedia(String mediaId, String filename) async {
+    final bytes = await api.downloadClipboardMedia(mediaId);
+    if (bytes != null && bytes.isNotEmpty) {
+      await Native.setClipboardMedia(filename, bytes, mediaId: mediaId);
+    }
+  }
+
+  Future<void> _handleLiveAiUpdate(Map<String, dynamic> res) async {
+    final busyNow = res['busy'] == true;
+    final live = res['live'];
+    if (live is Map && (live['session_id'] ?? ai.sessionId) == ai.sessionId) {
+      liveStatus = (live['live_status'] ?? '').toString();
+      if (live['history'] is List) {
+        ai = ai.withHistory(jsonMaps(live['history']).map(ChatMessageItem.fromJson).toList(), busy: true);
+      }
+    }
+    if (!busyNow && (sending || ai.busy)) {
+      sending = false;
+      liveStatus = '';
+      await refresh();
     }
   }
 

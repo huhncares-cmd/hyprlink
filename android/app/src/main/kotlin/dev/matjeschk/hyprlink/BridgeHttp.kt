@@ -10,7 +10,7 @@ import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
 import javax.net.ssl.X509TrustManager
 
-/** Minimal HTTP client for native code that talks to mobile-bridge.py (optionally TLS-pinned). */
+/** Minimal HTTP client for native code talking to hyprlink-desktop (optionally TLS-pinned). */
 class BridgeHttp(private val baseUrl: String, private val token: String, private val pinSha256: String) {
     class HttpError(val code: Int) : Exception("HTTP $code")
 

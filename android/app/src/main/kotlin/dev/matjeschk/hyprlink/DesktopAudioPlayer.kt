@@ -10,7 +10,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.max
 
 /**
- * Streams raw 16-bit stereo PCM desktop audio from mobile-bridge.py (/api/v1/audio/stream)
+ * Streams raw 16-bit stereo PCM desktop audio from hyprlink-desktop (/api/v1/audio/stream)
  * straight into a low-latency Android AudioTrack over the TLS-pinned HTTPS connection.
  */
 object DesktopAudioPlayer {

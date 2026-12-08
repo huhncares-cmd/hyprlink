@@ -9,8 +9,14 @@ import '../widgets/ui.dart';
 class LoginScreen extends StatefulWidget {
   final HyprApiClient api;
   final VoidCallback onAuthenticated;
+  final bool autoScan;
 
-  const LoginScreen({super.key, required this.api, required this.onAuthenticated});
+  const LoginScreen({
+    super.key,
+    required this.api,
+    required this.onAuthenticated,
+    this.autoScan = true,
+  });
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -29,8 +35,10 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   void initState() {
     super.initState();
-    if (_url.text.isNotEmpty) _probe();
-    _scan();
+    if (widget.autoScan) {
+      if (_url.text.isNotEmpty) _probe();
+      _scan();
+    }
   }
 
   @override

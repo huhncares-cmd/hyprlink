@@ -117,7 +117,7 @@ flutter pub get
 flutter build apk --release
 ```
 
-The resulting APK is written to `build/app/outputs/flutter-apk/app-release.apk`. F-Droid build metadata is tracked in [`packaging/fdroid/dev.matjeschk.hyprlink.yml`](packaging/fdroid/dev.matjeschk.hyprlink.yml).
+The resulting APK is written to `build/app/outputs/flutter-apk/app-release.apk`.
 
 ## Android permissions
 

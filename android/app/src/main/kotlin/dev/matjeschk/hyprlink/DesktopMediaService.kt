@@ -21,10 +21,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
-import androidx.core.content.FileProvider
 import org.json.JSONObject
-import java.io.File
-import java.io.FileOutputStream
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -404,32 +401,8 @@ class DesktopMediaService : Service() {
         @Volatile var lastBackgroundClip: String = ""
         @Volatile var lastBackgroundMediaId: String = ""
 
-        fun writeSystemClipboardMedia(ctx: Context, filename: String, bytes: ByteArray): Boolean {
-            if (bytes.isEmpty()) return false
-            return try {
-                val safeName = filename
-                    .replace('\\', '/')
-                    .substringAfterLast('/')
-                    .replace(Regex("[\\x00-\\x1F\\x7F/\\\\:*?\"<>|]"), "_")
-                    .trim()
-                    .trimStart('.')
-                    .take(200)
-                    .ifBlank { "clipboard.png" }
-                val dir = File(ctx.cacheDir, "hyprlink_clip").apply { mkdirs() }
-                dir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(10)?.forEach { it.delete() }
-                val outFile = File(dir, safeName)
-                FileOutputStream(outFile).use {
-                    it.write(bytes)
-                    it.flush()
-                }
-                val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", outFile)
-                val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return false
-                cm.setPrimaryClip(ClipData.newUri(ctx.contentResolver, safeName, uri))
-                true
-            } catch (_: Exception) {
-                false
-            }
-        }
+        fun writeSystemClipboardMedia(ctx: Context, filename: String, bytes: ByteArray): Boolean =
+            ClipboardBridge.writeMedia(ctx, filename, bytes)
 
         fun setAutoClipboardEnabled(ctx: Context, enabled: Boolean) {
             ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()

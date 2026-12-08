@@ -3,190 +3,17 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../models/hypr_models.dart';
 import '../theme/hypr_theme.dart';
+import 'host_discovery.dart';
+import 'mjpeg_parser.dart';
 import 'session_store.dart';
 import 'sha256.dart';
 
-/// The desktop presented a different TLS certificate than the pinned one.
-class CertificateMismatch implements Exception {
-  final String seen;
-  const CertificateMismatch(this.seen);
-  @override
-  String toString() => 'The desktop TLS certificate has changed.';
-}
+export '../models/hypr_models.dart';
 
-class DiscoveredHost {
-  final String ip;
-  final String baseUrl;
-  final String hostname;
-  final String username;
-  final String fingerprint;
-  final int latencyMs;
-  final List<String> allUrls;
-
-  const DiscoveredHost({
-    required this.ip,
-    required this.baseUrl,
-    required this.hostname,
-    required this.username,
-    required this.fingerprint,
-    required this.latencyMs,
-    this.allUrls = const [],
-  });
-}
-
-class AgentStepEntry {
-  final String type;
-  final String title;
-  final String detail;
-  final String time;
-
-  const AgentStepEntry({required this.type, required this.title, this.detail = '', this.time = ''});
-
-  factory AgentStepEntry.fromJson(Map<String, dynamic> j) => AgentStepEntry(
-        type: (j['type'] ?? 'status').toString(),
-        title: (j['title'] ?? '').toString(),
-        detail: (j['detail'] ?? '').toString(),
-        time: (j['time'] ?? '').toString(),
-      );
-}
-
-class ChatMessageItem {
-  final String role;
-  final String text;
-  final String time;
-  final String thinking;
-  final bool streaming;
-  final List<Map<String, dynamic>> actions;
-  final List<AgentStepEntry> steps;
-
-  const ChatMessageItem({
-    required this.role,
-    required this.text,
-    this.time = '',
-    this.thinking = '',
-    this.streaming = false,
-    this.actions = const [],
-    this.steps = const [],
-  });
-
-  bool get isUser => role == 'user';
-
-  factory ChatMessageItem.fromJson(Map<String, dynamic> j) => ChatMessageItem(
-        role: (j['role'] ?? 'assistant').toString(),
-        text: (j['text'] ?? '').toString(),
-        time: (j['timestamp'] ?? '').toString(),
-        thinking: (j['thinking'] ?? '').toString(),
-        streaming: j['streaming'] == true,
-        actions: _maps(j['actions']),
-        steps: _maps(j['steps']).map(AgentStepEntry.fromJson).toList(),
-      );
-}
-
-class ChatSessionInfo {
-  final String id;
-  final String title;
-  final double updated;
-  final String preview;
-  final String match;
-
-  const ChatSessionInfo({required this.id, this.title = 'New Chat', this.updated = 0, this.preview = '', this.match = ''});
-
-  factory ChatSessionInfo.fromJson(Map<String, dynamic> j) => ChatSessionInfo(
-        id: (j['id'] ?? '').toString(),
-        title: (j['title'] ?? 'New Chat').toString(),
-        updated: (j['updated'] is num) ? (j['updated'] as num).toDouble() : 0,
-        preview: (j['preview'] ?? '').toString(),
-        match: (j['match'] ?? '').toString(),
-      );
-
-  static List<ChatSessionInfo> listFrom(dynamic raw) =>
-      _maps(raw).map(ChatSessionInfo.fromJson).where((s) => s.id.isNotEmpty).toList();
-}
-
-class HyprAiState {
-  final String provider;
-  final String model;
-  final Map<String, String> providerModels;
-  final bool screenContext;
-  final bool attachScreenshot;
-  final bool systemActions;
-  final bool busy;
-  final List<ChatMessageItem> history;
-  final Map<String, List<Map<String, String>>> models;
-  final String sessionId;
-  final String sessionTitle;
-  final List<ChatSessionInfo> sessions;
-
-  const HyprAiState({
-    this.provider = 'openai_oauth',
-    this.model = '',
-    this.providerModels = const {},
-    this.screenContext = true,
-    this.attachScreenshot = true,
-    this.systemActions = true,
-    this.busy = false,
-    this.history = const [],
-    this.models = const {},
-    this.sessionId = '',
-    this.sessionTitle = 'New Chat',
-    this.sessions = const [],
-  });
-
-  HyprAiState withHistory(List<ChatMessageItem> history, {bool? busy}) => HyprAiState(
-        provider: provider,
-        model: model,
-        providerModels: providerModels,
-        screenContext: screenContext,
-        attachScreenshot: attachScreenshot,
-        systemActions: systemActions,
-        busy: busy ?? this.busy,
-        history: history,
-        models: models,
-        sessionId: sessionId,
-        sessionTitle: sessionTitle,
-        sessions: sessions,
-      );
-
-  List<Map<String, String>> modelsFor(String prov) => models[prov] ?? const [];
-
-  factory HyprAiState.fromJson(Map<String, dynamic> data) {
-    if (data['theme'] is Map) HyprTheme.applyServerPalette(Map<String, dynamic>.from(data['theme'] as Map));
-    final cfg = data['config'] is Map ? Map<String, dynamic>.from(data['config'] as Map) : <String, dynamic>{};
-    final session = data['session'] is Map ? Map<String, dynamic>.from(data['session'] as Map) : <String, dynamic>{};
-    final models = <String, List<Map<String, String>>>{};
-    if (data['models'] is Map) {
-      (data['models'] as Map).forEach((prov, list) {
-        models[prov.toString()] = _maps(list)
-            .map((m) => {'id': (m['id'] ?? '').toString(), 'label': (m['label'] ?? m['id'] ?? '').toString()})
-            .where((m) => m['id']!.isNotEmpty)
-            .toList();
-      });
-    }
-    return HyprAiState(
-      provider: (cfg['provider'] ?? 'openai_oauth').toString(),
-      model: (cfg['model'] ?? '').toString(),
-      providerModels: (cfg['provider_models'] is Map)
-          ? (cfg['provider_models'] as Map).map((k, v) => MapEntry(k.toString(), v.toString()))
-          : const {},
-      screenContext: cfg['screen_context'] != false,
-      attachScreenshot: cfg['attach_screenshot'] != false,
-      systemActions: cfg['system_actions'] != false,
-      busy: data['busy'] == true,
-      history: _maps(data['history']).map(ChatMessageItem.fromJson).toList(),
-      models: models,
-      sessionId: (session['id'] ?? '').toString(),
-      sessionTitle: (session['title'] ?? 'New Chat').toString(),
-      sessions: ChatSessionInfo.listFrom(data['sessions']),
-    );
-  }
-}
-
-List<Map<String, dynamic>> _maps(dynamic raw) =>
-    raw is List ? raw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList() : const [];
-
-/// HTTPS client for mobile-bridge.py. The desktop uses a self-signed certificate whose
-/// SHA-256 fingerprint is pinned on first login (trust on first use).
+/// Pinned HTTPS client for hyprlink-desktop. The desktop uses a self-signed EC P-256
+/// certificate whose SHA-256 fingerprint is pinned on first login (trust on first use).
 class HyprApiClient {
   StoredSession session;
   String shellToken = '';
@@ -218,22 +45,34 @@ class HyprApiClient {
     client.badCertificateCallback = (cert, host, port) {
       final fp = sha256Fingerprint(cert.der);
       lastFingerprint = fp;
-      if (!pinned) return true; // discovery only reads /health
+      if (!pinned) return true;
       return session.certPin.isEmpty ? _allowUnpinned : fp == session.certPin;
     };
     return client;
   }
 
-  static String normalizeBaseUrl(String raw) {
-    var url = raw.trim();
-    if (url.isEmpty) return '';
-    url = url.replaceFirst(RegExp(r'^http://'), 'https://');
-    if (!url.startsWith('https://')) url = 'https://$url';
-    url = url.replaceFirst(RegExp(r'/+$'), '').replaceFirst(RegExp(r'/api/v1$'), '');
-    final uri = Uri.tryParse(url);
-    if (uri != null && !uri.hasPort) url = 'https://${uri.host}:${HyprTheme.defaultPort}';
-    return url;
-  }
+  static String normalizeBaseUrl(String raw) => HostDiscovery.normalizeBaseUrl(raw);
+
+  static Future<DiscoveredHost?> probe(String baseUrl, {Duration timeout = const Duration(milliseconds: 900)}) =>
+      HostDiscovery.probe(baseUrl, timeout: timeout);
+
+  static Future<List<String>> udpDiscover({Duration timeout = const Duration(milliseconds: 550)}) =>
+      HostDiscovery.udpDiscover(timeout: timeout);
+
+  static Future<List<DiscoveredHost>> scan({
+    String? hint,
+    Iterable<String> knownUrls = const [],
+    String hostname = '',
+    String? matchFingerprint,
+    bool deepScan = true,
+  }) =>
+      HostDiscovery.scan(
+        hint: hint,
+        knownUrls: knownUrls,
+        hostname: hostname,
+        matchFingerprint: matchFingerprint,
+        deepScan: deepScan,
+      );
 
   Future<Map<String, dynamic>> request(
     String method,
@@ -262,7 +101,7 @@ class HyprApiClient {
         if (resp.statusCode >= 400) map['ok'] = false;
         return map;
       } on HttpException catch (e) {
-        // Stale HTTP/1.1 keep-alive socket closed by peer before response headers arrived: retry once on a fresh socket.
+        // Stale HTTP/1.1 keep-alive socket closed by peer before response headers arrived: retry once.
         if (attempt == 0 && e.message.toLowerCase().contains('connection closed')) {
           resetHttpClient(force: false);
           continue;
@@ -284,7 +123,11 @@ class HyprApiClient {
     if (shellToken.isNotEmpty) req.headers.set('X-Shell-Token', shellToken);
   }
 
-  Future<Uint8List?> getBytes(String path, {Map<String, String>? query, Duration timeout = const Duration(seconds: 60)}) async {
+  Future<Uint8List?> getBytes(
+    String path, {
+    Map<String, String>? query,
+    Duration timeout = const Duration(seconds: 60),
+  }) async {
     var uri = Uri.parse('${session.baseUrl}$path');
     if (query != null) uri = uri.replace(queryParameters: query);
     try {
@@ -309,178 +152,12 @@ class HyprApiClient {
     }
   }
 
-  // ---------------------------------------------------------------- login
-  /// Probes a host without trusting it yet; returns the health info and certificate fingerprint.
-  static Future<DiscoveredHost?> probe(String baseUrl, {Duration timeout = const Duration(milliseconds: 900)}) async {
-    final url = normalizeBaseUrl(baseUrl);
-    if (url.isEmpty) return null;
-    final api = HyprApiClient(StoredSession(baseUrl: url));
-    final client = api._client(pinned: false)..connectionTimeout = timeout;
-    final sw = Stopwatch()..start();
-    try {
-      final req = await client.getUrl(Uri.parse('$url/api/v1/health')).timeout(timeout);
-      final resp = await req.close().timeout(timeout);
-      final data = jsonDecode(await resp.transform(utf8.decoder).join().timeout(timeout));
-      if (data is! Map || data['service'] != 'quickshell-ai-mobile-bridge') return null;
-      final port = (data['port'] as num?)?.toInt() ?? Uri.parse(url).port;
-      final extraIps = (data['ips'] is List) ? (data['ips'] as List).map((e) => e.toString().trim()).where((s) => s.isNotEmpty) : const <String>[];
-      final allUrls = <String>[
-        url,
-        for (final ip in extraIps) normalizeBaseUrl('$ip:$port'),
-      ];
-      return DiscoveredHost(
-        ip: Uri.parse(url).host,
-        baseUrl: url,
-        hostname: (data['hostname'] ?? '').toString(),
-        username: (data['username'] ?? '').toString(),
-        fingerprint: api.lastFingerprint,
-        latencyMs: sw.elapsedMilliseconds,
-        allUrls: allUrls.toSet().toList(),
-      );
-    } catch (_) {
-      return null;
-    } finally {
-      client.close(force: true);
-    }
-  }
-
-  /// Broadcasts a lightweight UDP discovery packet on port 8766 and collects candidate URLs.
-  /// Bridges reply within ~10 ms on the same LAN, even across subnets larger than /24.
-  static Future<List<String>> udpDiscover({Duration timeout = const Duration(milliseconds: 550)}) async {
-    final urls = <String>{};
-    RawDatagramSocket? sock;
-    try {
-      sock = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
-      sock.broadcastEnabled = true;
-      final discPort = HyprTheme.defaultPort + 1;
-      final payload = utf8.encode('HYPRLINK_DISCOVER');
-
-      final targets = <InternetAddress>{InternetAddress('255.255.255.255')};
-      try {
-        for (final iface in await NetworkInterface.list(type: InternetAddressType.IPv4)) {
-          for (final addr in iface.addresses) {
-            final p = addr.address.split('.');
-            if (p.length == 4 && !addr.isLoopback) {
-              targets.add(InternetAddress('${p[0]}.${p[1]}.${p[2]}.255'));
-            }
-          }
-        }
-      } catch (_) {}
-
-      final sub = sock.listen((event) {
-        if (event != RawSocketEvent.read) return;
-        final dg = sock?.receive();
-        if (dg == null) return;
-        try {
-          final data = jsonDecode(utf8.decode(dg.data));
-          if (data is! Map || data['service'] != 'quickshell-ai-mobile-bridge') return;
-          final port = (data['port'] as num?)?.toInt() ?? HyprTheme.defaultPort;
-          urls.add(normalizeBaseUrl('${dg.address.address}:$port'));
-          if (data['ips'] is List) {
-            for (final ip in data['ips'] as List) {
-              final s = ip.toString().trim();
-              if (s.isNotEmpty) urls.add(normalizeBaseUrl('$s:$port'));
-            }
-          }
-        } catch (_) {}
-      });
-
-      for (final target in targets) {
-        try {
-          sock.send(payload, target, discPort);
-        } catch (_) {}
-      }
-      await Future<void>.delayed(timeout);
-      await sub.cancel();
-    } catch (_) {
-      // UDP broadcast blocked or unavailable on this interface
-    } finally {
-      sock?.close();
-    }
-    return urls.toList();
-  }
-
-  /// Multi-phase discovery:
-  /// 1. Fast probe of remembered URLs, `<hostname>.local`, and instant UDP LAN broadcast.
-  /// 2. Optional `/24` subnet scan fallback (needed on campus/enterprise Wi-Fi that drops broadcasts).
-  static Future<List<DiscoveredHost>> scan({
-    String? hint,
-    Iterable<String> knownUrls = const [],
-    String hostname = '',
-    String? matchFingerprint,
-    bool deepScan = true,
-  }) async {
-    final found = <String, DiscoveredHost>{};
-    final probed = <String>{};
-
-    Future<bool> probeBatch(Iterable<String> rawUrls, Duration timeout) async {
-      final batch = <String>[];
-      for (final raw in rawUrls) {
-        final norm = normalizeBaseUrl(raw);
-        if (norm.isNotEmpty && probed.add(norm)) batch.add(norm);
-      }
-      if (batch.isEmpty) return false;
-      final results = await Future.wait(batch.map((u) => probe(u, timeout: timeout)));
-      for (final host in results) {
-        if (host == null) continue;
-        found[host.baseUrl] = host;
-        if (matchFingerprint != null && matchFingerprint.isNotEmpty && host.fingerprint == matchFingerprint) {
-          return true;
-        }
-      }
-      return false;
-    }
-
-    // Phase 1: remembered addresses + mDNS .local + instant UDP discovery
-    final udpFuture = udpDiscover();
-    final quickCandidates = <String>[
-      if (hint != null && hint.trim().isNotEmpty) hint,
-      ...knownUrls,
-      if (hostname.trim().isNotEmpty) '${hostname.trim()}.local:${HyprTheme.defaultPort}',
-    ];
-    if (await probeBatch(quickCandidates, const Duration(milliseconds: 900))) {
-      return found.values.toList()..sort((a, b) => a.latencyMs.compareTo(b.latencyMs));
-    }
-
-    final udpUrls = await udpFuture;
-    if (await probeBatch(udpUrls, const Duration(milliseconds: 900))) {
-      return found.values.toList()..sort((a, b) => a.latencyMs.compareTo(b.latencyMs));
-    }
-
-    if (!deepScan) {
-      return found.values.toList()..sort((a, b) => a.latencyMs.compareTo(b.latencyMs));
-    }
-
-    // Phase 2: /24 subnet scan on all active IPv4 interfaces
-    final prefixes = <String>{};
-    try {
-      for (final iface in await NetworkInterface.list(type: InternetAddressType.IPv4)) {
-        for (final addr in iface.addresses) {
-          final p = addr.address.split('.');
-          if (p.length == 4 && !addr.isLoopback) prefixes.add('${p[0]}.${p[1]}.${p[2]}');
-        }
-      }
-    } catch (_) {}
-
-    final ips = <String>[
-      for (final p in prefixes)
-        for (var i = 1; i < 255; i++) '$p.$i:${HyprTheme.defaultPort}',
-    ];
-    for (var i = 0; i < ips.length; i += 48) {
-      final slice = ips.sublist(i, (i + 48).clamp(0, ips.length));
-      if (await probeBatch(slice, const Duration(milliseconds: 550))) {
-        break;
-      }
-    }
-    return found.values.toList()..sort((a, b) => a.latencyMs.compareTo(b.latencyMs));
-  }
-
-  /// Searches for our already-signed-in desktop (verified by its pinned TLS certificate)
+  // ------------------------------------------------------- roaming & login
+  /// Searches for the already-signed-in desktop (verified by its pinned TLS certificate)
   /// across remembered URLs, UDP discovery, and optionally the current LAN subnet.
-  /// If found on a new IP/Wi-Fi, seamlessly switches the endpoint without logging out.
   Future<DiscoveredHost?> findPinnedDesktop({bool deepScan = true}) async {
     if (session.certPin.isEmpty) return null;
-    final hosts = await scan(
+    final hosts = await HostDiscovery.scan(
       hint: session.baseUrl,
       knownUrls: session.allKnownUrls,
       hostname: session.hostname,
@@ -492,12 +169,7 @@ class HyprApiClient {
           orElse: () => null,
         );
     if (match == null) return null;
-    session = session.withActiveUrl(match.baseUrl, extraUrls: match.allUrls);
-    if (match.hostname.isNotEmpty) {
-      session = session.copyWith(hostname: match.hostname);
-    }
-    resetHttpClient();
-    await SessionStore.save(session);
+    await _adoptHost(match);
     return match;
   }
 
@@ -513,13 +185,17 @@ class HyprApiClient {
         'error': 'Different TLS certificate — this is another desktop. Sign out to connect to a different machine.',
       };
     }
+    await _adoptHost(host);
+    return {'ok': true, 'host': host};
+  }
+
+  Future<void> _adoptHost(DiscoveredHost host) async {
     session = session.withActiveUrl(host.baseUrl, extraUrls: host.allUrls);
     if (host.hostname.isNotEmpty) {
       session = session.copyWith(hostname: host.hostname);
     }
     resetHttpClient();
     await SessionStore.save(session);
-    return {'ok': true, 'host': host};
   }
 
   /// Remembers additional LAN/VPN IPs reported by the desktop so future Wi-Fi switches roam instantly.
@@ -528,8 +204,7 @@ class HyprApiClient {
     final extra = ips.map((ip) => normalizeBaseUrl('$ip:$port')).where((u) => u.isNotEmpty).toList();
     final before = session.allKnownUrls;
     final updated = session.withActiveUrl(session.baseUrl, extraUrls: extra);
-    if (updated.allKnownUrls.length == before.length &&
-        updated.allKnownUrls.every((u) => before.contains(u))) {
+    if (updated.allKnownUrls.length == before.length && updated.allKnownUrls.every(before.contains)) {
       return false;
     }
     session = updated;
@@ -600,14 +275,24 @@ class HyprApiClient {
   Future<HyprAiState> syncModels() async =>
       HyprAiState.fromJson(await request('POST', '/api/v1/models/fetch', body: {}, timeout: const Duration(seconds: 50)));
 
-  Future<List<Map<String, dynamic>>> fetchMemories() async => _maps((await request('GET', '/api/v1/memory'))['memories']);
+  Future<List<Map<String, dynamic>>> fetchMemories() async => jsonMaps((await request('GET', '/api/v1/memory'))['memories']);
 
-  Future<void> saveMemory(String title, String content) => request('POST', '/api/v1/memory', body: {'title': title, 'content': content});
+  Future<void> saveMemory(String title, String content) =>
+      request('POST', '/api/v1/memory', body: {'title': title, 'content': content});
 
   Future<void> deleteMemory(String filename) => request('POST', '/api/v1/memory/delete', body: {'filename': filename});
 
   // ---------------------------------------------------------------- input
-  Future<void> sendMouse({double dx = 0, double dy = 0, double scrollY = 0, String button = '', String action = 'click', double? normX, double? normY, String? output}) async {
+  Future<void> sendMouse({
+    double dx = 0,
+    double dy = 0,
+    double scrollY = 0,
+    String button = '',
+    String action = 'click',
+    double? normX,
+    double? normY,
+    String? output,
+  }) async {
     try {
       await request('POST', '/api/v1/input/mouse', timeout: const Duration(seconds: 3), body: {
         if (dx != 0) 'dx': dx,
@@ -636,8 +321,10 @@ class HyprApiClient {
   Future<Map<String, dynamic>> listFiles([String? dir]) =>
       request('GET', '/api/v1/files', query: (dir != null && dir.isNotEmpty) ? {'dir': dir} : null);
 
-  Future<Map<String, dynamic>> uploadFile(String name, Uint8List bytes, {bool open = false}) => request('POST', '/api/v1/files/upload',
-      body: {'filename': name, 'data_base64': base64Encode(bytes), 'open': open}, timeout: const Duration(seconds: 90));
+  Future<Map<String, dynamic>> uploadFile(String name, Uint8List bytes, {bool open = false}) => request(
+      'POST', '/api/v1/files/upload',
+      body: {'filename': name, 'data_base64': base64Encode(bytes), 'open': open},
+      timeout: const Duration(seconds: 90));
 
   Future<Uint8List?> downloadFile(String path) => getBytes('/api/v1/files/download', query: {'path': path});
 
@@ -645,7 +332,13 @@ class HyprApiClient {
 
   Future<Map<String, dynamic>> openOnDesktop(String path) => request('POST', '/api/v1/files/open', body: {'path': path});
 
-  Future<Map<String, dynamic>> shareToDesktop({String? text, String? subject, String? filename, Uint8List? bytes, bool open = true}) =>
+  Future<Map<String, dynamic>> shareToDesktop({
+    String? text,
+    String? subject,
+    String? filename,
+    Uint8List? bytes,
+    bool open = true,
+  }) =>
       request('POST', '/api/v1/share', timeout: const Duration(seconds: 90), body: {
         'open_on_desktop': open,
         if (text != null && text.trim().isNotEmpty) 'text': text.trim(),
@@ -682,8 +375,9 @@ class HyprApiClient {
 
   Future<Map<String, dynamic>> fetchMedia() => request('GET', '/api/v1/media', timeout: const Duration(seconds: 5));
 
-  Future<Map<String, dynamic>> controlMedia({int? volume, String? action, double? position}) =>
-      request('POST', '/api/v1/media', body: {'volume': ?volume, 'position': ?position, if (action != null && action.isNotEmpty) 'action': action});
+  Future<Map<String, dynamic>> controlMedia({int? volume, String? action, double? position}) => request(
+      'POST', '/api/v1/media',
+      body: {'volume': ?volume, 'position': ?position, if (action != null && action.isNotEmpty) 'action': action});
 
   Future<Uint8List?> mediaArt(String key) => getBytes('/api/v1/media/art', query: {'k': key}, timeout: const Duration(seconds: 10));
 
@@ -701,32 +395,17 @@ class HyprApiClient {
   Future<Map<String, dynamic>> launchPhoneScrcpy({String package = '', String appName = ''}) =>
       request('POST', '/api/v1/phone/scrcpy', body: {'package': package, 'app_name': appName});
 
-  Future<List<Map<String, dynamic>>> fetchMacros() async => _maps((await request('GET', '/api/v1/macros'))['macros']);
+  Future<List<Map<String, dynamic>>> fetchMacros() async => jsonMaps((await request('GET', '/api/v1/macros'))['macros']);
 
   Future<List<Map<String, dynamic>>> saveMacro(Map<String, dynamic> macro) async =>
-      _maps((await request('POST', '/api/v1/macros', body: {'action': 'save', ...macro}))['macros']);
+      jsonMaps((await request('POST', '/api/v1/macros', body: {'action': 'save', ...macro}))['macros']);
 
   Future<List<Map<String, dynamic>>> deleteMacro(String id) async =>
-      _maps((await request('POST', '/api/v1/macros', body: {'action': 'delete', 'id': id}))['macros']);
+      jsonMaps((await request('POST', '/api/v1/macros', body: {'action': 'delete', 'id': id}))['macros']);
 
   /// [output]: monitor name, 'focused' or null for the whole desktop. Lower [quality] = smaller frames.
-  Future<Uint8List?> screenshot({String? output, int quality = 75}) => getBytes('/api/v1/screenshot.jpg',
-      query: {'q': '$quality', 'output': ?output}, timeout: const Duration(seconds: 15));
-
-  static int _indexOfSeq(Uint8List data, int start, List<int> seq) {
-    final limit = data.length - seq.length;
-    for (var i = start; i <= limit; i++) {
-      var match = true;
-      for (var j = 0; j < seq.length; j++) {
-        if (data[i + j] != seq[j]) {
-          match = false;
-          break;
-        }
-      }
-      if (match) return i;
-    }
-    return -1;
-  }
+  Future<Uint8List?> screenshot({String? output, int quality = 75}) =>
+      getBytes('/api/v1/screenshot.jpg', query: {'q': '$quality', 'output': ?output}, timeout: const Duration(seconds: 15));
 
   /// Low-latency MJPEG stream (/api/v1/screen/stream). Yields complete JPEG frames
   /// over a single persistent HTTPS connection without per-frame HTTP overhead.
@@ -752,50 +431,7 @@ class HyprApiClient {
         await resp.drain<void>();
         return;
       }
-
-      final buf = BytesBuilder(copy: false);
-      var data = Uint8List(0);
-      var offset = 0;
-
-      await for (final chunk in resp.timeout(const Duration(seconds: 8))) {
-        if (offset == 0 && data.isEmpty) {
-          buf.add(chunk);
-        } else {
-          final rem = data.length - offset;
-          if (rem > 0) buf.add(Uint8List.sublistView(data, offset));
-          buf.add(chunk);
-          offset = 0;
-        }
-        data = buf.takeBytes();
-
-        while (true) {
-          final headerEnd = _indexOfSeq(data, offset, const [13, 10, 13, 10]);
-          if (headerEnd < 0) break;
-          final headerStr = ascii.decode(Uint8List.sublistView(data, offset, headerEnd), allowInvalid: true);
-          final lenMatch = RegExp(r'content-length:\s*(\d+)', caseSensitive: false).firstMatch(headerStr);
-          if (lenMatch == null) {
-            offset = headerEnd + 4;
-            continue;
-          }
-          final frameLen = int.tryParse(lenMatch.group(1) ?? '') ?? 0;
-          final bodyStart = headerEnd + 4;
-          final bodyEnd = bodyStart + frameLen;
-          if (frameLen <= 0 || frameLen > 16 * 1024 * 1024) {
-            offset = bodyStart;
-            continue;
-          }
-          if (bodyEnd > data.length) break;
-          yield Uint8List.fromList(Uint8List.sublistView(data, bodyStart, bodyEnd));
-          offset = bodyEnd;
-          if (offset + 2 <= data.length && data[offset] == 13 && data[offset + 1] == 10) {
-            offset += 2;
-          }
-        }
-        if (offset >= data.length) {
-          data = Uint8List(0);
-          offset = 0;
-        }
-      }
+      yield* parseMjpegStream(resp.timeout(const Duration(seconds: 8)));
     } finally {
       client.close(force: true);
     }
@@ -810,10 +446,12 @@ class HyprApiClient {
 
   Future<Map<String, dynamic>> pairStatus(String requestId) => request('GET', '/api/v1/pair/status', query: {'id': requestId});
 
-  Future<Map<String, dynamic>> vaultChallenge(String deviceId) => request('POST', '/api/v1/vault/challenge', body: {'device_id': deviceId});
+  Future<Map<String, dynamic>> vaultChallenge(String deviceId) =>
+      request('POST', '/api/v1/vault/challenge', body: {'device_id': deviceId});
 
   Future<Map<String, dynamic>> unlockVault(String deviceId, String challengeId, String signature) async {
-    final res = await request('POST', '/api/v1/shell/unlock', body: {'device_id': deviceId, 'challenge_id': challengeId, 'signature': signature});
+    final res = await request('POST', '/api/v1/shell/unlock',
+        body: {'device_id': deviceId, 'challenge_id': challengeId, 'signature': signature});
     if (res['ok'] == true) shellToken = res['shell_token'].toString();
     return res;
   }
@@ -835,7 +473,8 @@ class HyprApiClient {
   Future<Map<String, dynamic>> terminalOpen(int cols, int rows, String id) =>
       request('POST', '/api/v1/term/open', body: {'cols': cols, 'rows': rows, if (id.isNotEmpty) 'id': id});
 
-  Future<Map<String, dynamic>> terminalInput(String id, String data) => request('POST', '/api/v1/term/input', body: {'id': id, 'data': data});
+  Future<Map<String, dynamic>> terminalInput(String id, String data) =>
+      request('POST', '/api/v1/term/input', body: {'id': id, 'data': data});
 
   Future<Map<String, dynamic>> terminalResize(String id, int cols, int rows) =>
       request('POST', '/api/v1/term/resize', body: {'id': id, 'cols': cols, 'rows': rows});
@@ -847,7 +486,9 @@ class HyprApiClient {
   Stream<Map<String, dynamic>> terminalStream(String id, int offset) async* {
     final client = _client(pinned: true);
     try {
-      final req = await client.getUrl(Uri.parse('${session.baseUrl}/api/v1/term/stream').replace(queryParameters: {'id': id, 'offset': '$offset'}));
+      final req = await client.getUrl(
+        Uri.parse('${session.baseUrl}/api/v1/term/stream').replace(queryParameters: {'id': id, 'offset': '$offset'}),
+      );
       _headers(req);
       final resp = await req.close();
       if (resp.statusCode != 200) {
