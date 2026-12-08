@@ -2,7 +2,8 @@ Categories:
   - Connectivity
   - System
 License: GPL-3.0-or-later
-AuthorName: huhncares
+AuthorName: Raphael Matjeschk
+WebSite: https://github.com/huhncares-cmd/hyprlink
 SourceCode: https://github.com/huhncares-cmd/hyprlink
 IssueTracker: https://github.com/huhncares-cmd/hyprlink/issues
 Changelog: https://github.com/huhncares-cmd/hyprlink/releases
@@ -22,6 +23,7 @@ Builds:
       - flutter@3.41.6
     rm:
       - assets/screenshots
+      - scripts
     prebuild:
       - pushd ../..
       - $$flutter$$/bin/flutter config --no-analytics
@@ -34,5 +36,6 @@ Builds:
 
 AutoUpdateMode: Version v%v
 UpdateCheckMode: Tags
+UpdateCheckData: pubspec.yaml|version:\s.+\+(\d+)|.|version:\s(.+)\+
 CurrentVersion: 1.0.0
 CurrentVersionCode: 1

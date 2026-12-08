@@ -95,7 +95,8 @@ sequenceDiagram
 ### 1. Install the desktop daemon on Arch Linux
 
 ```bash
-yay -S hyprlink-desktop
+git clone https://github.com/huhncares-cmd/hyprlink-desktop.git
+cd hyprlink-desktop/packaging/aur && makepkg -si
 systemctl --user enable --now hyprlink.service
 ```
 
@@ -105,12 +106,26 @@ Launch **HyprLink** from your app menu (or run `hyprlink gui`) to inspect the TL
 
 Install **HyprLink** from **F-Droid**, open it on the same Wi-Fi network, and sign in with your Linux account. Verify the TLS SHA-256 fingerprint shown during login against `hyprlink gui` or `hyprlink status`.
 
+## Building from source
+
+Requires the Flutter SDK (`3.41.x` / Dart `^3.11.4`), JDK 17, and the Android SDK (no proprietary IDE or Google Play libraries required):
+
+```bash
+git clone https://github.com/huhncares-cmd/hyprlink.git
+cd hyprlink
+flutter pub get
+flutter build apk --release
+```
+
+The resulting APK is written to `build/app/outputs/flutter-apk/app-release.apk`. F-Droid build metadata is tracked in [`packaging/fdroid/dev.matjeschk.hyprlink.yml`](packaging/fdroid/dev.matjeschk.hyprlink.yml).
+
 ## Android permissions
 
-- `INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE` — local LAN connection & discovery
+- `INTERNET`, `ACCESS_NETWORK_STATE`, `CHANGE_NETWORK_STATE` — local LAN connection, discovery, and network roaming
 - `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_CONNECTED_DEVICE`, `POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED` — desktop media notification & background clipboard sync
 - `BIND_NOTIFICATION_LISTENER_SERVICE` — mirror phone notifications, inline replies, and 2FA OTPs to the desktop
 - `USE_BIOMETRIC` — hardware-backed vault unlock
+- `RECORD_AUDIO` — optional voice dictation in the Assistant tab (uses Android's configured speech recognizer)
 
 ## Seamless Hyprland + Quickshell integration (`hyprlink-shell`)
 
@@ -131,4 +146,5 @@ Want the deepest desktop integration? Pair HyprLink and `hyprlink-desktop` with 
 
 ## License
 
-[GNU General Public License v3.0 or later (GPL-3.0-or-later)](LICENSE)
+- Application source code: [GNU General Public License v3.0 or later (GPL-3.0-or-later)](LICENSE)
+- Bundled terminal font (`JetBrains Mono Nerd Font Mono`): [SIL Open Font License 1.1](assets/fonts/OFL.txt)
