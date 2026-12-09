@@ -88,7 +88,7 @@ class AppState extends ChangeNotifier {
   /// Called by MainActivity whenever the phone clipboard changes while HyprLink has focus.
   Future<void> onPhoneClipboardChanged(String text) async {
     final trimmed = text.trim();
-    if (!autoClipboardSync || trimmed.isEmpty || text == _lastSyncedClip || !isOnline) return;
+    if (!autoClipboardSync || strictLocked || !moduleEnabled('clipboard') || trimmed.isEmpty || text == _lastSyncedClip || !isOnline) return;
     _lastSyncedClip = text;
     try {
       await api.sendClipboard(text, notify: false);
@@ -97,7 +97,7 @@ class AppState extends ChangeNotifier {
 
   /// Called by MainActivity when the user copied an image or file on the phone.
   Future<void> onPhoneClipboardMedia(Map<dynamic, dynamic> item) async {
-    if (!autoClipboardMediaSync || !isOnline) return;
+    if (!autoClipboardMediaSync || strictLocked || !moduleEnabled('clipboard') || !isOnline) return;
     final bytes = item['bytes'];
     if (bytes is! Uint8List || bytes.isEmpty) return;
     final sig = (item['sig'] ?? '').toString();
@@ -241,6 +241,12 @@ class AppState extends ChangeNotifier {
   /// Controlled by the desktop (`capabilities.ai`). When false, the Assistant tab is hidden.
   bool aiEnabled = false;
 
+  /// Controlled by the desktop (`capabilities.strict_vault`). When true, input/macros/windows/clipboard also require 2FA vault.
+  bool strictVault = false;
+
+  /// True when the desktop enforces Strict Vault and the 2FA vault is currently locked.
+  bool get strictLocked => strictVault && !vaultOpen;
+
   /// Per-module visibility & permissions controlled from hyprlink-desktop Settings.
   Map<String, bool> modules = const {};
 
@@ -270,6 +276,7 @@ class AppState extends ChangeNotifier {
     if (res['capabilities'] is Map) {
       final caps = Map<String, dynamic>.from(res['capabilities'] as Map);
       if (caps['ai'] is bool) aiEnabled = caps['ai'] == true;
+      if (caps['strict_vault'] is bool) strictVault = caps['strict_vault'] == true;
       if (caps['modules'] is Map) {
         final raw = Map<String, dynamic>.from(caps['modules'] as Map);
         modules = raw.map((k, v) => MapEntry(k, v == true));
@@ -321,7 +328,7 @@ class AppState extends ChangeNotifier {
       aiLocked = res['ai_locked'] == true;
       if (aiEnabled) ai = HyprAiState.fromJson(res);
       if (moduleEnabled('media') && res['media'] is Map) _setMedia(Map<String, dynamic>.from(res['media'] as Map));
-      if (moduleEnabled('macropad')) unawaited(loadMacros());
+      if (moduleEnabled('macropad') && !strictLocked) unawaited(loadMacros());
       notifyListeners();
     } on CertificateMismatch {
       await _handleCertificateMismatch();

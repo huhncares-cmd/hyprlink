@@ -109,43 +109,51 @@ class FilesTabState extends State<FilesTab> {
     return ListenableBuilder(
       listenable: s,
       builder: (context, _) {
-        final cards = <Widget>[
-          if (s.moduleEnabled('clipboard')) ClipboardSection(key: _clipboardKey, state: s),
-          if (s.moduleEnabled('files')) ...[
-            Section(
-              icon: Icons.upload_file_rounded,
-              tint: HyprTheme.accentCyan,
-              title: 'Send File to PC',
-              subtitle: 'Saved to ~/Downloads/HyprLink',
-              child: Row(children: [
-                Expanded(
-                  child: FilledButton.icon(
-                    style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(46)),
-                    onPressed: _uploading ? null : () => _sendFile(),
-                    icon: _uploading
-                        ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                        : const Icon(Icons.attach_file_rounded, size: 18),
-                    label: Text(_uploading ? 'Sending…' : 'Pick file'),
-                  ),
+        final cards = s.strictLocked
+            ? <Widget>[
+                VaultGate(
+                  state: s,
+                  purpose: 'Strict 2FA Vault is enabled on desktop — unlock to access clipboard & file transfer.',
+                  child: const SizedBox.shrink(),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46)),
-                    onPressed: _uploading ? null : () => _sendFile(open: true),
-                    icon: Icon(Icons.open_in_new_rounded, size: 18, color: HyprTheme.accent),
-                    label: const Text('Open on PC'),
+              ]
+            : <Widget>[
+                if (s.moduleEnabled('clipboard')) ClipboardSection(key: _clipboardKey, state: s),
+                if (s.moduleEnabled('files')) ...[
+                  Section(
+                    icon: Icons.upload_file_rounded,
+                    tint: HyprTheme.accentCyan,
+                    title: 'Send File to PC',
+                    subtitle: 'Saved to ~/Downloads/HyprLink',
+                    child: Row(children: [
+                      Expanded(
+                        child: FilledButton.icon(
+                          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(46)),
+                          onPressed: _uploading ? null : () => _sendFile(),
+                          icon: _uploading
+                              ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                              : const Icon(Icons.attach_file_rounded, size: 18),
+                          label: Text(_uploading ? 'Sending…' : 'Pick file'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46)),
+                          onPressed: _uploading ? null : () => _sendFile(open: true),
+                          icon: Icon(Icons.open_in_new_rounded, size: 18, color: HyprTheme.accent),
+                          label: const Text('Open on PC'),
+                        ),
+                      ),
+                    ]),
                   ),
-                ),
-              ]),
-            ),
-            VaultGate(
-              state: s,
-              purpose: 'Access to your desktop files requires biometric vault unlock.',
-              child: _browser(),
-            ),
-          ],
-        ];
+                  VaultGate(
+                    state: s,
+                    purpose: 'Access to your desktop files requires biometric vault unlock.',
+                    child: _browser(),
+                  ),
+                ],
+              ];
         return RefreshIndicator(
           onRefresh: () async {
             if (s.moduleEnabled('clipboard')) await _clipboardKey.currentState?.reload();

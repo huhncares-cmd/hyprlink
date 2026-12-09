@@ -72,7 +72,7 @@ class PcTabState extends State<PcTab> {
   Future<void> refresh() async {
     unawaited(_loadNotifStatus());
     try {
-      if (s.moduleEnabled('windows')) {
+      if (s.moduleEnabled('windows') && !s.strictLocked) {
         final sys = await s.api.fetchSystem();
         if (!mounted) return;
         setState(() {
@@ -147,10 +147,18 @@ class PcTabState extends State<PcTab> {
           if (s.moduleEnabled('terminal'))
             VaultGate(
               state: s,
-              purpose: 'Shell access and process management require biometric vault unlock.',
+              purpose: s.strictLocked
+                  ? 'Strict 2FA Vault is enabled — unlock to access terminal, quick actions, windows & phone mirror.'
+                  : 'Shell access and process management require biometric vault unlock.',
               child: _shell(),
+            )
+          else if (s.strictLocked && (s.moduleEnabled('quick_actions') || s.moduleEnabled('windows') || s.moduleEnabled('scrcpy')))
+            VaultGate(
+              state: s,
+              purpose: 'Strict 2FA Vault is enabled — unlock to access quick actions, windows & phone mirror.',
+              child: const SizedBox.shrink(),
             ),
-          if (s.moduleEnabled('quick_actions'))
+          if (!s.strictLocked && s.moduleEnabled('quick_actions'))
             Section(
               icon: Icons.bolt_rounded,
               tint: HyprTheme.warning,
@@ -182,10 +190,10 @@ class PcTabState extends State<PcTab> {
                   ),
               ]),
             ),
-          if (s.moduleEnabled('notifications') || s.moduleEnabled('scrcpy')) _phoneToDesktopSection(),
+          if (s.moduleEnabled('notifications') || (!s.strictLocked && s.moduleEnabled('scrcpy'))) _phoneToDesktopSection(),
           if (s.moduleEnabled('screen')) _liveView(),
-          if (s.moduleEnabled('windows')) _windowsSection(),
-          if (s.moduleEnabled('windows') && _system.isNotEmpty)
+          if (!s.strictLocked && s.moduleEnabled('windows')) _windowsSection(),
+          if (!s.strictLocked && s.moduleEnabled('windows') && _system.isNotEmpty)
             Section(
               icon: Icons.memory_rounded,
               tint: HyprTheme.success,
@@ -225,7 +233,7 @@ class PcTabState extends State<PcTab> {
 
   Widget _phoneToDesktopSection() {
     final showNotif = s.moduleEnabled('notifications');
-    final showScrcpy = s.moduleEnabled('scrcpy');
+    final showScrcpy = s.moduleEnabled('scrcpy') && !s.strictLocked;
     return Section(
       icon: Icons.phonelink_ring_rounded,
       tint: HyprTheme.accentCyan,

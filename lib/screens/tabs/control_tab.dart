@@ -6,6 +6,7 @@ import '../../theme/hypr_theme.dart';
 import '../../widgets/media_player.dart';
 import '../../widgets/macro_pad.dart';
 import '../../widgets/ui.dart';
+import '../../widgets/vault_gate.dart';
 
 /// Trackpad, keyboard, media and laptop controls.
 class ControlTab extends StatefulWidget {
@@ -99,8 +100,18 @@ class _ControlTabState extends State<ControlTab> {
     return ListenableBuilder(
       listenable: s,
       builder: (context, _) {
+        final hasProtectedControl = s.moduleEnabled('trackpad') ||
+            s.moduleEnabled('keyboard') ||
+            s.moduleEnabled('macropad') ||
+            s.moduleEnabled('workspaces');
         final cards = <Widget>[
-          if (s.moduleEnabled('trackpad'))
+          if (s.strictLocked && hasProtectedControl)
+            VaultGate(
+              state: s,
+              purpose: 'Strict 2FA Vault is enabled on desktop — unlock to use trackpad, keyboard, macros & workspaces.',
+              child: const SizedBox.shrink(),
+            ),
+          if (!s.strictLocked && s.moduleEnabled('trackpad'))
             Section(
               icon: Icons.touch_app_rounded,
               title: 'Trackpad',
@@ -126,7 +137,7 @@ class _ControlTabState extends State<ControlTab> {
                 ),
               ]),
             ),
-          if (s.moduleEnabled('keyboard'))
+          if (!s.strictLocked && s.moduleEnabled('keyboard'))
             Section(
               icon: Icons.keyboard_rounded,
               tint: HyprTheme.accentCyan,
@@ -167,8 +178,8 @@ class _ControlTabState extends State<ControlTab> {
                 ],
               ),
             ),
-          if (s.moduleEnabled('macropad')) MacroPadSection(state: s),
-          if (s.moduleEnabled('workspaces'))
+          if (!s.strictLocked && s.moduleEnabled('macropad')) MacroPadSection(state: s),
+          if (!s.strictLocked && s.moduleEnabled('workspaces'))
             Section(
               icon: Icons.space_dashboard_rounded,
               tint: HyprTheme.warning,
