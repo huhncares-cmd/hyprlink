@@ -16,6 +16,7 @@ import android.graphics.drawable.Icon
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -25,6 +26,7 @@ import org.json.JSONObject
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
+import java.net.URLEncoder
 import java.util.concurrent.Executors
 
 /**
@@ -126,6 +128,25 @@ class DesktopMediaService : Service() {
         super.onDestroy()
     }
 
+    private fun batteryQuerySuffix(): String {
+        val sb = StringBuilder()
+        try {
+            val bm = getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+            val level = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
+            if (level in 0..100) {
+                sb.append("&battery=").append(level)
+            }
+            if (bm != null) {
+                sb.append("&charging=").append(if (bm.isCharging) "1" else "0")
+            }
+            val model = Build.MODEL.orEmpty().trim()
+            if (model.isNotEmpty()) {
+                sb.append("&model=").append(URLEncoder.encode(model, "UTF-8"))
+            }
+        } catch (_: Exception) {}
+        return sb.toString()
+    }
+
     private fun pollLoop() {
         var since = ""
         var clipSeq = -1
@@ -134,7 +155,7 @@ class DesktopMediaService : Service() {
             try {
                 val client = http ?: break
                 val state = client.getJson(
-                    "/api/v1/media/wait?since=$since&clip_seq=$clipSeq&timeout=25",
+                    "/api/v1/media/wait?since=$since&clip_seq=$clipSeq&timeout=25${batteryQuerySuffix()}",
                     readTimeoutMs = 40000,
                 )
                 since = state.optString("sig")
