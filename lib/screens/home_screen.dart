@@ -8,7 +8,9 @@ import '../services/desktop_media.dart';
 import '../services/hypr_api_client.dart';
 import '../services/native.dart';
 import '../theme/hypr_theme.dart';
+import '../widgets/connection_sheet.dart';
 import '../widgets/media_player.dart';
+import '../widgets/share_sheet.dart';
 import '../widgets/ui.dart';
 import 'tabs/assistant_tab.dart';
 import 'tabs/control_tab.dart';
@@ -46,8 +48,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     });
     _syncMediaService(widget.api.baseUrl, widget.api.session.allKnownUrls);
     Native.files.setMethodCallHandler((call) async {
-      if (call.method == 'onSharedIntent' && call.arguments is Map) {
-        _onShare(Map<dynamic, dynamic>.from(call.arguments as Map));
+      if (call.method == 'onSharedIntent' && call.arguments is Map && mounted) {
+        ShareToDesktopSheet.showFromPayload(context, widget.api, Map<dynamic, dynamic>.from(call.arguments as Map));
       } else if (call.method == 'onPhoneClipboardChanged' && call.arguments is String) {
         _state.onPhoneClipboardChanged(call.arguments as String);
       } else if (call.method == 'onPhoneClipboardMedia' && call.arguments is Map) {
@@ -55,9 +57,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       }
     });
     Native.files.invokeMethod<dynamic>('consumeSharedIntent').then((initial) {
-      if (initial is Map) WidgetsBinding.instance.addPostFrameCallback((_) => _onShare(initial));
+      if (initial is Map) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) ShareToDesktopSheet.showFromPayload(context, widget.api, initial);
+        });
+      }
     });
-    // Tapping the media notification lands on the player.
     DesktopMediaNotification.listenForOpen(_openPlayer).then((coldStart) {
       if (coldStart) WidgetsBinding.instance.addPostFrameCallback((_) => _openPlayer());
     });
@@ -115,248 +120,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.addPostFrameCallback((_) => _pcTab.currentState?.run(command));
   }
 
-  /// Android share sheet -> send text/URL/file to the desktop.
-  void _onShare(Map<dynamic, dynamic> payload) {
-    final text = (payload['text'] ?? '').toString().trim();
-    final subject = (payload['subject'] ?? '').toString().trim();
-    final filename = payload['filename']?.toString();
-    final raw = payload['bytes'];
-    final bytes = raw is Uint8List ? raw : (raw is List ? Uint8List.fromList(raw.cast<int>()) : null);
-    if (text.isEmpty && bytes == null) return;
-    var open = RegExp(r'https?://\S+').hasMatch(text);
-    var sending = false;
-
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheet) => Padding(
-          padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.viewInsetsOf(ctx).bottom + 20),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text('Send to ${widget.api.hostname}', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: HyprTheme.textPrimary)),
-            const SizedBox(height: 10),
-            if (text.isNotEmpty) Text(text, maxLines: 4, overflow: TextOverflow.ellipsis, style: TextStyle(color: HyprTheme.textSecondary)),
-            if (bytes != null) Text('${filename ?? 'File'} · ${formatBytes(bytes.length)}', style: TextStyle(color: HyprTheme.textSecondary)),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Open on PC'),
-              value: open,
-              onChanged: (v) => setSheet(() => open = v),
-            ),
-            FilledButton(
-              onPressed: sending
-                  ? null
-                  : () async {
-                      setSheet(() => sending = true);
-                      final res = await widget.api.shareToDesktop(text: text, subject: subject, filename: filename, bytes: bytes, open: open);
-                      if (ctx.mounted) Navigator.pop(ctx);
-                      if (mounted) toast(context, res['ok'] == true ? 'Sent to PC' : 'Send failed');
-                    },
-              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-              child: Text(sending ? 'Sending…' : 'Send'),
-            ),
-          ]),
-        ),
-      ),
-    );
-  }
-
-  /// Lets the user switch between Wi-Fi / LAN / VPN endpoints without signing out.
-  void _showConnectionSheet() {
-    final addrCtrl = TextEditingController();
-    var scanning = true;
-    var switching = false;
-    String? error;
-    var foundHosts = <DiscoveredHost>[];
-
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (ctx) {
-        var started = false;
-        return StatefulBuilder(
-          builder: (ctx, setSheet) {
-            Future<void> runScan() async {
-              setSheet(() {
-                scanning = true;
-                error = null;
-              });
-              final list = await HyprApiClient.scan(
-                hint: widget.api.baseUrl,
-                knownUrls: widget.api.session.allKnownUrls,
-                hostname: widget.api.hostname,
-              );
-              if (!ctx.mounted) return;
-              setSheet(() {
-                scanning = false;
-                foundHosts = list;
-              });
-            }
-
-            if (!started) {
-              started = true;
-              Future.microtask(runScan);
-            }
-
-            Future<void> connectTo(String url) async {
-              if (switching || url.trim().isEmpty) return;
-              setSheet(() {
-                switching = true;
-                error = null;
-              });
-              final err = await _state.switchEndpoint(url);
-              if (!ctx.mounted) return;
-              if (err == null) {
-                Navigator.pop(ctx);
-              } else {
-                setSheet(() {
-                  switching = false;
-                  error = err;
-                });
-              }
-            }
-
-            final known = widget.api.session.allKnownUrls;
-            final pin = widget.api.session.certPin;
-
-            return SafeArea(
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(20, 8, 20, MediaQuery.viewInsetsOf(ctx).bottom + 20),
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(children: [
-                        Icon(Icons.wifi_find_rounded, color: HyprTheme.accentCyan, size: 22),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            Text('Network & Connection',
-                                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: HyprTheme.textPrimary)),
-                            Text(
-                              'Stay signed in — switch to your desktop IP on the current Wi-Fi.',
-                              style: TextStyle(fontSize: 12, color: HyprTheme.textMuted),
-                            ),
-                          ]),
-                        ),
-                        if (scanning)
-                          const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                        else
-                          SmallIconButton(Icons.refresh_rounded, tooltip: 'Scan again', color: HyprTheme.accent, onPressed: runScan),
-                      ]),
-                      const SizedBox(height: 14),
-                      if (foundHosts.isNotEmpty) ...[
-                        Text('Found on this network',
-                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: HyprTheme.textSecondary)),
-                        const SizedBox(height: 6),
-                        for (final h in foundHosts)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 6),
-                            child: Material(
-                              color: h.baseUrl == widget.api.baseUrl && _state.isOnline
-                                  ? HyprTheme.accent.withValues(alpha: 0.14)
-                                  : HyprTheme.bgElevated,
-                              borderRadius: BorderRadius.circular(14),
-                              child: InkWell(
-                                borderRadius: BorderRadius.circular(14),
-                                onTap: switching ? null : () => connectTo(h.baseUrl),
-                                child: Padding(
-                                  padding: const EdgeInsets.all(12),
-                                  child: Row(children: [
-                                    Icon(
-                                      h.fingerprint == pin ? Icons.verified_rounded : Icons.computer_rounded,
-                                      color: h.fingerprint == pin ? HyprTheme.success : HyprTheme.textMuted,
-                                      size: 20,
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                                        Text(
-                                          h.hostname.isNotEmpty ? h.hostname : h.ip,
-                                          style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: HyprTheme.textPrimary),
-                                        ),
-                                        Text(
-                                          '${h.ip} · ${h.latencyMs} ms${h.fingerprint == pin ? ' · Your desktop' : ' · Different desktop'}',
-                                          style: TextStyle(fontSize: 11.5, color: HyprTheme.textMuted),
-                                        ),
-                                      ]),
-                                    ),
-                                    Icon(Icons.arrow_forward_ios_rounded, size: 14, color: HyprTheme.textMuted),
-                                  ]),
-                                ),
-                              ),
-                            ),
-                          ),
-                        const SizedBox(height: 8),
-                      ] else if (!scanning) ...[
-                        Hint('No desktop found via scan. Pick a remembered address or enter the current IP.'),
-                        const SizedBox(height: 10),
-                      ],
-                      if (known.isNotEmpty) ...[
-                        Text('Known addresses',
-                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: HyprTheme.textSecondary)),
-                        const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: [
-                            for (final u in known)
-                              ActionChip(
-                                avatar: Icon(
-                                  u == widget.api.baseUrl ? Icons.radio_button_checked_rounded : Icons.lan_outlined,
-                                  size: 16,
-                                  color: u == widget.api.baseUrl ? HyprTheme.accent : HyprTheme.textMuted,
-                                ),
-                                label: Text(Uri.tryParse(u)?.host ?? u, style: const TextStyle(fontSize: 12)),
-                                onPressed: switching ? null : () => connectTo(u),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                      ],
-                      TextField(
-                        controller: addrCtrl,
-                        keyboardType: TextInputType.url,
-                        decoration: InputDecoration(
-                          hintText: 'Manual IP, e.g. 192.168.1.20',
-                          prefixIcon: Icon(Icons.dns_rounded, size: 20, color: HyprTheme.textMuted),
-                          suffixIcon: switching
-                              ? const Padding(
-                                  padding: EdgeInsets.all(12),
-                                  child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
-                                )
-                              : SmallIconButton(
-                                  Icons.arrow_forward_rounded,
-                                  tooltip: 'Connect',
-                                  color: HyprTheme.accent,
-                                  onPressed: () => connectTo(addrCtrl.text),
-                                ),
-                        ),
-                        onSubmitted: connectTo,
-                      ),
-                      if (error != null) ...[
-                        const SizedBox(height: 10),
-                        Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: HyprTheme.danger.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Text(error!, style: TextStyle(fontSize: 12.5, color: HyprTheme.textPrimary)),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-            );
-          },
-        );
-      },
-    ).whenComplete(addrCtrl.dispose);
-  }
-
   Widget _buildConnectionBanner() {
     if (_state.isOnline || _state.connection == ConnectionStatus.connecting) {
       return const SizedBox.shrink();
@@ -391,7 +154,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             child: const Text('Scan', style: TextStyle(fontSize: 12)),
           ),
         TextButton(
-          onPressed: _showConnectionSheet,
+          onPressed: () => ConnectionSheet.show(context, _state),
           style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 8)),
           child: const Text('Network', style: TextStyle(fontSize: 12)),
         ),
@@ -436,7 +199,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               titleSpacing: 16,
               title: InkWell(
                 borderRadius: BorderRadius.circular(12),
-                onTap: _showConnectionSheet,
+                onTap: () => ConnectionSheet.show(context, _state),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -472,7 +235,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   icon: Icon(Icons.more_vert_rounded, color: HyprTheme.textSecondary),
                   onSelected: (v) {
                     if (v == 'refresh') _state.refresh();
-                    if (v == 'network') _showConnectionSheet();
+                    if (v == 'network') ConnectionSheet.show(context, _state);
                     if (v == 'player') _openPlayer();
                     if (v == 'logout') _logout();
                     if (v == 'logout_all') _logout(everywhere: true);

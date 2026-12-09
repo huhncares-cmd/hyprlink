@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -7,14 +5,16 @@ import '../../services/app_state.dart';
 import '../../services/hypr_api_client.dart';
 import '../../services/native.dart';
 import '../../theme/hypr_theme.dart';
+import '../../widgets/assistant_sheets.dart';
 import '../../widgets/markdown_message_view.dart';
 import '../../widgets/ui.dart';
 import '../../widgets/vault_gate.dart';
 
-/// Chat with the desktop assistant (same sessions as the Quickshell sidebar).
+/// Chat with the desktop assistant (shared sessions with hyprlink-desktop and hyprlink-shell).
 class AssistantTab extends StatefulWidget {
   final AppState state;
   final ValueChanged<String> onRunInShell;
+
   const AssistantTab({super.key, required this.state, required this.onRunInShell});
 
   @override
@@ -68,56 +68,7 @@ class _AssistantTabState extends State<AssistantTab> {
         final ai = s.ai;
         _maybeScroll(ai.history.length + (ai.history.isNotEmpty ? ai.history.last.text.length ~/ 200 : 0));
         return Column(children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 8, 4),
-            child: Row(children: [
-              Expanded(
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(8),
-                  onTap: _showSessions,
-                  onLongPress: ai.sessionId.isEmpty ? null : () => _renameSession(ai.sessionId, ai.sessionTitle),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: Row(children: [
-                      Icon(Icons.forum_rounded, size: 18, color: HyprTheme.accent),
-                      const SizedBox(width: 10),
-                      Flexible(
-                        child: Text(ai.sessionTitle, maxLines: 1, overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: HyprTheme.textPrimary)),
-                      ),
-                      Icon(Icons.expand_more_rounded, size: 18, color: HyprTheme.textMuted),
-                    ]),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 6),
-              Material(
-                color: HyprTheme.accent.withValues(alpha: 0.14),
-                shape: const StadiumBorder(),
-                child: InkWell(
-                  customBorder: const StadiumBorder(),
-                  onTap: _showModels,
-                  child: Container(
-                    height: 32,
-                    constraints: const BoxConstraints(maxWidth: 130),
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      Icon(Icons.auto_awesome_rounded, size: 14, color: HyprTheme.accent),
-                      const SizedBox(width: 6),
-                      Flexible(
-                        child: Text(ai.model.isEmpty ? 'Model' : ai.model,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 12, height: 1.0, fontWeight: FontWeight.w600, color: HyprTheme.textPrimary)),
-                      ),
-                    ]),
-                  ),
-                ),
-              ),
-              SmallIconButton(Icons.psychology_outlined, tooltip: 'Memory', onPressed: _showMemory),
-              SmallIconButton(Icons.add_comment_rounded, color: HyprTheme.accent, tooltip: 'New chat', onPressed: () => s.sessionAction('new')),
-            ]),
-          ),
+          _header(ai),
           Expanded(
             child: ai.history.isEmpty
                 ? _empty()
@@ -135,7 +86,10 @@ class _AssistantTabState extends State<AssistantTab> {
               child: Row(children: [
                 const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 1.6)),
                 const SizedBox(width: 10),
-                Expanded(child: Text(s.liveStatus, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: HyprTheme.textMuted))),
+                Expanded(
+                  child: Text(s.liveStatus,
+                      maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: HyprTheme.textMuted)),
+                ),
               ]),
             ),
           _composer(ai),
@@ -143,6 +97,59 @@ class _AssistantTabState extends State<AssistantTab> {
       },
     );
   }
+
+  Widget _header(HyprAiState ai) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 8, 4),
+        child: Row(children: [
+          Expanded(
+            child: InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: () => SessionsSheet.show(context, s),
+              onLongPress: ai.sessionId.isEmpty ? null : () => showRenameSessionDialog(context, s, ai.sessionId, ai.sessionTitle),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Row(children: [
+                  Icon(Icons.forum_rounded, size: 18, color: HyprTheme.accent),
+                  const SizedBox(width: 10),
+                  Flexible(
+                    child: Text(ai.sessionTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: HyprTheme.textPrimary)),
+                  ),
+                  Icon(Icons.expand_more_rounded, size: 18, color: HyprTheme.textMuted),
+                ]),
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Material(
+            color: HyprTheme.accent.withValues(alpha: 0.14),
+            shape: const StadiumBorder(),
+            child: InkWell(
+              customBorder: const StadiumBorder(),
+              onTap: () => ModelsSheet.show(context, s),
+              child: Container(
+                height: 32,
+                constraints: const BoxConstraints(maxWidth: 130),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(Icons.auto_awesome_rounded, size: 14, color: HyprTheme.accent),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(ai.model.isEmpty ? 'Model' : ai.model,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12, height: 1.0, fontWeight: FontWeight.w600, color: HyprTheme.textPrimary)),
+                  ),
+                ]),
+              ),
+            ),
+          ),
+          SmallIconButton(Icons.psychology_outlined, tooltip: 'Memory', onPressed: () => MemorySheet.show(context, s)),
+          SmallIconButton(Icons.add_comment_rounded, color: HyprTheme.accent, tooltip: 'New chat', onPressed: () => s.sessionAction('new')),
+        ]),
+      );
 
   Widget _empty() {
     Widget suggestion(IconData icon, String q) => Padding(
@@ -194,7 +201,11 @@ class _AssistantTabState extends State<AssistantTab> {
           decoration: BoxDecoration(
             color: HyprTheme.accent.withValues(alpha: 0.18),
             borderRadius: const BorderRadius.only(
-              topLeft: Radius.circular(18), topRight: Radius.circular(18), bottomLeft: Radius.circular(18), bottomRight: Radius.circular(6)),
+              topLeft: Radius.circular(18),
+              topRight: Radius.circular(18),
+              bottomLeft: Radius.circular(18),
+              bottomRight: Radius.circular(6),
+            ),
           ),
           child: SelectableText(m.text, style: TextStyle(fontSize: 14.5, height: 1.4, color: HyprTheme.textPrimary)),
         ),
@@ -338,263 +349,35 @@ class _AssistantTabState extends State<AssistantTab> {
             padding: const EdgeInsets.fromLTRB(0, 2, 10, 10),
             child: Row(children: [
               Expanded(
-                child: OptionChip(label: 'Context', icon: Icons.monitor_rounded, selected: ai.screenContext, onChanged: (v) => toggle('screen_context', v)),
+                child: OptionChip(
+                  label: 'Context',
+                  icon: Icons.monitor_rounded,
+                  selected: ai.screenContext,
+                  onChanged: (v) => toggle('screen_context', v),
+                ),
               ),
               const SizedBox(width: 6),
               Expanded(
                 child: OptionChip(
-                    label: 'Screen', icon: Icons.image_outlined, selected: ai.screenContext && ai.attachScreenshot, onChanged: (v) => toggle('attach_screenshot', v)),
+                  label: 'Screen',
+                  icon: Icons.image_outlined,
+                  selected: ai.screenContext && ai.attachScreenshot,
+                  onChanged: (v) => toggle('attach_screenshot', v),
+                ),
               ),
               const SizedBox(width: 6),
               Expanded(
-                child: OptionChip(label: 'Shell', icon: Icons.terminal_rounded, selected: ai.systemActions, onChanged: (v) => toggle('system_actions', v)),
+                child: OptionChip(
+                  label: 'Shell',
+                  icon: Icons.terminal_rounded,
+                  selected: ai.systemActions,
+                  onChanged: (v) => toggle('system_actions', v),
+                ),
               ),
             ]),
           ),
         ]),
       ),
-    );
-  }
-
-  // ------------------------------------------------------------- sheets
-  /// Asks for a new chat title; returns true if it was saved.
-  Future<bool> _renameSession(String id, String current) async {
-    final ctrl = TextEditingController(text: current)..selection = TextSelection(baseOffset: 0, extentOffset: current.length);
-    final title = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Rename chat'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          maxLength: 80,
-          decoration: const InputDecoration(hintText: 'Title'),
-          onSubmitted: (v) => Navigator.pop(ctx, v),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text), child: const Text('Save')),
-        ],
-      ),
-    );
-    ctrl.dispose();
-    final t = title?.trim() ?? '';
-    if (t.isEmpty || t == current) return false;
-    await s.sessionAction('rename', id: id, title: t);
-    return true;
-  }
-
-  void _showSessions() {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (ctx) {
-        var results = <ChatSessionInfo>[];
-        var query = '';
-        Timer? debounce;
-        return StatefulBuilder(builder: (ctx, setSheet) {
-          final items = query.isEmpty ? s.ai.sessions : results;
-          return SizedBox(
-            height: MediaQuery.sizeOf(ctx).height * 0.7,
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(16, 0, 16, MediaQuery.viewInsetsOf(ctx).bottom + 12),
-              child: Column(children: [
-                TextField(
-                  decoration: const InputDecoration(hintText: 'Search chats', prefixIcon: Icon(Icons.search_rounded, size: 20)),
-                  onChanged: (v) {
-                    debounce?.cancel();
-                    debounce = Timer(const Duration(milliseconds: 280), () async {
-                      final q = v.trim();
-                      final found = q.isEmpty ? <ChatSessionInfo>[] : await s.api.searchSessions(q);
-                      setSheet(() {
-                        query = q;
-                        results = found;
-                      });
-                    });
-                  },
-                ),
-                const SizedBox(height: 8),
-                Expanded(
-                  child: items.isEmpty
-                      ? Hint(query.isEmpty ? 'No chats yet' : 'No matches')
-                      : ListView(children: [
-                          for (final c in items)
-                            ListTile(
-                              selected: c.id == s.ai.sessionId,
-                              selectedTileColor: HyprTheme.bgElevated,
-                              title: Text(c.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-                              subtitle: (c.match.isNotEmpty || c.preview.isNotEmpty)
-                                  ? Text(c.match.isNotEmpty ? c.match : c.preview,
-                                      maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: HyprTheme.textMuted))
-                                  : null,
-                              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                                SmallIconButton(Icons.edit_outlined, tooltip: 'Rename', onPressed: () async {
-                                  if (!await _renameSession(c.id, c.title)) return;
-                                  final found = query.isEmpty ? <ChatSessionInfo>[] : await s.api.searchSessions(query);
-                                  setSheet(() => results = found);
-                                }),
-                                SmallIconButton(Icons.delete_outline_rounded, tooltip: 'Delete', onPressed: () async {
-                                  await s.sessionAction('delete', id: c.id);
-                                  setSheet(() => results = results.where((e) => e.id != c.id).toList());
-                                }),
-                              ]),
-                              onTap: () {
-                                Navigator.pop(ctx);
-                                if (c.id != s.ai.sessionId) s.sessionAction('switch', id: c.id);
-                              },
-                            ),
-                        ]),
-                ),
-              ]),
-            ),
-          );
-        });
-      },
-    );
-  }
-
-  void _showModels() {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (ctx) {
-        var provider = s.ai.provider;
-        var syncing = false;
-        return StatefulBuilder(builder: (ctx, setSheet) {
-          final models = s.ai.modelsFor(provider);
-          return SizedBox(
-            height: MediaQuery.sizeOf(ctx).height * 0.65,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Row(children: [
-                  Expanded(
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(children: [
-                        for (final p in HyprTheme.providerLabels.entries)
-                          Padding(
-                            padding: const EdgeInsets.only(right: 6),
-                            child: ChoiceChip(
-                              label: Text(p.value),
-                              labelStyle: TextStyle(
-                                fontWeight: provider == p.key ? FontWeight.w700 : FontWeight.w500,
-                                color: provider == p.key ? HyprTheme.textPrimary : HyprTheme.textSecondary,
-                              ),
-                              selected: provider == p.key,
-                              showCheckmark: false,
-                              color: WidgetStateProperty.resolveWith(
-                                  (st) => st.contains(WidgetState.selected) ? HyprTheme.accent.withValues(alpha: 0.32) : HyprTheme.bgElevated),
-                              side: BorderSide(color: provider == p.key ? HyprTheme.accent : Colors.transparent),
-                              onSelected: (_) => setSheet(() => provider = p.key),
-                            ),
-                          ),
-                      ]),
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: syncing
-                        ? null
-                        : () async {
-                            setSheet(() => syncing = true);
-                            try {
-                              s.setAi(await s.api.syncModels());
-                            } catch (_) {}
-                            setSheet(() => syncing = false);
-                          },
-                    icon: Icon(Icons.sync_rounded, color: HyprTheme.textSecondary),
-                  ),
-                ]),
-                const SizedBox(height: 6),
-                Expanded(
-                  child: ListView(children: [
-                    for (final m in models)
-                      ListTile(
-                        selected: provider == s.ai.provider && m['id'] == s.ai.model,
-                        selectedTileColor: HyprTheme.accent.withValues(alpha: 0.18),
-                        selectedColor: HyprTheme.textPrimary,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          side: BorderSide(color: provider == s.ai.provider && m['id'] == s.ai.model ? HyprTheme.accent.withValues(alpha: 0.6) : Colors.transparent),
-                        ),
-                        title: Text(m['label'] ?? m['id']!, style: const TextStyle(fontWeight: FontWeight.w600)),
-                        subtitle: m['label'] != m['id'] ? Text(m['id']!, style: TextStyle(fontSize: 12, color: HyprTheme.textSecondary)) : null,
-                        trailing: provider == s.ai.provider && m['id'] == s.ai.model ? Icon(Icons.radio_button_checked_rounded, color: HyprTheme.accent) : null,
-                        onTap: () {
-                          Navigator.pop(ctx);
-                          s.updateConfig({'provider': provider, 'model': m['id']});
-                        },
-                      ),
-                  ]),
-                ),
-              ]),
-            ),
-          );
-        });
-      },
-    );
-  }
-
-  void _showMemory() {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (ctx) {
-        var memories = <Map<String, dynamic>>[];
-        var loaded = false;
-        final title = TextEditingController();
-        final body = TextEditingController();
-        return StatefulBuilder(builder: (ctx, setSheet) {
-          Future<void> load() async {
-            final list = await s.api.fetchMemories();
-            setSheet(() {
-              memories = list;
-              loaded = true;
-            });
-          }
-
-          if (!loaded) load();
-          return SizedBox(
-            height: MediaQuery.sizeOf(ctx).height * 0.75,
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(16, 0, 16, MediaQuery.viewInsetsOf(ctx).bottom + 12),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Text('Notes in ~/ai-memory that the assistant always remembers.', style: TextStyle(fontSize: 13, color: HyprTheme.textMuted)),
-                const SizedBox(height: 10),
-                Expanded(
-                  child: ListView(children: [
-                    for (final m in memories)
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text((m['title'] ?? m['filename']).toString()),
-                        subtitle: Text((m['content'] ?? '').toString(), maxLines: 3, overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 12, color: HyprTheme.textMuted)),
-                        trailing: SmallIconButton(Icons.delete_outline_rounded, onPressed: () async {
-                          await s.api.deleteMemory((m['filename'] ?? '').toString());
-                          await load();
-                        }),
-                      ),
-                  ]),
-                ),
-                TextField(controller: title, decoration: const InputDecoration(hintText: 'Topic')),
-                const SizedBox(height: 6),
-                TextField(controller: body, minLines: 1, maxLines: 4, decoration: const InputDecoration(hintText: 'Content (Markdown)')),
-                const SizedBox(height: 8),
-                FilledButton(
-                  onPressed: () async {
-                    if (title.text.trim().isEmpty || body.text.trim().isEmpty) return;
-                    await s.api.saveMemory(title.text.trim(), body.text.trim());
-                    title.clear();
-                    body.clear();
-                    await load();
-                  },
-                  child: const Text('Save'),
-                ),
-              ]),
-            ),
-          );
-        });
-      },
     );
   }
 }
