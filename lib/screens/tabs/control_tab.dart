@@ -31,9 +31,11 @@ class _ControlTabState extends State<ControlTab> {
   @override
   void initState() {
     super.initState();
-    s.api.fetchBrightness().then((v) {
-      if (mounted) setState(() => _brightness = v);
-    });
+    if (s.moduleEnabled('media')) {
+      s.api.fetchBrightness().then((v) {
+        if (mounted) setState(() => _brightness = v);
+      });
+    }
   }
 
   @override
@@ -94,111 +96,119 @@ class _ControlTabState extends State<ControlTab> {
           ),
         );
 
-    return ListView(
-      physics: _touching ? const NeverScrollableScrollPhysics() : null,
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-      children: [
-        Section(
-          icon: Icons.touch_app_rounded,
-          title: 'Trackpad',
-          subtitle: 'Tap · Double-tap · Long-press for right-click',
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            _trackpad(),
-            const SizedBox(height: 10),
-            Row(children: [
-              mouseButton(Icons.mouse_rounded, 'Left', () => _click('left')),
-              const SizedBox(width: 8),
-              mouseButton(Icons.radio_button_checked_rounded, 'Middle', () => _click('middle')),
-              const SizedBox(width: 8),
-              mouseButton(Icons.ads_click_rounded, 'Right', () => _click('right')),
-            ]),
-            const SizedBox(height: 4),
-            LabeledSlider(
-              icon: Icons.speed_rounded,
-              value: _speed,
-              min: 0.5,
-              max: 3.5,
-              valueLabel: '${_speed.toStringAsFixed(1)}×',
-              onChanged: (v) => setState(() => _speed = v),
-            ),
-          ]),
-        ),
-        const SizedBox(height: 12),
-        Section(
-          icon: Icons.keyboard_rounded,
-          tint: HyprTheme.accentCyan,
-          title: 'Keyboard',
-          actions: [
-            OptionChip(label: 'Enter', icon: Icons.keyboard_return_rounded, selected: _sendEnter, onChanged: (v) => setState(() => _sendEnter = v)),
-          ],
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              TextField(
-                controller: _text,
-                decoration: InputDecoration(
-                  hintText: 'Send text to desktop',
-                  prefixIcon: Icon(Icons.text_fields_rounded, size: 20, color: HyprTheme.textMuted),
-                  suffixIcon: SmallIconButton(Icons.send_rounded, color: HyprTheme.accent, onPressed: _type),
+    return ListenableBuilder(
+      listenable: s,
+      builder: (context, _) {
+        final cards = <Widget>[
+          if (s.moduleEnabled('trackpad'))
+            Section(
+              icon: Icons.touch_app_rounded,
+              title: 'Trackpad',
+              subtitle: 'Tap · Double-tap · Long-press for right-click',
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                _trackpad(),
+                const SizedBox(height: 10),
+                Row(children: [
+                  mouseButton(Icons.mouse_rounded, 'Left', () => _click('left')),
+                  const SizedBox(width: 8),
+                  mouseButton(Icons.radio_button_checked_rounded, 'Middle', () => _click('middle')),
+                  const SizedBox(width: 8),
+                  mouseButton(Icons.ads_click_rounded, 'Right', () => _click('right')),
+                ]),
+                const SizedBox(height: 4),
+                LabeledSlider(
+                  icon: Icons.speed_rounded,
+                  value: _speed,
+                  min: 0.5,
+                  max: 3.5,
+                  valueLabel: '${_speed.toStringAsFixed(1)}×',
+                  onChanged: (v) => setState(() => _speed = v),
                 ),
-                onSubmitted: (_) => _type(),
-              ),
-              const SizedBox(height: 12),
-              Wrap(spacing: 6, runSpacing: 6, children: [
-                KeyChip('Esc', onTap: () => _key('esc')),
-                KeyChip('Tab', icon: Icons.keyboard_tab_rounded, onTap: () => _key('tab')),
-                KeyChip('', icon: Icons.backspace_outlined, onTap: () => _key('backspace')),
-                KeyChip('', icon: Icons.keyboard_return_rounded, onTap: () => _key('enter')),
-                KeyChip('', icon: Icons.space_bar_rounded, onTap: () => _key('space')),
-                KeyChip('Super', icon: Icons.grid_view_rounded, mono: false, onTap: () => _key('super')),
-                KeyChip('', icon: Icons.keyboard_arrow_left_rounded, onTap: () => _key('left')),
-                KeyChip('', icon: Icons.keyboard_arrow_down_rounded, onTap: () => _key('down')),
-                KeyChip('', icon: Icons.keyboard_arrow_up_rounded, onTap: () => _key('up')),
-                KeyChip('', icon: Icons.keyboard_arrow_right_rounded, onTap: () => _key('right')),
-                KeyChip('F11', onTap: () => _key('f11')),
-                KeyChip('Ctrl+C', icon: Icons.copy_rounded, mono: false, onTap: () => _key('c', ['ctrl'])),
-                KeyChip('Ctrl+V', icon: Icons.paste_rounded, mono: false, onTap: () => _key('v', ['ctrl'])),
-                KeyChip('Ctrl+Z', icon: Icons.undo_rounded, mono: false, onTap: () => _key('z', ['ctrl'])),
-                KeyChip('Alt+Tab', icon: Icons.swap_horiz_rounded, mono: false, onTap: () => _key('tab', ['alt'])),
               ]),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-        MacroPadSection(state: s),
-        const SizedBox(height: 12),
-        Section(
-          icon: Icons.space_dashboard_rounded,
-          tint: HyprTheme.warning,
-          title: 'Workspaces',
-          child: Row(children: [
-            for (var ws = 1; ws <= 5; ws++) ...[
-              if (ws > 1) const SizedBox(width: 8),
-              Expanded(
-                child: Material(
-                  color: HyprTheme.bgElevated,
-                  borderRadius: BorderRadius.circular(14),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(14),
-                    onTap: () {
-                      HapticFeedback.selectionClick();
-                      s.api.desktopAction('workspace_$ws');
-                    },
-                    child: SizedBox(
-                      height: 46,
-                      child: Center(
-                        child: Text('$ws', style: TextStyle(fontSize: 16, height: 1.0, fontWeight: FontWeight.w700, color: HyprTheme.textPrimary)),
+            ),
+          if (s.moduleEnabled('keyboard'))
+            Section(
+              icon: Icons.keyboard_rounded,
+              tint: HyprTheme.accentCyan,
+              title: 'Keyboard',
+              actions: [
+                OptionChip(label: 'Enter', icon: Icons.keyboard_return_rounded, selected: _sendEnter, onChanged: (v) => setState(() => _sendEnter = v)),
+              ],
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextField(
+                    controller: _text,
+                    decoration: InputDecoration(
+                      hintText: 'Send text to desktop',
+                      prefixIcon: Icon(Icons.text_fields_rounded, size: 20, color: HyprTheme.textMuted),
+                      suffixIcon: SmallIconButton(Icons.send_rounded, color: HyprTheme.accent, onPressed: _type),
+                    ),
+                    onSubmitted: (_) => _type(),
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(spacing: 6, runSpacing: 6, children: [
+                    KeyChip('Esc', onTap: () => _key('esc')),
+                    KeyChip('Tab', icon: Icons.keyboard_tab_rounded, onTap: () => _key('tab')),
+                    KeyChip('', icon: Icons.backspace_outlined, onTap: () => _key('backspace')),
+                    KeyChip('', icon: Icons.keyboard_return_rounded, onTap: () => _key('enter')),
+                    KeyChip('', icon: Icons.space_bar_rounded, onTap: () => _key('space')),
+                    KeyChip('Super', icon: Icons.grid_view_rounded, mono: false, onTap: () => _key('super')),
+                    KeyChip('', icon: Icons.keyboard_arrow_left_rounded, onTap: () => _key('left')),
+                    KeyChip('', icon: Icons.keyboard_arrow_down_rounded, onTap: () => _key('down')),
+                    KeyChip('', icon: Icons.keyboard_arrow_up_rounded, onTap: () => _key('up')),
+                    KeyChip('', icon: Icons.keyboard_arrow_right_rounded, onTap: () => _key('right')),
+                    KeyChip('F11', onTap: () => _key('f11')),
+                    KeyChip('Ctrl+C', icon: Icons.copy_rounded, mono: false, onTap: () => _key('c', ['ctrl'])),
+                    KeyChip('Ctrl+V', icon: Icons.paste_rounded, mono: false, onTap: () => _key('v', ['ctrl'])),
+                    KeyChip('Ctrl+Z', icon: Icons.undo_rounded, mono: false, onTap: () => _key('z', ['ctrl'])),
+                    KeyChip('Alt+Tab', icon: Icons.swap_horiz_rounded, mono: false, onTap: () => _key('tab', ['alt'])),
+                  ]),
+                ],
+              ),
+            ),
+          if (s.moduleEnabled('macropad')) MacroPadSection(state: s),
+          if (s.moduleEnabled('workspaces'))
+            Section(
+              icon: Icons.space_dashboard_rounded,
+              tint: HyprTheme.warning,
+              title: 'Workspaces',
+              child: Row(children: [
+                for (var ws = 1; ws <= 5; ws++) ...[
+                  if (ws > 1) const SizedBox(width: 8),
+                  Expanded(
+                    child: Material(
+                      color: HyprTheme.bgElevated,
+                      borderRadius: BorderRadius.circular(14),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(14),
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          s.api.desktopAction('workspace_$ws');
+                        },
+                        child: SizedBox(
+                          height: 46,
+                          child: Center(
+                            child: Text('$ws', style: TextStyle(fontSize: 16, height: 1.0, fontWeight: FontWeight.w700, color: HyprTheme.textPrimary)),
+                          ),
+                        ),
                       ),
                     ),
                   ),
-                ),
-              ),
-            ],
-          ]),
-        ),
-        const SizedBox(height: 12),
-        ListenableBuilder(listenable: s, builder: (context, _) => _mediaSection()),
-      ],
+                ],
+              ]),
+            ),
+          if (s.moduleEnabled('media')) _mediaSection(),
+        ];
+
+        return ListView.separated(
+          physics: _touching ? const NeverScrollableScrollPhysics() : null,
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+          itemCount: cards.length,
+          separatorBuilder: (_, _) => const SizedBox(height: 12),
+          itemBuilder: (_, i) => cards[i],
+        );
+      },
     );
   }
 

@@ -72,14 +72,16 @@ class PcTabState extends State<PcTab> {
   Future<void> refresh() async {
     unawaited(_loadNotifStatus());
     try {
-      final sys = await s.api.fetchSystem();
-      if (!mounted) return;
-      setState(() {
-        _system = sys;
-        _windows = _list(sys['windows']);
-        _procs = _list(sys['processes']);
-      });
-      if (s.vaultOpen) {
+      if (s.moduleEnabled('windows')) {
+        final sys = await s.api.fetchSystem();
+        if (!mounted) return;
+        setState(() {
+          _system = sys;
+          _windows = _list(sys['windows']);
+          _procs = _list(sys['processes']);
+        });
+      }
+      if (s.vaultOpen && s.moduleEnabled('terminal')) {
         final st = await s.api.shellState();
         if (st['unlocked'] == true) {
           s.terminal.connect();
@@ -138,59 +140,52 @@ class PcTabState extends State<PcTab> {
 
   @override
   Widget build(BuildContext context) {
-    return RefreshIndicator(
-      onRefresh: refresh,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-        children: [
-          ListenableBuilder(
-            listenable: s,
-            builder: (context, _) => VaultGate(
+    return ListenableBuilder(
+      listenable: s,
+      builder: (context, _) {
+        final cards = <Widget>[
+          if (s.moduleEnabled('terminal'))
+            VaultGate(
               state: s,
               purpose: 'Shell access and process management require biometric vault unlock.',
               child: _shell(),
             ),
-          ),
-          const SizedBox(height: 12),
-          Section(
-            icon: Icons.bolt_rounded,
-            tint: HyprTheme.warning,
-            title: 'Quick Actions',
-            child: ActionGrid(tiles: [
-              for (final a in const [
-                ('Vol -', 'volume_down', Icons.volume_down_rounded),
-                ('Mute', 'volume_mute', Icons.volume_off_rounded),
-                ('Vol +', 'volume_up', Icons.volume_up_rounded),
-                ('Play/Pause', 'media_play_pause', Icons.play_arrow_rounded),
-                ('Next', 'media_next', Icons.skip_next_rounded),
-                ('Lock', 'lock_screen', Icons.lock_rounded),
-                ('Monitors', 'monitors_on', Icons.monitor_rounded),
-                ('Theme', 'toggle_theme', Icons.contrast_rounded),
-                ('Reload Bar', 'reload_bar', Icons.restart_alt_rounded),
-                ('AI Bar', 'toggle_ai', Icons.auto_awesome_rounded),
-                ('Calendar', 'toggle_calendar', Icons.calendar_month_rounded),
-                ('Fullscreen', 'fullscreen', Icons.fullscreen_rounded),
-              ])
-                ActionTile(
-                  icon: a.$3,
-                  label: a.$1,
-                  tint: a.$2 == 'lock_screen' ? HyprTheme.danger : null,
-                  onTap: () async {
-                    HapticFeedback.selectionClick();
-                    final res = await s.api.desktopAction(a.$2);
-                    if (context.mounted && res['ok'] != true) toast(context, 'Failed');
-                  },
-                ),
-            ]),
-          ),
-          const SizedBox(height: 12),
-          _phoneToDesktopSection(),
-          const SizedBox(height: 12),
-          _liveView(),
-          const SizedBox(height: 12),
-          _windowsSection(),
-          const SizedBox(height: 12),
-          if (_system.isNotEmpty)
+          if (s.moduleEnabled('quick_actions'))
+            Section(
+              icon: Icons.bolt_rounded,
+              tint: HyprTheme.warning,
+              title: 'Quick Actions',
+              child: ActionGrid(tiles: [
+                for (final a in const [
+                  ('Vol -', 'volume_down', Icons.volume_down_rounded),
+                  ('Mute', 'volume_mute', Icons.volume_off_rounded),
+                  ('Vol +', 'volume_up', Icons.volume_up_rounded),
+                  ('Play/Pause', 'media_play_pause', Icons.play_arrow_rounded),
+                  ('Next', 'media_next', Icons.skip_next_rounded),
+                  ('Lock', 'lock_screen', Icons.lock_rounded),
+                  ('Monitors', 'monitors_on', Icons.monitor_rounded),
+                  ('Theme', 'toggle_theme', Icons.contrast_rounded),
+                  ('Reload Bar', 'reload_bar', Icons.restart_alt_rounded),
+                  ('AI Bar', 'toggle_ai', Icons.auto_awesome_rounded),
+                  ('Calendar', 'toggle_calendar', Icons.calendar_month_rounded),
+                  ('Fullscreen', 'fullscreen', Icons.fullscreen_rounded),
+                ])
+                  ActionTile(
+                    icon: a.$3,
+                    label: a.$1,
+                    tint: a.$2 == 'lock_screen' ? HyprTheme.danger : null,
+                    onTap: () async {
+                      HapticFeedback.selectionClick();
+                      final res = await s.api.desktopAction(a.$2);
+                      if (context.mounted && res['ok'] != true) toast(context, 'Failed');
+                    },
+                  ),
+              ]),
+            ),
+          if (s.moduleEnabled('notifications') || s.moduleEnabled('scrcpy')) _phoneToDesktopSection(),
+          if (s.moduleEnabled('screen')) _liveView(),
+          if (s.moduleEnabled('windows')) _windowsSection(),
+          if (s.moduleEnabled('windows') && _system.isNotEmpty)
             Section(
               icon: Icons.memory_rounded,
               tint: HyprTheme.success,
@@ -213,52 +208,67 @@ class PcTabState extends State<PcTab> {
                     ),
               ]),
             ),
-        ],
-      ),
+        ];
+
+        return RefreshIndicator(
+          onRefresh: refresh,
+          child: ListView.separated(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+            itemCount: cards.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 12),
+            itemBuilder: (_, i) => cards[i],
+          ),
+        );
+      },
     );
   }
 
   Widget _phoneToDesktopSection() {
+    final showNotif = s.moduleEnabled('notifications');
+    final showScrcpy = s.moduleEnabled('scrcpy');
     return Section(
       icon: Icons.phonelink_ring_rounded,
       tint: HyprTheme.accentCyan,
       title: 'Phone → PC',
       subtitle: 'Notifications, 2FA codes & phone screen mirror',
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        if (!_notifPerm)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: OutlinedButton.icon(
-              onPressed: () async {
-                await Native.openNotificationSettings();
-                Future.delayed(const Duration(seconds: 2), _loadNotifStatus);
+        if (showNotif) ...[
+          if (!_notifPerm)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: OutlinedButton.icon(
+                onPressed: () async {
+                  await Native.openNotificationSettings();
+                  Future.delayed(const Duration(seconds: 2), _loadNotifStatus);
+                },
+                icon: const Icon(Icons.notifications_active_outlined, size: 18),
+                label: const Text('Grant notification access'),
+              ),
+            )
+          else
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              title: Text('Mirror notifications & 2FA codes', style: TextStyle(fontSize: 13.5, color: HyprTheme.textPrimary)),
+              subtitle: Text('Clicking on PC opens the app via scrcpy', style: TextStyle(fontSize: 12, color: HyprTheme.textMuted)),
+              value: _notifEnabled,
+              onChanged: (v) async {
+                setState(() => _notifEnabled = v);
+                await Native.setNotificationMirror(v);
               },
-              icon: const Icon(Icons.notifications_active_outlined, size: 18),
-              label: const Text('Grant notification access'),
             ),
-          )
-        else
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            dense: true,
-            title: Text('Mirror notifications & 2FA codes', style: TextStyle(fontSize: 13.5, color: HyprTheme.textPrimary)),
-            subtitle: Text('Clicking on PC opens the app via scrcpy', style: TextStyle(fontSize: 12, color: HyprTheme.textMuted)),
-            value: _notifEnabled,
-            onChanged: (v) async {
-              setState(() => _notifEnabled = v);
-              await Native.setNotificationMirror(v);
+        ],
+        if (showScrcpy)
+          FilledButton.tonalIcon(
+            onPressed: () async {
+              HapticFeedback.selectionClick();
+              final res = await s.api.launchPhoneScrcpy();
+              if (!mounted) return;
+              toast(context, (res['action_message'] ?? res['error'] ?? 'Phone screen mirror launched').toString());
             },
+            icon: const Icon(Icons.screen_share_rounded, size: 18),
+            label: const Text('Mirror phone screen on PC (scrcpy)'),
           ),
-        FilledButton.tonalIcon(
-          onPressed: () async {
-            HapticFeedback.selectionClick();
-            final res = await s.api.launchPhoneScrcpy();
-            if (!mounted) return;
-            toast(context, (res['action_message'] ?? res['error'] ?? 'Phone screen mirror launched').toString());
-          },
-          icon: const Icon(Icons.screen_share_rounded, size: 18),
-          label: const Text('Mirror phone screen on PC (scrcpy)'),
-        ),
       ]),
     );
   }

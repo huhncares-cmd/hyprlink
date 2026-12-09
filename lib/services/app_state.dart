@@ -241,6 +241,45 @@ class AppState extends ChangeNotifier {
   /// Controlled by the desktop (`capabilities.ai`). When false, the Assistant tab is hidden.
   bool aiEnabled = false;
 
+  /// Per-module visibility & permissions controlled from hyprlink-desktop Settings.
+  Map<String, bool> modules = const {};
+
+  bool moduleEnabled(String id) {
+    if (id == 'ai') return aiEnabled;
+    return modules[id] ?? true;
+  }
+
+  bool get showControlTab =>
+      moduleEnabled('trackpad') ||
+      moduleEnabled('keyboard') ||
+      moduleEnabled('macropad') ||
+      moduleEnabled('workspaces') ||
+      moduleEnabled('media');
+
+  bool get showFilesTab => moduleEnabled('clipboard') || moduleEnabled('files');
+
+  bool get showPcTab =>
+      moduleEnabled('terminal') ||
+      moduleEnabled('quick_actions') ||
+      moduleEnabled('scrcpy') ||
+      moduleEnabled('notifications') ||
+      moduleEnabled('screen') ||
+      moduleEnabled('windows');
+
+  void _applyCapabilities(Map<String, dynamic> res) {
+    if (res['capabilities'] is Map) {
+      final caps = Map<String, dynamic>.from(res['capabilities'] as Map);
+      if (caps['ai'] is bool) aiEnabled = caps['ai'] == true;
+      if (caps['modules'] is Map) {
+        final raw = Map<String, dynamic>.from(caps['modules'] as Map);
+        modules = raw.map((k, v) => MapEntry(k, v == true));
+        if (modules.containsKey('ai')) aiEnabled = modules['ai'] == true;
+      }
+    } else if (res['ai_disabled'] == true) {
+      aiEnabled = false;
+    }
+  }
+
   /// The desktop shell (PTY); shared by the PC tab and the fullscreen terminal.
   late final RemoteTerminal terminal = RemoteTerminal(api, onVaultLost: () => setVault(false));
   double terminalFontSize = 10;
@@ -278,16 +317,11 @@ class AppState extends ChangeNotifier {
           onEndpointChanged?.call(api.baseUrl, api.session.allKnownUrls);
         }
       }
-      if (res['capabilities'] is Map) {
-        final caps = Map<String, dynamic>.from(res['capabilities'] as Map);
-        if (caps['ai'] is bool) aiEnabled = caps['ai'] == true;
-      } else if (res['ai_disabled'] == true) {
-        aiEnabled = false;
-      }
+      _applyCapabilities(res);
       aiLocked = res['ai_locked'] == true;
       if (aiEnabled) ai = HyprAiState.fromJson(res);
-      if (res['media'] is Map) _setMedia(Map<String, dynamic>.from(res['media'] as Map));
-      unawaited(loadMacros());
+      if (moduleEnabled('media') && res['media'] is Map) _setMedia(Map<String, dynamic>.from(res['media'] as Map));
+      if (moduleEnabled('macropad')) unawaited(loadMacros());
       notifyListeners();
     } on CertificateMismatch {
       await _handleCertificateMismatch();
@@ -324,10 +358,7 @@ class AppState extends ChangeNotifier {
         activeWindowTitle = (aw['title'] ?? '').toString();
       }
       if (res['clipboard'] is Map) _handleRemoteClipboard(Map<String, dynamic>.from(res['clipboard'] as Map));
-      if (res['capabilities'] is Map) {
-        final caps = Map<String, dynamic>.from(res['capabilities'] as Map);
-        if (caps['ai'] is bool) aiEnabled = caps['ai'] == true;
-      }
+      _applyCapabilities(res);
       if (res['desktop_push'] is Map) await _handlePushes(Map<String, dynamic>.from(res['desktop_push'] as Map));
       await _handleLiveAiUpdate(res);
       notifyListeners();

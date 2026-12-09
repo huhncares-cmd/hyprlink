@@ -41,7 +41,7 @@ class FilesTabState extends State<FilesTab> {
   }
 
   void _onState() {
-    if (s.vaultOpen && !_loadedOnce) {
+    if (s.vaultOpen && s.moduleEnabled('files') && !_loadedOnce) {
       _loadedOnce = true;
       openDir(_dir);
     } else if (!s.vaultOpen) {
@@ -106,54 +106,59 @@ class FilesTabState extends State<FilesTab> {
 
   @override
   Widget build(BuildContext context) {
-    return RefreshIndicator(
-      onRefresh: () async {
-        await _clipboardKey.currentState?.reload();
-        if (s.vaultOpen) await openDir(_dir);
-      },
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-        children: [
-          ClipboardSection(key: _clipboardKey, state: s),
-          const SizedBox(height: 12),
-          Section(
-            icon: Icons.upload_file_rounded,
-            tint: HyprTheme.accentCyan,
-            title: 'Send File to PC',
-            subtitle: 'Saved to ~/Downloads/HyprLink',
-            child: Row(children: [
-              Expanded(
-                child: FilledButton.icon(
-                  style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(46)),
-                  onPressed: _uploading ? null : () => _sendFile(),
-                  icon: _uploading
-                      ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Icon(Icons.attach_file_rounded, size: 18),
-                  label: Text(_uploading ? 'Sending…' : 'Pick file'),
+    return ListenableBuilder(
+      listenable: s,
+      builder: (context, _) {
+        final cards = <Widget>[
+          if (s.moduleEnabled('clipboard')) ClipboardSection(key: _clipboardKey, state: s),
+          if (s.moduleEnabled('files')) ...[
+            Section(
+              icon: Icons.upload_file_rounded,
+              tint: HyprTheme.accentCyan,
+              title: 'Send File to PC',
+              subtitle: 'Saved to ~/Downloads/HyprLink',
+              child: Row(children: [
+                Expanded(
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(46)),
+                    onPressed: _uploading ? null : () => _sendFile(),
+                    icon: _uploading
+                        ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                        : const Icon(Icons.attach_file_rounded, size: 18),
+                    label: Text(_uploading ? 'Sending…' : 'Pick file'),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46)),
-                  onPressed: _uploading ? null : () => _sendFile(open: true),
-                  icon: Icon(Icons.open_in_new_rounded, size: 18, color: HyprTheme.accent),
-                  label: const Text('Open on PC'),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46)),
+                    onPressed: _uploading ? null : () => _sendFile(open: true),
+                    icon: Icon(Icons.open_in_new_rounded, size: 18, color: HyprTheme.accent),
+                    label: const Text('Open on PC'),
+                  ),
                 ),
-              ),
-            ]),
-          ),
-          const SizedBox(height: 12),
-          ListenableBuilder(
-            listenable: s,
-            builder: (context, _) => VaultGate(
+              ]),
+            ),
+            VaultGate(
               state: s,
               purpose: 'Access to your desktop files requires biometric vault unlock.',
               child: _browser(),
             ),
+          ],
+        ];
+        return RefreshIndicator(
+          onRefresh: () async {
+            if (s.moduleEnabled('clipboard')) await _clipboardKey.currentState?.reload();
+            if (s.vaultOpen && s.moduleEnabled('files')) await openDir(_dir);
+          },
+          child: ListView.separated(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+            itemCount: cards.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 12),
+            itemBuilder: (_, i) => cards[i],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 

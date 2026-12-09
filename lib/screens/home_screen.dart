@@ -116,7 +116,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   void _runInShell(String command) {
-    setState(() => _tab = 2);
+    if (!_state.showPcTab || !_state.moduleEnabled('terminal')) {
+      toast(context, 'Terminal module is disabled on desktop');
+      return;
+    }
+    var pcIdx = 0;
+    if (_state.showControlTab) pcIdx++;
+    if (_state.showFilesTab) pcIdx++;
+    setState(() => _tab = pcIdx);
     WidgetsBinding.instance.addPostFrameCallback((_) => _pcTab.currentState?.run(command));
   }
 
@@ -167,20 +174,23 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     return ListenableBuilder(
       listenable: _state,
       builder: (context, _) {
+        final showControl = _state.showControlTab;
+        final showFiles = _state.showFilesTab;
+        final showPc = _state.showPcTab;
         final showAi = _state.aiEnabled;
         final tabs = <Widget>[
-          ControlTab(state: _state),
-          FilesTab(state: _state),
-          PcTab(key: _pcTab, state: _state),
+          if (showControl) ControlTab(state: _state),
+          if (showFiles) FilesTab(state: _state),
+          if (showPc) PcTab(key: _pcTab, state: _state),
           if (showAi) AssistantTab(state: _state, onRunInShell: _runInShell),
         ];
         final navItems = <(IconData, IconData, String)>[
-          (Icons.touch_app_outlined, Icons.touch_app_rounded, 'Control'),
-          (Icons.folder_outlined, Icons.folder_rounded, 'Files'),
-          (Icons.terminal_outlined, Icons.terminal_rounded, 'PC'),
+          if (showControl) (Icons.touch_app_outlined, Icons.touch_app_rounded, 'Control'),
+          if (showFiles) (Icons.folder_outlined, Icons.folder_rounded, 'Files'),
+          if (showPc) (Icons.terminal_outlined, Icons.terminal_rounded, 'PC'),
           if (showAi) (Icons.auto_awesome_outlined, Icons.auto_awesome_rounded, 'Assistant'),
         ];
-        final activeTab = _tab.clamp(0, tabs.length - 1);
+        final activeTab = tabs.isEmpty ? 0 : _tab.clamp(0, tabs.length - 1);
         final dotColor = _state.isOnline
             ? HyprTheme.success
             : (_state.isReconnecting ? HyprTheme.warning : HyprTheme.danger);
@@ -254,15 +264,36 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             ),
             body: Column(children: [
               _buildConnectionBanner(),
-              Expanded(child: IndexedStack(index: activeTab, children: tabs)),
+              Expanded(
+                child: tabs.isEmpty
+                    ? Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Column(mainAxisSize: MainAxisSize.min, children: [
+                            IconBadge(Icons.tune_rounded, size: 52),
+                            const SizedBox(height: 14),
+                            Text('All modules disabled',
+                                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: HyprTheme.textPrimary)),
+                            const SizedBox(height: 6),
+                            Text(
+                              'Enable modules in hyprlink-desktop Settings to show controls here.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(fontSize: 13, color: HyprTheme.textMuted),
+                            ),
+                          ]),
+                        ),
+                      )
+                    : IndexedStack(index: activeTab, children: tabs),
+              ),
             ]),
             bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [
-              NowPlayingBar(state: _state),
-              HyprNavBar(
-                selected: activeTab,
-                onSelected: (i) => setState(() => _tab = i),
-                items: navItems,
-              ),
+              if (_state.moduleEnabled('media')) NowPlayingBar(state: _state),
+              if (navItems.length > 1)
+                HyprNavBar(
+                  selected: activeTab,
+                  onSelected: (i) => setState(() => _tab = i),
+                  items: navItems,
+                ),
             ]),
           ),
         );
