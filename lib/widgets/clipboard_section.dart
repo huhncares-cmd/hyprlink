@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -19,7 +20,11 @@ class ClipboardSection extends StatefulWidget {
 }
 
 class ClipboardSectionState extends State<ClipboardSection> {
+  static const _maxThumbCache = 16;
+
   List<Map<String, dynamic>> _clips = const [];
+  final Map<String, Uint8List?> _thumbCache = {};
+  final Set<String> _thumbLoading = {};
   bool _expanded = false;
 
   AppState get _s => widget.state;
@@ -33,20 +38,54 @@ class ClipboardSectionState extends State<ClipboardSection> {
   Future<void> reload() async {
     try {
       final res = await _s.api.fetchClipboard();
-      if (mounted) setState(() => _clips = jsonMaps(res['history']));
+      if (mounted) {
+        setState(() => _clips = jsonMaps(res['history']));
+        _prefetchVisibleThumbnails();
+      }
     } catch (_) {}
+  }
+
+  void _prefetchVisibleThumbnails() {
+    for (final c in _clips.take(_expanded ? 15 : 3)) {
+      if (c['kind'] != 'image') continue;
+      final mediaId = (c['media_id'] ?? '').toString();
+      if (mediaId.isEmpty || _thumbCache.containsKey(mediaId) || _thumbLoading.contains(mediaId)) continue;
+      unawaited(_loadThumbnail(mediaId));
+    }
+  }
+
+  Future<void> _loadThumbnail(String mediaId) async {
+    _thumbLoading.add(mediaId);
+    try {
+      final bytes = await _s.api.downloadClipboardMedia(mediaId);
+      if (!mounted) return;
+      if (_thumbCache.length >= _maxThumbCache) {
+        _thumbCache.remove(_thumbCache.keys.first);
+      }
+      setState(() => _thumbCache[mediaId] = (bytes != null && bytes.isNotEmpty) ? bytes : null);
+    } catch (_) {
+      if (mounted) setState(() => _thumbCache[mediaId] = null);
+    } finally {
+      _thumbLoading.remove(mediaId);
+    }
   }
 
   Future<void> _clipAction(String action, [String? id]) async {
     final res = await _s.api.clipboardAction(action, id);
-    if (mounted && res['history'] is List) setState(() => _clips = jsonMaps(res['history']));
+    if (mounted && res['history'] is List) {
+      setState(() => _clips = jsonMaps(res['history']));
+      _prefetchVisibleThumbnails();
+    }
   }
 
   Future<void> _pullClipboard() async {
     try {
       final res = await _s.api.fetchClipboard();
       if (!mounted) return;
-      if (res['history'] is List) setState(() => _clips = jsonMaps(res['history']));
+      if (res['history'] is List) {
+        setState(() => _clips = jsonMaps(res['history']));
+        _prefetchVisibleThumbnails();
+      }
 
       final item = res['item'] is Map ? Map<String, dynamic>.from(res['item'] as Map) : const <String, dynamic>{};
       final kind = (item['kind'] ?? 'text').toString();
@@ -122,6 +161,7 @@ class ClipboardSectionState extends State<ClipboardSection> {
   Future<void> _applyHistoryOrReload(Map<String, dynamic> res) async {
     if (res['history'] is List) {
       setState(() => _clips = jsonMaps(res['history']));
+      _prefetchVisibleThumbnails();
     } else {
       await reload();
     }
@@ -133,9 +173,15 @@ class ClipboardSectionState extends State<ClipboardSection> {
     required String labelPrefix,
     bool showDownloadingToast = false,
   }) async {
-    if (showDownloadingToast) toast(context, 'Downloading "$filename"…');
-    final bytes = await _s.api.downloadClipboardMedia(mediaId);
-    if (!mounted) return;
+    Uint8List? bytes = _thumbCache[mediaId];
+    if (bytes == null) {
+      if (showDownloadingToast) toast(context, 'Downloading "$filename"…');
+      bytes = await _s.api.downloadClipboardMedia(mediaId);
+      if (!mounted) return;
+      if (bytes != null && bytes.isNotEmpty) {
+        _thumbCache[mediaId] = bytes;
+      }
+    }
     if (bytes == null || bytes.isEmpty) {
       toast(context, showDownloadingToast ? 'Could not download "$filename"' : 'Media no longer cached');
       return;
@@ -143,13 +189,14 @@ class ClipboardSectionState extends State<ClipboardSection> {
     _s.rememberSyncedClip('media:$mediaId');
     final ok = await Native.setClipboardMedia(filename, bytes, mediaId: mediaId);
     if (!mounted) return;
+    final data = bytes;
     ScaffoldMessenger.of(context)
       ..clearSnackBars()
       ..showSnackBar(SnackBar(
         content: Text(ok ? '$labelPrefix: $filename' : 'Copy failed'),
         action: SnackBarAction(
           label: 'Open',
-          onPressed: () => Native.openFileOnPhone(filename, bytes),
+          onPressed: () => Native.openFileOnPhone(filename, data),
         ),
       ));
   }
@@ -170,6 +217,80 @@ class ClipboardSectionState extends State<ClipboardSection> {
     await Native.setClipboard(text);
     await _s.api.sendClipboard(text, notify: false);
     if (mounted) toast(context, 'Copied (phone & PC)');
+  }
+
+  void _showImagePreview(String mediaId, String filename, Uint8List bytes) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        backgroundColor: HyprTheme.bgSurface,
+        insetPadding: const EdgeInsets.all(16),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+              child: Row(children: [
+                Expanded(
+                  child: Text(
+                    filename,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: HyprTheme.textPrimary),
+                  ),
+                ),
+                SmallIconButton(Icons.close_rounded, tooltip: 'Close', onPressed: () => Navigator.pop(ctx)),
+              ]),
+            ),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.58),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: Container(
+                    color: HyprTheme.bgBase,
+                    child: InteractiveViewer(
+                      minScale: 1,
+                      maxScale: 4,
+                      child: Image.memory(bytes, fit: BoxFit.contain, gaplessPlayback: true),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+              child: Row(children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      Native.openFileOnPhone(filename, bytes);
+                    },
+                    icon: const Icon(Icons.open_in_new_rounded, size: 18),
+                    label: const Text('Open'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _copyMediaToPhone(mediaId: mediaId, filename: filename, labelPrefix: 'Copied to clipboard');
+                    },
+                    icon: const Icon(Icons.copy_rounded, size: 18),
+                    label: const Text('Copy'),
+                  ),
+                ),
+              ]),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -227,7 +348,10 @@ class ClipboardSectionState extends State<ClipboardSection> {
             if (_clips.length > 3)
               Center(
                 child: TextButton.icon(
-                  onPressed: () => setState(() => _expanded = !_expanded),
+                  onPressed: () {
+                    setState(() => _expanded = !_expanded);
+                    _prefetchVisibleThumbnails();
+                  },
                   icon: Icon(_expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded, size: 20),
                   label: Text(_expanded ? 'Show less' : 'Show ${(_clips.length - 3).clamp(0, 12)} more'),
                 ),
@@ -238,6 +362,62 @@ class ClipboardSectionState extends State<ClipboardSection> {
     );
   }
 
+  Widget _leadingWidget(Map<String, dynamic> c, bool isPinned, String kind, bool isMedia) {
+    final mediaId = (c['media_id'] ?? '').toString();
+    if (kind == 'image' && mediaId.isNotEmpty) {
+      final bytes = _thumbCache[mediaId];
+      if (bytes != null) {
+        final filename = (c['filename'] ?? 'clipboard.png').toString();
+        return GestureDetector(
+          onTap: () => _showImagePreview(mediaId, filename, bytes),
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: Container(
+                  width: 38,
+                  height: 38,
+                  color: HyprTheme.bgElevated,
+                  child: Image.memory(
+                    bytes,
+                    width: 38,
+                    height: 38,
+                    fit: BoxFit.cover,
+                    cacheWidth: 120,
+                    gaplessPlayback: true,
+                    errorBuilder: (_, _, _) => Icon(Icons.image_outlined, size: 18, color: HyprTheme.accentCyan),
+                  ),
+                ),
+              ),
+              if (isPinned)
+                Positioned(
+                  right: -3,
+                  top: -3,
+                  child: Container(
+                    padding: const EdgeInsets.all(2),
+                    decoration: BoxDecoration(color: HyprTheme.bgSurface, shape: BoxShape.circle),
+                    child: Icon(Icons.push_pin_rounded, size: 11, color: HyprTheme.accent),
+                  ),
+                ),
+            ],
+          ),
+        );
+      }
+    }
+    return Icon(
+      isPinned
+          ? Icons.push_pin_rounded
+          : kind == 'image'
+              ? Icons.image_outlined
+              : kind == 'file'
+                  ? Icons.insert_drive_file_outlined
+                  : Icons.notes_rounded,
+      size: 18,
+      color: isPinned ? HyprTheme.accent : (isMedia ? HyprTheme.accentCyan : HyprTheme.textMuted),
+    );
+  }
+
   Widget _historyTile(Map<String, dynamic> c) {
     final isPinned = c['pinned'] == true;
     final kind = (c['kind'] ?? 'text').toString();
@@ -245,17 +425,7 @@ class ClipboardSectionState extends State<ClipboardSection> {
     return ListTile(
       dense: true,
       contentPadding: const EdgeInsets.only(left: 4),
-      leading: Icon(
-        isPinned
-            ? Icons.push_pin_rounded
-            : kind == 'image'
-                ? Icons.image_outlined
-                : kind == 'file'
-                    ? Icons.insert_drive_file_outlined
-                    : Icons.notes_rounded,
-        size: 18,
-        color: isPinned ? HyprTheme.accent : (isMedia ? HyprTheme.accentCyan : HyprTheme.textMuted),
-      ),
+      leading: _leadingWidget(c, isPinned, kind, isMedia),
       minLeadingWidth: 18,
       title: Text(
         (c['filename'] ?? c['text'] ?? '').toString().replaceAll(RegExp(r'\s+'), ' '),
