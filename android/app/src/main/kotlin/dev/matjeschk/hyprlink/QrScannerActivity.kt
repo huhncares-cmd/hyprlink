@@ -30,6 +30,7 @@ import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
 import com.google.zxing.MultiFormatReader
 import com.google.zxing.PlanarYUVLuminanceSource
+import com.google.zxing.common.GlobalHistogramBinarizer
 import com.google.zxing.common.HybridBinarizer
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -46,7 +47,12 @@ class QrScannerActivity : Activity(), LifecycleOwner {
     private var cameraProvider: ProcessCameraProvider? = null
 
     private val reader = MultiFormatReader().apply {
-        setHints(mapOf(DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE)))
+        setHints(
+            mapOf(
+                DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE),
+                DecodeHintType.TRY_HARDER to true,
+            ),
+        )
     }
 
     override val lifecycle: Lifecycle
@@ -225,8 +231,12 @@ class QrScannerActivity : Activity(), LifecycleOwner {
                 }
             }
             val source = PlanarYUVLuminanceSource(yBytes, width, height, 0, 0, width, height, false)
-            val bitmap = BinaryBitmap(HybridBinarizer(source))
-            val decoded = reader.decodeWithState(bitmap).text
+            val decoded = try {
+                reader.decodeWithState(BinaryBitmap(HybridBinarizer(source))).text
+            } catch (_: Exception) {
+                reader.reset()
+                reader.decodeWithState(BinaryBitmap(GlobalHistogramBinarizer(source))).text
+            }
             if (decoded.startsWith("hyprlink://") && handled.compareAndSet(false, true)) {
                 runOnUiThread {
                     setResult(RESULT_OK, Intent().putExtra(EXTRA_QR_TEXT, decoded))
