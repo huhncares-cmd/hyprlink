@@ -93,6 +93,17 @@ class Native {
     }
   }
 
+  static Future<Map<String, dynamic>> appInfo() async {
+    try {
+      final res = await files.invokeMapMethod<String, dynamic>('getAppInfo');
+      return res ?? const {};
+    } on PlatformException {
+      return const {};
+    } on MissingPluginException {
+      return const {};
+    }
+  }
+
   static Future<void> ring() async {
     try {
       await files.invokeMethod<void>('ringFindMyPhone');
@@ -152,6 +163,19 @@ class Native {
       final text = await files.invokeMethod<String>('voiceRecognize');
       return (text != null && text.trim().isNotEmpty) ? text.trim() : null;
     } on PlatformException {
+      return null;
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  /// Launches the 100% FLOSS CameraX + ZXing QR scanner and returns the scanned URI.
+  static Future<String?> scanQrCode() async {
+    try {
+      final raw = await files.invokeMethod<String>('scanQrCode');
+      return (raw != null && raw.trim().isNotEmpty) ? raw.trim() : null;
+    } on PlatformException catch (e) {
+      if (e.code == 'SCAN_ERROR') rethrow;
       return null;
     } on MissingPluginException {
       return null;

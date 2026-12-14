@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../theme/hypr_theme.dart';
+import 'device_key.dart';
 import 'hypr_api_client.dart';
 import 'native.dart';
 import 'remote_terminal.dart';
@@ -20,7 +21,9 @@ class AppState extends ChangeNotifier {
 
   HyprAiState ai = const HyprAiState();
   String liveStatus = '';
+  PendingCommandConfirmation? pendingConfirmation;
   bool sending = false;
+  bool _reauthing = false;
   Map<String, dynamic> media = const {};
   DateTime mediaAt = DateTime.now();
   Uint8List? mediaArt;
@@ -88,7 +91,7 @@ class AppState extends ChangeNotifier {
   /// Called by MainActivity whenever the phone clipboard changes while HyprLink has focus.
   Future<void> onPhoneClipboardChanged(String text) async {
     final trimmed = text.trim();
-    if (!autoClipboardSync || strictLocked || !moduleEnabled('clipboard') || trimmed.isEmpty || text == _lastSyncedClip || !isOnline) return;
+    if (!autoClipboardSync || moduleVaultLocked('clipboard') || !moduleEnabled('clipboard') || trimmed.isEmpty || text == _lastSyncedClip || !isOnline) return;
     _lastSyncedClip = text;
     try {
       await api.sendClipboard(text, notify: false);
@@ -97,7 +100,7 @@ class AppState extends ChangeNotifier {
 
   /// Called by MainActivity when the user copied an image or file on the phone.
   Future<void> onPhoneClipboardMedia(Map<dynamic, dynamic> item) async {
-    if (!autoClipboardMediaSync || strictLocked || !moduleEnabled('clipboard') || !isOnline) return;
+    if (!autoClipboardMediaSync || moduleVaultLocked('clipboard') || !moduleEnabled('clipboard') || !isOnline) return;
     final bytes = item['bytes'];
     if (bytes is! Uint8List || bytes.isEmpty) return;
     final sig = (item['sig'] ?? '').toString();
@@ -241,11 +244,20 @@ class AppState extends ChangeNotifier {
   /// Controlled by the desktop (`capabilities.ai`). When false, the Assistant tab is hidden.
   bool aiEnabled = false;
 
-  /// Controlled by the desktop (`capabilities.strict_vault`). When true, input/macros/windows/clipboard also require 2FA vault.
+  /// Controlled by the desktop (`capabilities.strict_vault`). When true, ALL features require Vault unlock.
   bool strictVault = false;
 
-  /// True when the desktop enforces Strict Vault and the 2FA vault is currently locked.
+  /// Granular per-module Vault policy controlled from hyprlink-desktop Settings.
+  Map<String, bool> vaultModules = const {};
+
+  /// True when the desktop enforces Strict Vault and the Vault is currently locked.
   bool get strictLocked => strictVault && !vaultOpen;
+
+  /// True when a specific module requires Vault authentication under the desktop's active policy.
+  bool moduleRequiresVault(String id) => strictVault || (vaultModules[id] == true);
+
+  /// True when a module is enabled AND currently blocked until the Vault is unlocked.
+  bool moduleVaultLocked(String id) => moduleEnabled(id) && moduleRequiresVault(id) && !vaultOpen;
 
   /// Per-module visibility & permissions controlled from hyprlink-desktop Settings.
   Map<String, bool> modules = const {};
@@ -282,6 +294,10 @@ class AppState extends ChangeNotifier {
         modules = raw.map((k, v) => MapEntry(k, v == true));
         if (modules.containsKey('ai')) aiEnabled = modules['ai'] == true;
       }
+      final rawVault = caps['effective_vault_modules'] ?? caps['vault_modules'];
+      if (rawVault is Map) {
+        vaultModules = Map<String, dynamic>.from(rawVault).map((k, v) => MapEntry(k, v == true));
+      }
     } else if (res['ai_disabled'] == true) {
       aiEnabled = false;
     }
@@ -302,20 +318,71 @@ class AppState extends ChangeNotifier {
     if (changed) refresh(); // load (or drop) the assistant's chats
   }
 
-  /// Handles 401 / changed certificate centrally; returns false when the session is gone.
+  Future<bool> _trySilentDeviceReauth() async {
+    if (_reauthing) return false;
+    _reauthing = true;
+    try {
+      final devId = await DeviceKey.deviceId();
+      if (devId.isEmpty) return false;
+      final ch = await api.authDeviceChallenge(devId);
+      if (ch['ok'] != true) return false;
+      final sig = await DeviceKey.signDevice(ch['nonce'].toString());
+      if (sig.isEmpty) return false;
+      final res = await api.verifyDeviceChallenge(devId, ch['challenge_id'].toString(), sig);
+      if (res['ok'] == true && api.token.isNotEmpty) {
+        onEndpointChanged?.call(api.baseUrl, api.session.allKnownUrls);
+        return true;
+      }
+      return false;
+    } catch (_) {
+      return false;
+    } finally {
+      _reauthing = false;
+    }
+  }
+
+  /// Handles 401 / Vault lock centrally; returns false when the session is gone.
   bool _check(Map<String, dynamic> res) {
     if (res['_status'] == 401) {
-      onSessionLost();
+      unawaited(_handle401());
       return false;
     }
-    if (res['_status'] == 403 && res['requires_2fa'] == true && vaultOpen) setVault(false);
+    if (res['_status'] == 403 && (res['requires_vault'] == true || res['requires_2fa'] == true)) {
+      if (res['strict_vault'] == true) strictVault = true;
+      if (vaultOpen) setVault(false);
+    }
     return true;
+  }
+
+  Future<void> _handle401() async {
+    if (await _trySilentDeviceReauth()) {
+      await refresh();
+      return;
+    }
+    await DeviceKey.clear();
+    onSessionLost();
+  }
+
+  Future<void> _syncVaultStateFromBootstrap() async {
+    try {
+      final st = await api.shellState();
+      if (!_check(st)) return;
+      _markConnected();
+      if (st['strict_vault'] is bool) strictVault = st['strict_vault'] == true;
+      vaultOpen = st['unlocked'] == true;
+      _applyCapabilities(st);
+      notifyListeners();
+    } catch (_) {}
   }
 
   Future<void> refresh() async {
     try {
       final res = await api.request('GET', '/api/v1/status', timeout: const Duration(seconds: 6));
       if (!_check(res)) return;
+      if (res['_status'] == 403 && (res['requires_vault'] == true || res['requires_2fa'] == true)) {
+        await _syncVaultStateFromBootstrap();
+        return;
+      }
       _markConnected();
       if (res['lan_ips'] is List) {
         final ips = (res['lan_ips'] as List).map((e) => e.toString()).toList();
@@ -328,7 +395,7 @@ class AppState extends ChangeNotifier {
       aiLocked = res['ai_locked'] == true;
       if (aiEnabled) ai = HyprAiState.fromJson(res);
       if (moduleEnabled('media') && res['media'] is Map) _setMedia(Map<String, dynamic>.from(res['media'] as Map));
-      if (moduleEnabled('macropad') && !strictLocked) unawaited(loadMacros());
+      if (moduleEnabled('macropad') && !moduleVaultLocked('macropad')) unawaited(loadMacros());
       notifyListeners();
     } on CertificateMismatch {
       await _handleCertificateMismatch();
@@ -357,6 +424,10 @@ class AppState extends ChangeNotifier {
         if (phone['model'] != null) 'model': '${phone['model']}',
       });
       if (!_check(res)) return;
+      if (res['_status'] == 403 && (res['requires_vault'] == true || res['requires_2fa'] == true)) {
+        await _syncVaultStateFromBootstrap();
+        return;
+      }
       _markConnected();
       if (res['media'] is Map) _setMedia(Map<String, dynamic>.from(res['media'] as Map));
       if (res['active_window'] is Map) {
@@ -418,14 +489,35 @@ class AppState extends ChangeNotifier {
     final live = res['live'];
     if (live is Map && (live['session_id'] ?? ai.sessionId) == ai.sessionId) {
       liveStatus = (live['live_status'] ?? '').toString();
+      pendingConfirmation = PendingCommandConfirmation.fromJson(live['pending_confirmation']);
       if (live['history'] is List) {
         ai = ai.withHistory(jsonMaps(live['history']).map(ChatMessageItem.fromJson).toList(), busy: true);
       }
+    } else if (!busyNow) {
+      pendingConfirmation = null;
     }
     if (!busyNow && (sending || ai.busy)) {
       sending = false;
       liveStatus = '';
+      pendingConfirmation = null;
       await refresh();
+    }
+  }
+
+  Future<void> confirmAiCommand(bool approved) async {
+    final pend = pendingConfirmation;
+    if (pend == null) return;
+    pendingConfirmation = null;
+    notifyListeners();
+    try {
+      final res = await api.confirmAiCommand(pend.id, pend.sha256, approved: approved);
+      if (res['ok'] == true) {
+        notice(approved ? 'Command approved' : 'Command rejected');
+      } else {
+        notice((res['error'] ?? 'Confirmation failed').toString());
+      }
+    } catch (e) {
+      notice('Confirmation failed: $e');
     }
   }
 

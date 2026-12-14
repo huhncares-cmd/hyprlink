@@ -6,7 +6,7 @@ import 'package:hyprlink/services/session_store.dart';
 import 'package:hyprlink/theme/hypr_theme.dart';
 
 void main() {
-  testWidgets('LoginScreen renders branding and network discovery section', (WidgetTester tester) async {
+  testWidgets('LoginScreen renders QR-first cryptographic pairing UI without Linux password fields', (WidgetTester tester) async {
     await tester.pumpWidget(
       MaterialApp(
         theme: HyprTheme.buildTheme(HyprTheme.paletteNotifier.value),
@@ -19,7 +19,8 @@ void main() {
     );
 
     expect(find.text('HyprLink'), findsOneWidget);
-    expect(find.text('Connect to your Linux desktop'), findsOneWidget);
-    expect(find.text('Found on network'), findsOneWidget);
+    expect(find.text('Scan QR Code on PC'), findsOneWidget);
+    expect(find.text('Linux Account'), findsNothing);
+    expect(find.text('Password'), findsNothing);
   });
 }

@@ -87,12 +87,12 @@ class DesktopMediaService : Service() {
         }
         val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val base = prefs.getString(KEY_BASE_URL, "").orEmpty()
-        val token = prefs.getString(KEY_TOKEN, "").orEmpty()
+        val token = readToken(this)
         val pin = prefs.getString(KEY_PIN, "").orEmpty()
         val savedKnown = prefs.getString(KEY_KNOWN_URLS, "").orEmpty()
             .split("\n").map { it.trim() }.filter { it.isNotEmpty() }
         hostLabel = prefs.getString(KEY_HOST, "").orEmpty().ifEmpty { "Desktop" }
-        if (base.isEmpty() || token.isEmpty() || !prefs.getBoolean(KEY_ENABLED, true)) {
+        if (base.isEmpty() || token.isEmpty() || pin.isEmpty() || !prefs.getBoolean(KEY_ENABLED, true)) {
             stopSelf()
             return START_NOT_STICKY
         }
@@ -198,8 +198,16 @@ class DesktopMediaService : Service() {
                 main.post { render(state) }
             } catch (e: BridgeHttp.HttpError) {
                 if (e.code == 401) {
+                    // Device revoked or session invalidated on desktop — immediately wipe stored credential.
+                    clearToken(this)
                     main.post { stopSelf() }
                     return
+                }
+                if (e.code == 403) {
+                    // Vault locked (Strict Vault) or module disabled on desktop — back off quietly.
+                    main.post { render(null) }
+                    sleepQuietly(15000L)
+                    continue
                 }
                 sleepQuietly(backoffMs)
                 backoffMs = (backoffMs * 2).coerceAtMost(30000L)
@@ -445,6 +453,34 @@ class DesktopMediaService : Service() {
             ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .getBoolean(KEY_AUTO_CLIP_MEDIA_SYNC, false)
 
+        private const val SECURE_KEY_TOKEN = "media_service_token"
+
+        fun readToken(ctx: Context): String {
+            val encrypted = SecureStore.get(ctx, SECURE_KEY_TOKEN).orEmpty()
+            if (encrypted.isNotEmpty()) {
+                // Ensure any legacy plaintext token is purged
+                val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                if (prefs.contains(KEY_TOKEN)) prefs.edit().remove(KEY_TOKEN).apply()
+                return encrypted
+            }
+            // One-time migration from legacy plaintext SharedPreferences to AES-GCM SecureStore
+            val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val legacy = prefs.getString(KEY_TOKEN, "").orEmpty()
+            if (legacy.isNotEmpty()) {
+                SecureStore.set(ctx, SECURE_KEY_TOKEN, legacy)
+                prefs.edit().remove(KEY_TOKEN).apply()
+                return legacy
+            }
+            return ""
+        }
+
+        fun hasToken(ctx: Context): Boolean = readToken(ctx).isNotEmpty()
+
+        fun clearToken(ctx: Context) {
+            SecureStore.set(ctx, SECURE_KEY_TOKEN, null)
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_TOKEN).apply()
+        }
+
         fun configure(
             ctx: Context,
             baseUrl: String,
@@ -454,9 +490,11 @@ class DesktopMediaService : Service() {
             knownUrls: List<String> = emptyList(),
         ) {
             val merged = (listOf(baseUrl) + knownUrls).map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(12)
+            // Store Bearer token ONLY in AES-256-GCM Keystore-backed SecureStore, never plaintext SharedPreferences
+            SecureStore.set(ctx, SECURE_KEY_TOKEN, token.ifEmpty { null })
             ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .remove(KEY_TOKEN)
                 .putString(KEY_BASE_URL, baseUrl)
-                .putString(KEY_TOKEN, token)
                 .putString(KEY_PIN, pin)
                 .putString(KEY_HOST, host)
                 .putString(KEY_KNOWN_URLS, merged.joinToString("\n"))
@@ -476,7 +514,7 @@ class DesktopMediaService : Service() {
 
         fun stop(ctx: Context, forgetToken: Boolean) {
             if (forgetToken) {
-                ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_TOKEN).apply()
+                clearToken(ctx)
             }
             ctx.stopService(Intent(ctx, DesktopMediaService::class.java))
         }
@@ -489,7 +527,7 @@ class BootReceiver : android.content.BroadcastReceiver() {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
         val prefs = context.getSharedPreferences(DesktopMediaService.PREFS, Context.MODE_PRIVATE)
         if (prefs.getBoolean(DesktopMediaService.KEY_ENABLED, true) &&
-            !prefs.getString(DesktopMediaService.KEY_TOKEN, null).isNullOrEmpty()
+            DesktopMediaService.hasToken(context)
         ) {
             DesktopMediaService.start(context)
         }

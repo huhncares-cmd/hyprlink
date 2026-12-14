@@ -1,0 +1,5 @@
+- Cryptographic QR code device pairing (100% FLOSS CameraX + ZXing, no Linux password login)
+- Two-key Android Keystore architecture: independent Device Key and biometric Vault Key with hardware security detection (StrongBox / TEE)
+- Granular per-module Vault protection and global Strict Vault ("Lock Everything") mode
+- Encrypted Keystore storage for background media and notification services
+- Mandatory confirmation card for AI assistant shell commands

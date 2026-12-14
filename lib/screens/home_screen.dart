@@ -8,6 +8,7 @@ import '../services/desktop_media.dart';
 import '../services/hypr_api_client.dart';
 import '../services/native.dart';
 import '../theme/hypr_theme.dart';
+import '../widgets/about_sheet.dart';
 import '../widgets/connection_sheet.dart';
 import '../widgets/media_player.dart';
 import '../widgets/share_sheet.dart';
@@ -247,6 +248,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     if (v == 'refresh') _state.refresh();
                     if (v == 'network') ConnectionSheet.show(context, _state);
                     if (v == 'player') _openPlayer();
+                    if (v == 'about') AboutSheet.show(context, api: widget.api);
                     if (v == 'logout') _logout();
                     if (v == 'logout_all') _logout(everywhere: true);
                   },
@@ -254,6 +256,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     _menuItem('refresh', Icons.refresh_rounded, 'Refresh'),
                     _menuItem('network', Icons.wifi_find_rounded, 'Network & Address'),
                     _menuItem('player', Icons.music_note_rounded, 'Media Player'),
+                    _menuItem('about', Icons.info_outline_rounded, 'About HyprLink'),
                     const PopupMenuDivider(),
                     _menuItem('logout', Icons.logout_rounded, 'Sign out'),
                     _menuItem('logout_all', Icons.devices_other_rounded, 'Sign out all devices', danger: true),

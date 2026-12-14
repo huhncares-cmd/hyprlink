@@ -7,11 +7,14 @@ import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
 import android.os.CancellationSignal
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyInfo
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.security.KeyFactory
+import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.PrivateKey
@@ -19,33 +22,37 @@ import java.security.Signature
 import java.security.spec.ECGenParameterSpec
 
 /**
- * Device key for the desktop vault: an EC P-256 key pair generated inside the Android
- * Keystore. The private key never leaves the secure hardware and can only sign right after
- * a fingerprint / screen-lock confirmation. The desktop stores the public key when the
- * pairing is approved there and later verifies signatures over random challenges.
+ * Two-key Android Keystore manager for HyprLink:
+ *
+ * 1. Device Key (`hyprlink_device_key_v2`): EC P-256 key stored in AndroidKeyStore without
+ *    biometric gating so paired reconnects and background services can authenticate the device.
+ * 2. Vault Key (`hyprlink_vault_key_v2`): Separate EC P-256 key strictly bound to
+ *    BiometricPrompt authentication (`AUTH_BIOMETRIC_STRONG | AUTH_DEVICE_CREDENTIAL`) and
+ *    invalidated if new biometrics are enrolled.
+ *
+ * Inspects `KeyInfo` to report real hardware-backing security level (`strongbox`,
+ * `trusted_environment`, or `software`) truthfully instead of assuming hardware backing.
  */
 class BiometricVault(private val activity: Activity) : MethodChannel.MethodCallHandler {
     private val prefs = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     init {
-        // Leftovers of the old shared-secret scheme.
         activity.getSharedPreferences(LEGACY_PREFS, Context.MODE_PRIVATE).edit().clear().apply()
-        try {
-            keyStore().deleteEntry(LEGACY_ALIAS)
-        } catch (_: Exception) {
-        }
+        runCatching { keyStore().deleteEntry(LEGACY_DEVICE_ALIAS) }
+        runCatching { keyStore().deleteEntry(LEGACY_VAULT_ALIAS) }
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
-            "status" -> result.success(mapOf("available" to isAvailable(), "paired" to isPaired()))
+            "status" -> result.success(statusMap())
             "deviceId" -> result.success(prefs.getString(KEY_DEVICE_ID, "") ?: "")
             "setDeviceId" -> {
                 prefs.edit().putString(KEY_DEVICE_ID, call.argument<String>("device_id").orEmpty()).apply()
                 result.success(null)
             }
-            "createKey" -> createKey(result)
-            "sign" -> sign(call.argument<String>("nonce").orEmpty(), result)
+            "createKeyPairSet" -> createKeyPairSet(result)
+            "signDevice" -> signDevice(call.argument<String>("nonce").orEmpty(), result)
+            "signVault", "sign" -> signVault(call.argument<String>("nonce").orEmpty(), result)
             "clear" -> {
                 clear()
                 result.success(null)
@@ -54,58 +61,153 @@ class BiometricVault(private val activity: Activity) : MethodChannel.MethodCallH
         }
     }
 
+    private fun statusMap(): Map<String, Any> {
+        val devKey = privateKey(DEVICE_KEY_ALIAS)
+        val vltKey = privateKey(VAULT_KEY_ALIAS)
+        val devId = prefs.getString(KEY_DEVICE_ID, "").orEmpty()
+        val hasBoth = devKey != null && vltKey != null
+        return mapOf(
+            "available" to isAvailable(),
+            "paired" to (devId.isNotEmpty() && hasBoth),
+            "hasDeviceKey" to (devKey != null),
+            "hasVaultKey" to (vltKey != null),
+            "deviceKeyHw" to inspectSecurityLevel(devKey),
+            "vaultKeyHw" to inspectSecurityLevel(vltKey),
+        )
+    }
+
     private fun isAvailable(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
         val bm = activity.getSystemService(BiometricManager::class.java) ?: return false
         return bm.canAuthenticate(AUTHENTICATORS) == BiometricManager.BIOMETRIC_SUCCESS
     }
 
-    private fun isPaired(): Boolean = !prefs.getString(KEY_DEVICE_ID, null).isNullOrEmpty() && privateKey() != null
-
     private fun keyStore(): KeyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
 
-    private fun privateKey(): PrivateKey? = try {
-        keyStore().getKey(KEY_ALIAS, null) as? PrivateKey
+    private fun privateKey(alias: String): PrivateKey? = try {
+        keyStore().getKey(alias, null) as? PrivateKey
     } catch (_: Exception) {
         null
     }
 
-    private fun clear() {
-        prefs.edit().clear().apply()
-        try {
-            keyStore().deleteEntry(KEY_ALIAS)
+    @Suppress("DEPRECATION")
+    private fun inspectSecurityLevel(key: PrivateKey?): String {
+        if (key == null) return "unknown"
+        return try {
+            val factory = KeyFactory.getInstance(key.algorithm, KEYSTORE)
+            val info = factory.getKeySpec(key, KeyInfo::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                when (info.securityLevel) {
+                    KeyProperties.SECURITY_LEVEL_STRONGBOX -> "strongbox"
+                    KeyProperties.SECURITY_LEVEL_TRUSTED_ENVIRONMENT -> "trusted_environment"
+                    KeyProperties.SECURITY_LEVEL_SOFTWARE -> "software"
+                    else -> "unknown"
+                }
+            } else {
+                if (info.isInsideSecureHardware) "trusted_environment" else "software"
+            }
         } catch (_: Exception) {
+            "unknown"
         }
     }
 
-    /** Creates a fresh key pair and returns the public key (X.509 SubjectPublicKeyInfo, base64). */
-    private fun createKey(result: MethodChannel.Result) {
+    private fun clear() {
+        prefs.edit().clear().apply()
+        runCatching { keyStore().deleteEntry(DEVICE_KEY_ALIAS) }
+        runCatching { keyStore().deleteEntry(VAULT_KEY_ALIAS) }
+    }
+
+    private fun generateEcKey(alias: String, requireBiometric: Boolean): KeyPair {
+        val builder = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN)
+            .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
+            .setDigests(KeyProperties.DIGEST_SHA256)
+        if (requireBiometric) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                builder.setUserAuthenticationRequired(true)
+                    .setUserAuthenticationParameters(
+                        0,
+                        KeyProperties.AUTH_BIOMETRIC_STRONG or KeyProperties.AUTH_DEVICE_CREDENTIAL,
+                    )
+                    .setInvalidatedByBiometricEnrollment(true)
+            }
+        }
+        // Prefer StrongBox when available on Android 9+, falling back cleanly to TEE
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            try {
+                val sbSpec = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN)
+                    .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
+                    .setDigests(KeyProperties.DIGEST_SHA256)
+                    .setIsStrongBoxBacked(true)
+                    .apply {
+                        if (requireBiometric && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            setUserAuthenticationRequired(true)
+                            setUserAuthenticationParameters(
+                                0,
+                                KeyProperties.AUTH_BIOMETRIC_STRONG or KeyProperties.AUTH_DEVICE_CREDENTIAL,
+                            )
+                            setInvalidatedByBiometricEnrollment(true)
+                        }
+                    }
+                    .build()
+                return KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, KEYSTORE).run {
+                    initialize(sbSpec)
+                    generateKeyPair()
+                }
+            } catch (_: Exception) {
+                // StrongBox unavailable or does not support parameters — fall back to TEE Keystore
+            }
+        }
+        return KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, KEYSTORE).run {
+            initialize(builder.build())
+            generateKeyPair()
+        }
+    }
+
+    /** Generates independent Device Key and Biometric Vault Key; returns both SPKI public keys + HW levels. */
+    private fun createKeyPairSet(result: MethodChannel.Result) {
         if (!isAvailable()) {
             return result.error("UNAVAILABLE", "Please set up a screen lock or fingerprint on your phone.", null)
         }
         try {
             clear()
-            val spec = KeyGenParameterSpec.Builder(KEY_ALIAS, KeyProperties.PURPOSE_SIGN)
-                .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
-                .setDigests(KeyProperties.DIGEST_SHA256)
-                .setUserAuthenticationRequired(true)
-                .setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG or KeyProperties.AUTH_DEVICE_CREDENTIAL)
-                .setInvalidatedByBiometricEnrollment(true)
-                .build()
-            val pair = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, KEYSTORE).run {
-                initialize(spec)
-                generateKeyPair()
-            }
-            result.success(Base64.encodeToString(pair.public.encoded, Base64.NO_WRAP))
+            val devPair = generateEcKey(DEVICE_KEY_ALIAS, requireBiometric = false)
+            val vltPair = generateEcKey(VAULT_KEY_ALIAS, requireBiometric = true)
+            result.success(
+                mapOf(
+                    "device_public_key" to Base64.encodeToString(devPair.public.encoded, Base64.NO_WRAP),
+                    "vault_public_key" to Base64.encodeToString(vltPair.public.encoded, Base64.NO_WRAP),
+                    "device_key_hw" to inspectSecurityLevel(devPair.private),
+                    "vault_key_hw" to inspectSecurityLevel(vltPair.private),
+                ),
+            )
         } catch (e: Exception) {
             result.error("KEYSTORE", e.message, null)
         }
     }
 
-    /** Signs the server's challenge (base64) after fingerprint / screen lock; returns the DER signature (base64). */
-    private fun sign(nonceB64: String, result: MethodChannel.Result) {
+    /** Signs a device-auth challenge with the non-biometric Device Key. */
+    private fun signDevice(nonceB64: String, result: MethodChannel.Result) {
+        val key = privateKey(DEVICE_KEY_ALIAS) ?: return result.error("NOT_PAIRED", "No device key paired", null)
+        val nonce = try {
+            Base64.decode(nonceB64, Base64.DEFAULT)
+        } catch (_: Exception) {
+            return result.error("INVALID", "Invalid challenge", null)
+        }
+        try {
+            val sig = Signature.getInstance("SHA256withECDSA").apply {
+                initSign(key)
+                update(nonce)
+            }.sign()
+            result.success(Base64.encodeToString(sig, Base64.NO_WRAP))
+        } catch (e: Exception) {
+            result.error("CRYPTO", e.message, null)
+        }
+    }
+
+    /** Signs a Vault challenge with the biometric-bound Vault Key after BiometricPrompt succeeds. */
+    private fun signVault(nonceB64: String, result: MethodChannel.Result) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return result.error("UNAVAILABLE", "Android 11+ required", null)
-        val key = privateKey() ?: return result.error("NOT_PAIRED", "No device key paired", null)
+        val key = privateKey(VAULT_KEY_ALIAS) ?: return result.error("NOT_PAIRED", "No Vault key paired", null)
         val nonce = try {
             Base64.decode(nonceB64, Base64.DEFAULT)
         } catch (_: Exception) {
@@ -115,7 +217,7 @@ class BiometricVault(private val activity: Activity) : MethodChannel.MethodCallH
             Signature.getInstance("SHA256withECDSA").apply { initSign(key) }
         } catch (_: KeyPermanentlyInvalidatedException) {
             clear()
-            return result.error("INVALIDATED", "Device key invalidated (biometrics changed)", null)
+            return result.error("INVALIDATED", "Vault key invalidated (biometrics changed)", null)
         } catch (e: Exception) {
             return result.error("KEYSTORE", e.message, null)
         }
@@ -129,7 +231,7 @@ class BiometricVault(private val activity: Activity) : MethodChannel.MethodCallH
         }
         val prompt = BiometricPrompt.Builder(activity)
             .setTitle("Unlock Vault")
-            .setSubtitle("HyprLink · Authorize desktop access")
+            .setSubtitle("HyprLink · Authorize protected desktop access")
             .setAllowedAuthenticators(AUTHENTICATORS)
             .build()
         prompt.authenticate(
@@ -161,11 +263,13 @@ class BiometricVault(private val activity: Activity) : MethodChannel.MethodCallH
     companion object {
         const val CHANNEL = "dev.matjeschk.hyprlink/vault"
         private const val KEYSTORE = "AndroidKeyStore"
-        private const val KEY_ALIAS = "hyprlink_device_key"
+        private const val DEVICE_KEY_ALIAS = "hyprlink_device_key_v2"
+        private const val VAULT_KEY_ALIAS = "hyprlink_vault_key_v2"
+        private const val LEGACY_DEVICE_ALIAS = "hyprlink_device_key"
+        private const val LEGACY_VAULT_ALIAS = "hyprlink_vault_key"
         private const val PREFS = "hyprlink_device"
-        private const val KEY_DEVICE_ID = "device_id"
-        private const val LEGACY_ALIAS = "hyprlink_vault_key"
         private const val LEGACY_PREFS = "hyprlink_vault"
+        private const val KEY_DEVICE_ID = "device_id"
         private const val AUTHENTICATORS =
             BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
     }

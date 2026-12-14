@@ -100,18 +100,23 @@ class _ControlTabState extends State<ControlTab> {
     return ListenableBuilder(
       listenable: s,
       builder: (context, _) {
-        final hasProtectedControl = s.moduleEnabled('trackpad') ||
-            s.moduleEnabled('keyboard') ||
-            s.moduleEnabled('macropad') ||
-            s.moduleEnabled('workspaces');
+        final lockedModules = <String>[
+          if (s.moduleVaultLocked('trackpad')) 'Trackpad',
+          if (s.moduleVaultLocked('keyboard')) 'Keyboard',
+          if (s.moduleVaultLocked('macropad')) 'Macros',
+          if (s.moduleVaultLocked('workspaces')) 'Workspaces',
+          if (s.moduleVaultLocked('media')) 'Media',
+        ];
         final cards = <Widget>[
-          if (s.strictLocked && hasProtectedControl)
+          if (lockedModules.isNotEmpty)
             VaultGate(
               state: s,
-              purpose: 'Strict 2FA Vault is enabled on desktop — unlock to use trackpad, keyboard, macros & workspaces.',
+              purpose: s.strictLocked
+                  ? 'Strict Vault is enabled on desktop — unlock to use all controls.'
+                  : 'Vault protection is enabled on desktop for: ${lockedModules.join(', ')}.',
               child: const SizedBox.shrink(),
             ),
-          if (!s.strictLocked && s.moduleEnabled('trackpad'))
+          if (s.moduleEnabled('trackpad') && !s.moduleVaultLocked('trackpad'))
             Section(
               icon: Icons.touch_app_rounded,
               title: 'Trackpad',
@@ -137,7 +142,7 @@ class _ControlTabState extends State<ControlTab> {
                 ),
               ]),
             ),
-          if (!s.strictLocked && s.moduleEnabled('keyboard'))
+          if (s.moduleEnabled('keyboard') && !s.moduleVaultLocked('keyboard'))
             Section(
               icon: Icons.keyboard_rounded,
               tint: HyprTheme.accentCyan,
@@ -178,8 +183,8 @@ class _ControlTabState extends State<ControlTab> {
                 ],
               ),
             ),
-          if (!s.strictLocked && s.moduleEnabled('macropad')) MacroPadSection(state: s),
-          if (!s.strictLocked && s.moduleEnabled('workspaces'))
+          if (s.moduleEnabled('macropad') && !s.moduleVaultLocked('macropad')) MacroPadSection(state: s),
+          if (s.moduleEnabled('workspaces') && !s.moduleVaultLocked('workspaces'))
             Section(
               icon: Icons.space_dashboard_rounded,
               tint: HyprTheme.warning,
@@ -209,7 +214,7 @@ class _ControlTabState extends State<ControlTab> {
                 ],
               ]),
             ),
-          if (s.moduleEnabled('media')) _mediaSection(),
+          if (s.moduleEnabled('media') && !s.moduleVaultLocked('media')) _mediaSection(),
         ];
 
         return ListView.separated(

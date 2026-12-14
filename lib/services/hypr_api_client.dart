@@ -12,14 +12,15 @@ import 'sha256.dart';
 
 export '../models/hypr_models.dart';
 
-/// Pinned HTTPS client for hyprlink-desktop. The desktop uses a self-signed EC P-256
-/// certificate whose SHA-256 fingerprint is pinned on first login (trust on first use).
+/// Strictly TLS-pinned HTTPS client for hyprlink-desktop.
+///
+/// The desktop's self-signed EC P-256 certificate SHA-256 fingerprint is obtained out-of-band
+/// from the desktop's pairing QR code — no blind TOFU certificates and no Linux passwords.
 class HyprApiClient {
   StoredSession session;
   String shellToken = '';
   String lastFingerprint = '';
-  bool _allowUnpinned = false;
-  late HttpClient _http = _client(pinned: true);
+  late HttpClient _http = _client();
 
   HyprApiClient(this.session);
 
@@ -29,7 +30,7 @@ class HyprApiClient {
     try {
       _http.close(force: force);
     } catch (_) {}
-    _http = _client(pinned: true);
+    _http = _client();
   }
 
   String get baseUrl => session.baseUrl;
@@ -37,7 +38,7 @@ class HyprApiClient {
   String get hostname => session.hostname;
   bool get isVaultOpen => shellToken.isNotEmpty;
 
-  HttpClient _client({required bool pinned}) {
+  HttpClient _client() {
     final client = HttpClient(context: SecurityContext(withTrustedRoots: false))
       ..connectionTimeout = const Duration(seconds: 6)
       ..idleTimeout = const Duration(seconds: 10)
@@ -45,8 +46,8 @@ class HyprApiClient {
     client.badCertificateCallback = (cert, host, port) {
       final fp = sha256Fingerprint(cert.der);
       lastFingerprint = fp;
-      if (!pinned) return true;
-      return session.certPin.isEmpty ? _allowUnpinned : fp == session.certPin;
+      // Strictly reject any unpinned or mismatched TLS certificate.
+      return session.certPin.isNotEmpty && fp == session.certPin;
     };
     return client;
   }
@@ -79,6 +80,7 @@ class HyprApiClient {
     String path, {
     Map<String, dynamic>? body,
     Map<String, String>? query,
+    Map<String, String>? extraHeaders,
     Duration timeout = const Duration(seconds: 15),
   }) async {
     var uri = Uri.parse('${session.baseUrl}$path');
@@ -86,7 +88,7 @@ class HyprApiClient {
     for (var attempt = 0; attempt < 2; attempt++) {
       try {
         final req = await _http.openUrl(method, uri).timeout(timeout);
-        _headers(req);
+        _headers(req, extraHeaders);
         if (body != null) {
           final bytes = utf8.encode(jsonEncode(body));
           req.headers.contentType = ContentType.json;
@@ -117,10 +119,18 @@ class HyprApiClient {
     throw const HttpException('Request failed after retry');
   }
 
-  void _headers(HttpClientRequest req) {
+  void _headers(HttpClientRequest req, [Map<String, String>? extraHeaders]) {
     req.headers.set(HttpHeaders.acceptHeader, 'application/json');
     if (session.token.isNotEmpty) req.headers.set(HttpHeaders.authorizationHeader, 'Bearer ${session.token}');
-    if (shellToken.isNotEmpty) req.headers.set('X-Shell-Token', shellToken);
+    if (shellToken.isNotEmpty) {
+      req.headers.set('X-Vault-Token', shellToken);
+      req.headers.set('X-Shell-Token', shellToken);
+    }
+    if (extraHeaders != null) {
+      extraHeaders.forEach((k, v) {
+        if (v.isNotEmpty) req.headers.set(k, v);
+      });
+    }
   }
 
   Future<Uint8List?> getBytes(
@@ -212,39 +222,93 @@ class HyprApiClient {
     return true;
   }
 
-  /// Logs in with the Linux account. The certificate seen during this login gets pinned.
-  Future<Map<String, dynamic>> login({
-    required String baseUrl,
-    required String username,
-    required String password,
-    required String expectedFingerprint,
-    Iterable<String> extraUrls = const [],
+  /// Submits a QR pairing request over strictly TLS-pinned HTTPS using the out-of-band QR fingerprint.
+  Future<Map<String, dynamic>> submitQrPairing({
+    required QrPairingPayload qr,
+    required String deviceName,
+    required String devicePublicKey,
+    required String vaultPublicKey,
+    required String deviceKeyHw,
+    required String vaultKeyHw,
   }) async {
-    final norm = normalizeBaseUrl(baseUrl);
-    session = session.withActiveUrl(norm, extraUrls: extraUrls).copyWith(username: username.trim(), token: '', certPin: '');
-    resetHttpClient();
-    _allowUnpinned = true;
-    try {
-      final res = await request('POST', '/api/v1/auth/login', body: {'username': username.trim(), 'password': password});
-      if (res['ok'] == true && res['token'] != null) {
-        if (expectedFingerprint.isNotEmpty && lastFingerprint != expectedFingerprint) {
-          return {'ok': false, 'error': 'TLS certificate changed during sign-in.'};
-        }
-        session = session.withActiveUrl(norm, extraUrls: extraUrls).copyWith(
-              token: res['token'].toString(),
-              hostname: (res['hostname'] ?? '').toString(),
-              certPin: lastFingerprint,
-            );
-        await SessionStore.save(session);
+    Object? lastErr;
+    for (final candidateUrl in qr.urls) {
+      final norm = normalizeBaseUrl(candidateUrl);
+      if (norm.isEmpty) continue;
+      session = StoredSession(
+        baseUrl: norm,
+        knownUrls: qr.urls.map(normalizeBaseUrl).where((u) => u.isNotEmpty).toList(),
+        hostname: qr.hostname,
+        certPin: qr.fingerprint,
+      );
+      resetHttpClient(force: true);
+      try {
+        final res = await request(
+          'POST',
+          '/api/v1/pair/complete',
+          timeout: const Duration(seconds: 8),
+          body: {
+            'pair_token': qr.pairToken,
+            'name': deviceName,
+            'device_public_key': devicePublicKey,
+            'vault_public_key': vaultPublicKey,
+            'device_key_hw': deviceKeyHw,
+            'vault_key_hw': vaultKeyHw,
+          },
+        );
+        return res;
+      } on CertificateMismatch {
+        return {'ok': false, 'error': 'Desktop TLS certificate does not match QR code — possible MITM.'};
+      } catch (e) {
+        lastErr = e;
       }
-      return res;
-    } finally {
-      _allowUnpinned = false;
     }
+    return {'ok': false, 'error': 'Could not reach desktop on LAN (${lastErr ?? 'unreachable'}).'};
+  }
+
+  /// Polls desktop approval status using the single-phone poll secret.
+  Future<Map<String, dynamic>> pollQrPairing(String requestId, String pollSecret) async {
+    final res = await request(
+      'GET',
+      '/api/v1/pair/status',
+      query: {'id': requestId},
+      extraHeaders: {'X-Pair-Secret': pollSecret},
+      timeout: const Duration(seconds: 6),
+    );
+    if (res['status'] == 'approved' && res['token'] != null && res['token'].toString().isNotEmpty) {
+      session = session.copyWith(
+        token: res['token'].toString(),
+        username: (res['username'] ?? session.username).toString(),
+        hostname: (res['hostname'] ?? session.hostname).toString(),
+      );
+      await SessionStore.save(session);
+    }
+    return res;
+  }
+
+  /// Re-authenticates a paired phone via its non-biometric Device Key challenge-response.
+  Future<Map<String, dynamic>> authDeviceChallenge(String deviceId) =>
+      request('POST', '/api/v1/auth/challenge', body: {'device_id': deviceId});
+
+  Future<Map<String, dynamic>> verifyDeviceChallenge(String deviceId, String challengeId, String signature) async {
+    final res = await request(
+      'POST',
+      '/api/v1/auth/device',
+      body: {'device_id': deviceId, 'challenge_id': challengeId, 'signature': signature},
+    );
+    if (res['ok'] == true && res['token'] != null) {
+      session = session.copyWith(
+        token: res['token'].toString(),
+        username: (res['username'] ?? session.username).toString(),
+        hostname: (res['hostname'] ?? session.hostname).toString(),
+      );
+      await SessionStore.save(session);
+    }
+    return res;
   }
 
   Future<void> logout({bool everywhere = false}) async {
-    if (everywhere) {
+    if (session.token.isNotEmpty) {
       try {
         await request('POST', '/api/v1/auth/logout', body: {});
       } catch (_) {}
@@ -259,6 +323,9 @@ class HyprApiClient {
 
   Future<Map<String, dynamic>> fetchLive(Map<String, String> phone) =>
       request('GET', '/api/v1/live', query: phone, timeout: const Duration(seconds: 8));
+
+  Future<Map<String, dynamic>> confirmAiCommand(String id, String sha256, {required bool approved}) =>
+      request('POST', '/api/v1/ai/confirm', body: {'id': id, 'sha256': sha256, 'approved': approved});
 
   Future<Map<String, dynamic>> sendChat(String prompt, String sessionId) => request('POST', '/api/v1/chat',
       body: {'prompt': prompt, 'async': true, if (sessionId.isNotEmpty) 'session_id': sessionId});
@@ -415,7 +482,7 @@ class HyprApiClient {
     double scale = 0.75,
     int fps = 15,
   }) async* {
-    final client = _client(pinned: true);
+    final client = _client();
     try {
       final query = <String, String>{
         'q': '$quality',
@@ -438,21 +505,15 @@ class HyprApiClient {
   }
 
   // --------------------------------------------------------------- vault
-  Future<Map<String, dynamic>> shellState() => request('GET', '/api/v1/shell/state');
-
-  /// Asks the desktop to trust this phone's public key; the user confirms the code there.
-  Future<Map<String, dynamic>> requestPairing(String name, String publicKey) =>
-      request('POST', '/api/v1/pair/request', body: {'name': name, 'public_key': publicKey});
-
-  Future<Map<String, dynamic>> pairStatus(String requestId) => request('GET', '/api/v1/pair/status', query: {'id': requestId});
+  Future<Map<String, dynamic>> shellState() => request('GET', '/api/v1/vault/state');
 
   Future<Map<String, dynamic>> vaultChallenge(String deviceId) =>
       request('POST', '/api/v1/vault/challenge', body: {'device_id': deviceId});
 
   Future<Map<String, dynamic>> unlockVault(String deviceId, String challengeId, String signature) async {
-    final res = await request('POST', '/api/v1/shell/unlock',
+    final res = await request('POST', '/api/v1/vault/unlock',
         body: {'device_id': deviceId, 'challenge_id': challengeId, 'signature': signature});
-    if (res['ok'] == true) shellToken = res['shell_token'].toString();
+    if (res['ok'] == true) shellToken = (res['vault_token'] ?? res['shell_token'] ?? '').toString();
     return res;
   }
 
@@ -464,7 +525,7 @@ class HyprApiClient {
 
   Future<void> lockVault() async {
     try {
-      await request('POST', '/api/v1/shell/lock', body: {});
+      await request('POST', '/api/v1/vault/lock', body: {});
     } catch (_) {}
     shellToken = '';
   }
@@ -484,7 +545,7 @@ class HyprApiClient {
   /// Server-sent events of a terminal: {'o': offset, 'd': base64} chunks, {'exit': code} at the end,
   /// or {'error': status} when the stream is refused. Uses its own connection (it stays open).
   Stream<Map<String, dynamic>> terminalStream(String id, int offset) async* {
-    final client = _client(pinned: true);
+    final client = _client();
     try {
       final req = await client.getUrl(
         Uri.parse('${session.baseUrl}/api/v1/term/stream').replace(queryParameters: {'id': id, 'offset': '$offset'}),

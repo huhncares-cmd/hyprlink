@@ -20,8 +20,10 @@ class MainActivity : FlutterActivity() {
     private val channelName = "dev.matjeschk.hyprlink/files"
     private val pickFileRequestCode = 9042
     private val voiceRequestCode = 9044
+    private val qrScanRequestCode = 9046
     private var pendingPickResult: MethodChannel.Result? = null
     private var pendingVoiceResult: MethodChannel.Result? = null
+    private var pendingQrResult: MethodChannel.Result? = null
     private var methodChannel: MethodChannel? = null
     private var mediaChannel: MethodChannel? = null
     private var pendingSharePayload: Map<String, Any?>? = null
@@ -93,6 +95,7 @@ class MainActivity : FlutterActivity() {
                 result.success(payload)
             }
             "getPhoneStatus" -> result.success(readPhoneStatus())
+            "getAppInfo" -> result.success(readAppInfo())
             "ringFindMyPhone" -> result.success(ringPhone())
             "notificationMirrorStatus" -> result.success(
                 mapOf(
@@ -128,6 +131,7 @@ class MainActivity : FlutterActivity() {
             }
             "pickFile" -> launchFilePicker(result)
             "voiceRecognize" -> launchVoiceRecognizer(result)
+            "scanQrCode" -> launchQrScanner(result)
             "saveToDownloads" -> {
                 val filename = call.argument<String>("filename") ?: "hyprlink_file"
                 val bytes = FileStorageHelper.extractBytes(call.argument<Any>("bytes"))
@@ -204,6 +208,36 @@ class MainActivity : FlutterActivity() {
         mapOf("battery" to -1, "charging" to false, "model" to Build.MODEL)
     }
 
+    private fun readAppInfo(): Map<String, Any> = try {
+        val pi = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            packageManager.getPackageInfo(packageName, android.content.pm.PackageManager.PackageInfoFlags.of(0))
+        } else {
+            @Suppress("DEPRECATION")
+            packageManager.getPackageInfo(packageName, 0)
+        }
+        val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pi.longVersionCode else {
+            @Suppress("DEPRECATION")
+            pi.versionCode.toLong()
+        }
+        mapOf(
+            "version_name" to (pi.versionName ?: "2.0.0"),
+            "version_code" to code,
+            "package_name" to packageName,
+            "android_release" to (Build.VERSION.RELEASE ?: ""),
+            "android_sdk" to Build.VERSION.SDK_INT,
+            "device_model" to (Build.MODEL ?: "Android"),
+        )
+    } catch (_: Exception) {
+        mapOf(
+            "version_name" to "2.0.0",
+            "version_code" to 2L,
+            "package_name" to packageName,
+            "android_release" to (Build.VERSION.RELEASE ?: ""),
+            "android_sdk" to Build.VERSION.SDK_INT,
+            "device_model" to (Build.MODEL ?: "Android"),
+        )
+    }
+
     private fun ringPhone(): Boolean = runCatching {
         val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
@@ -221,6 +255,20 @@ class MainActivity : FlutterActivity() {
             type = "*/*"
         }
         startActivityForResult(intent, pickFileRequestCode)
+    }
+
+    private fun launchQrScanner(result: MethodChannel.Result) {
+        if (pendingQrResult != null) {
+            result.error("BUSY", "QR scanner already active", null)
+            return
+        }
+        pendingQrResult = result
+        try {
+            startActivityForResult(Intent(this, QrScannerActivity::class.java), qrScanRequestCode)
+        } catch (e: Exception) {
+            pendingQrResult = null
+            result.error("UNAVAILABLE", e.message ?: "Unable to start QR scanner", null)
+        }
     }
 
     private fun launchVoiceRecognizer(result: MethodChannel.Result) {
@@ -300,6 +348,17 @@ class MainActivity : FlutterActivity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == qrScanRequestCode) {
+            val callback = pendingQrResult ?: return
+            pendingQrResult = null
+            if (resultCode == Activity.RESULT_OK) {
+                callback.success(data?.getStringExtra(QrScannerActivity.EXTRA_QR_TEXT))
+            } else {
+                val err = data?.getStringExtra(QrScannerActivity.EXTRA_ERROR)
+                if (!err.isNullOrEmpty()) callback.error("SCAN_ERROR", err, null) else callback.success(null)
+            }
+            return
+        }
         if (requestCode == voiceRequestCode) {
             val callback = pendingVoiceResult ?: return
             pendingVoiceResult = null
