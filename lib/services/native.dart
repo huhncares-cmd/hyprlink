@@ -93,6 +93,17 @@ class Native {
     }
   }
 
+  static Future<Map<String, dynamic>> appInfo() async {
+    try {
+      final res = await files.invokeMapMethod<String, dynamic>('getAppInfo');
+      return res ?? const {};
+    } on PlatformException {
+      return const {};
+    } on MissingPluginException {
+      return const {};
+    }
+  }
+
   static Future<void> ring() async {
     try {
       await files.invokeMethod<void>('ringFindMyPhone');

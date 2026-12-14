@@ -7,6 +7,7 @@ import '../services/device_key.dart';
 import '../services/hypr_api_client.dart';
 import '../services/native.dart';
 import '../theme/hypr_theme.dart';
+import '../widgets/about_sheet.dart';
 import '../widgets/ui.dart';
 
 /// Cryptographic QR-first pairing screen (Protocol v2 — zero Linux passwords, zero blind TOFU).
@@ -244,6 +245,18 @@ class _LoginScreenState extends State<LoginScreen> {
                     ]),
                   ),
                 ],
+
+                const SizedBox(height: 16),
+                Center(
+                  child: TextButton(
+                    onPressed: () => AboutSheet.show(context, api: widget.api),
+                    style: TextButton.styleFrom(
+                      foregroundColor: HyprTheme.textMuted,
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    child: const Text('About HyprLink', style: TextStyle(fontSize: 12)),
+                  ),
+                ),
               ]),
             ),
           ),

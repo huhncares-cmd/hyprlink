@@ -95,6 +95,7 @@ class MainActivity : FlutterActivity() {
                 result.success(payload)
             }
             "getPhoneStatus" -> result.success(readPhoneStatus())
+            "getAppInfo" -> result.success(readAppInfo())
             "ringFindMyPhone" -> result.success(ringPhone())
             "notificationMirrorStatus" -> result.success(
                 mapOf(
@@ -205,6 +206,36 @@ class MainActivity : FlutterActivity() {
         mapOf("battery" to level, "charging" to charging, "model" to Build.MODEL)
     } catch (_: Exception) {
         mapOf("battery" to -1, "charging" to false, "model" to Build.MODEL)
+    }
+
+    private fun readAppInfo(): Map<String, Any> = try {
+        val pi = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            packageManager.getPackageInfo(packageName, android.content.pm.PackageManager.PackageInfoFlags.of(0))
+        } else {
+            @Suppress("DEPRECATION")
+            packageManager.getPackageInfo(packageName, 0)
+        }
+        val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pi.longVersionCode else {
+            @Suppress("DEPRECATION")
+            pi.versionCode.toLong()
+        }
+        mapOf(
+            "version_name" to (pi.versionName ?: "2.0.0"),
+            "version_code" to code,
+            "package_name" to packageName,
+            "android_release" to (Build.VERSION.RELEASE ?: ""),
+            "android_sdk" to Build.VERSION.SDK_INT,
+            "device_model" to (Build.MODEL ?: "Android"),
+        )
+    } catch (_: Exception) {
+        mapOf(
+            "version_name" to "2.0.0",
+            "version_code" to 2L,
+            "package_name" to packageName,
+            "android_release" to (Build.VERSION.RELEASE ?: ""),
+            "android_sdk" to Build.VERSION.SDK_INT,
+            "device_model" to (Build.MODEL ?: "Android"),
+        )
     }
 
     private fun ringPhone(): Boolean = runCatching {
