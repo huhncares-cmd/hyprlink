@@ -64,13 +64,13 @@ Direct LAN bridge between your Android phone and your Hyprland Linux desktop. No
 sequenceDiagram
     participant Phone as HyprLink (Android)
     participant PC as hyprlink-desktop (Linux)
-    Phone->>PC: UDP :8766 HYPRLINK_DISCOVER
-    PC-->>Phone: Hostname, LAN IPs, SHA-256 TLS Fingerprint
-    Phone->>PC: HTTPS :8765 PAM Login (Cert Pinned)
-    PC-->>Phone: Signed Session Token (Android Keystore)
-    Note over Phone,PC: Sensitive tabs (Terminal, Files, Live Screen)
-    Phone->>PC: Biometric EC P-256 Challenge-Response
-    PC-->>Phone: Short-lived Vault Token
+    PC-->>Phone: Single-use QR Code (LAN URLs, pair_token, TLS SHA-256)
+    Phone->>PC: HTTPS :8765 /api/v1/pair/complete (Cert Pinned + Device/Vault PubKeys)
+    Note over Phone,PC: Confirm matching 6-digit verification code on PC
+    PC-->>Phone: device_id + Per-Device Session Token (AES-GCM Keystore)
+    Note over Phone,PC: Vault-protected modules & Strict Vault
+    Phone->>PC: Biometric Vault Key Challenge-Response
+    PC-->>Phone: Time-Limited Per-Device Vault Session
 ```
 
 ## Features
@@ -86,9 +86,9 @@ sequenceDiagram
 
 ## Security model
 
-1. **HTTPS with Certificate Pinning (TOFU)**: Every request uses TLS against the desktop's self-signed EC P-256 certificate. The SHA-256 fingerprint is pinned on first login; if your desktop's IP changes on another Wi-Fi, HyprLink roams automatically and rejects mismatched certificates.
-2. **Linux Account Login (PAM)**: Authenticates against your Linux user account and stores session tokens encrypted via Android Keystore.
-3. **Hardware-Backed Biometric Vault**: Terminal, file manager, live screen/audio, process control, and the Assistant tab are gated by a non-exportable EC P-256 key inside Android Keystore (requiring fingerprint or screen lock). Pairing must be explicitly approved on the desktop with a 6-digit verification code.
+1. **Out-of-Band QR Pairing & Strict TLS Pinning**: No Linux password is ever sent over the network and no certificate is blindly trusted. Scanning the desktop's single-use QR code (100% FLOSS CameraX + Apache-2.0 ZXing) pins the desktop's EC P-256 certificate SHA-256 fingerprint before the first request and verifies a matching 6-digit confirmation code on both screens.
+2. **Two-Key Android Keystore Architecture**: Regular connections authenticate via an independent non-biometric **Device Key**, while Vault-protected features require a separate biometric-bound **Vault Key** (`AUTH_BIOMETRIC_STRONG | AUTH_DEVICE_CREDENTIAL`) with hardware security level detection (`StrongBox` / `TEE`).
+3. **Encrypted Credential Storage & Granular Vault**: Background media and notification services store session tokens encrypted via Android Keystore (`AES-256-GCM`), never in plaintext `SharedPreferences`. Granular per-module Vault rules and the global **Strict Vault** override are enforced centrally on the desktop.
 
 ## Quick start
 
@@ -113,10 +113,11 @@ flutter pub get
 flutter build apk --release
 ```
 
-Install the resulting APK (`build/app/outputs/flutter-apk/app-release.apk`) on your phone, open **HyprLink** on the same Wi-Fi network, and sign in with your Linux account. Verify the TLS SHA-256 fingerprint shown during login against `hyprlink gui` or `hyprlink status`.
+Install the resulting APK (`build/app/outputs/flutter-apk/app-release.apk`) on your phone, open **HyprLink** on your PC (`hyprlink gui`), click **Pair Phone**, and scan the single-use QR code in the Android app.
 
 ## Android permissions
 
+- `CAMERA` — optional, requested only when scanning the desktop pairing QR code (100% FLOSS CameraX + ZXing; manual code entry works without camera permission)
 - `INTERNET`, `ACCESS_NETWORK_STATE`, `CHANGE_NETWORK_STATE` — local LAN connection, discovery, and network roaming
 - `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_CONNECTED_DEVICE`, `POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED` — desktop media notification & background clipboard sync
 - `BIND_NOTIFICATION_LISTENER_SERVICE` — mirror phone notifications, inline replies, and 2FA OTPs to the desktop

@@ -9,6 +9,87 @@ class CertificateMismatch implements Exception {
   String toString() => 'The desktop TLS certificate has changed.';
 }
 
+/// Parsed payload of a single-use `hyprlink://pair?v=2&...` QR code.
+class QrPairingPayload {
+  final int version;
+  final String pairToken;
+  final String fingerprint; // colon-separated uppercase SHA-256
+  final String hostname;
+  final List<String> urls;
+
+  const QrPairingPayload({
+    required this.version,
+    required this.pairToken,
+    required this.fingerprint,
+    required this.hostname,
+    required this.urls,
+  });
+
+  static String normalizeFingerprint(String raw) {
+    final hex = raw.replaceAll(':', '').replaceAll(' ', '').trim().toUpperCase();
+    if (hex.length != 64 || !RegExp(r'^[0-9A-F]{64}$').hasMatch(hex)) return '';
+    final parts = <String>[];
+    for (var i = 0; i < 64; i += 2) {
+      parts.add(hex.substring(i, i + 2));
+    }
+    return parts.join(':');
+  }
+
+  static QrPairingPayload? tryParse(String raw) {
+    final uri = Uri.tryParse(raw.trim());
+    if (uri == null || uri.scheme != 'hyprlink' || uri.host != 'pair') return null;
+    final ver = int.tryParse(uri.queryParameters['v'] ?? '') ?? 0;
+    final token = (uri.queryParameters['t'] ?? '').trim();
+    final fp = normalizeFingerprint(uri.queryParameters['fp'] ?? '');
+    final host = (uri.queryParameters['h'] ?? '').trim();
+    final urls = (uri.queryParameters['u'] ?? '')
+        .split(',')
+        .map((e) => e.trim())
+        .where((e) => e.startsWith('https://'))
+        .toList();
+    if (ver != 2 || token.length < 20 || fp.isEmpty || urls.isEmpty) return null;
+    return QrPairingPayload(
+      version: ver,
+      pairToken: token,
+      fingerprint: fp,
+      hostname: host,
+      urls: urls,
+    );
+  }
+}
+
+/// Pending AI shell command waiting for explicit user approval.
+class PendingCommandConfirmation {
+  final String id;
+  final String description;
+  final String command;
+  final String sha256;
+  final double expiresAt;
+
+  const PendingCommandConfirmation({
+    required this.id,
+    required this.description,
+    required this.command,
+    required this.sha256,
+    required this.expiresAt,
+  });
+
+  static PendingCommandConfirmation? fromJson(dynamic raw) {
+    if (raw is! Map) return null;
+    final id = (raw['id'] ?? '').toString();
+    final cmd = (raw['command'] ?? '').toString();
+    final sha = (raw['sha256'] ?? '').toString();
+    if (id.isEmpty || cmd.isEmpty || sha.isEmpty) return null;
+    return PendingCommandConfirmation(
+      id: id,
+      description: (raw['description'] ?? '').toString(),
+      command: cmd,
+      sha256: sha,
+      expiresAt: (raw['expires_at'] is num) ? (raw['expires_at'] as num).toDouble() : 0,
+    );
+  }
+}
+
 class DiscoveredHost {
   final String ip;
   final String baseUrl;
@@ -116,6 +197,7 @@ class HyprAiState {
   final bool screenContext;
   final bool attachScreenshot;
   final bool systemActions;
+  final bool memoryWrites;
   final bool busy;
   final List<ChatMessageItem> history;
   final Map<String, List<Map<String, String>>> models;
@@ -127,9 +209,10 @@ class HyprAiState {
     this.provider = 'openai_oauth',
     this.model = '',
     this.providerModels = const {},
-    this.screenContext = true,
+    this.screenContext = false,
     this.attachScreenshot = false,
     this.systemActions = false,
+    this.memoryWrites = false,
     this.busy = false,
     this.history = const [],
     this.models = const {},
@@ -145,6 +228,7 @@ class HyprAiState {
         screenContext: screenContext,
         attachScreenshot: attachScreenshot,
         systemActions: systemActions,
+        memoryWrites: memoryWrites,
         busy: busy ?? this.busy,
         history: history,
         models: models,
@@ -176,9 +260,10 @@ class HyprAiState {
       providerModels: (cfg['provider_models'] is Map)
           ? (cfg['provider_models'] as Map).map((k, v) => MapEntry(k.toString(), v.toString()))
           : const {},
-      screenContext: cfg['screen_context'] != false,
+      screenContext: cfg['screen_context'] == true,
       attachScreenshot: cfg['attach_screenshot'] == true,
       systemActions: cfg['system_actions'] == true,
+      memoryWrites: cfg['memory_writes'] == true,
       busy: data['busy'] == true,
       history: jsonMaps(data['history']).map(ChatMessageItem.fromJson).toList(),
       models: models,

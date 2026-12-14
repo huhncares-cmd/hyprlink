@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-/// Thrown when the prompt fails or the device key became invalid.
+/// Thrown when the biometric prompt fails or a keystore key became invalid.
 class DeviceKeyException implements Exception {
   final String message;
   final bool invalidated;
@@ -13,32 +13,79 @@ class DeviceKeyException implements Exception {
 }
 
 class DeviceKeyStatus {
-  /// Fingerprint or screen lock is set up, so a protected key can be used.
+  /// Fingerprint or screen lock is set up, so a biometric Vault Key can be used.
   final bool available;
 
-  /// A key exists and the desktop approved it (device id stored).
+  /// Both Device Key and Vault Key exist and the desktop approved this device.
   final bool paired;
 
-  const DeviceKeyStatus({this.available = false, this.paired = false});
+  final bool hasDeviceKey;
+  final bool hasVaultKey;
+
+  /// Detected Android Keystore security level: 'strongbox', 'trusted_environment', 'software', or 'unknown'.
+  final String deviceKeyHw;
+  final String vaultKeyHw;
+
+  const DeviceKeyStatus({
+    this.available = false,
+    this.paired = false,
+    this.hasDeviceKey = false,
+    this.hasVaultKey = false,
+    this.deviceKeyHw = 'unknown',
+    this.vaultKeyHw = 'unknown',
+  });
+
+  String get securityBadge {
+    switch (vaultKeyHw) {
+      case 'strongbox':
+        return 'StrongBox Hardware Key';
+      case 'trusted_environment':
+      case 'tee':
+        return 'TEE Hardware Key';
+      case 'software':
+        return 'Software Keystore';
+      default:
+        return '';
+    }
+  }
 }
 
-/// Hardware-backed EC P-256 key in the Android Keystore that unlocks the desktop vault.
-///
-/// The private key never leaves the phone and signs only after fingerprint / screen lock.
-/// The desktop learns the public key during pairing and verifies signatures over random
-/// challenges, so no password, SSH key or shared secret is involved.
+class GeneratedKeyPairSet {
+  final String devicePublicKey;
+  final String vaultPublicKey;
+  final String deviceKeyHw;
+  final String vaultKeyHw;
+
+  const GeneratedKeyPairSet({
+    required this.devicePublicKey,
+    required this.vaultPublicKey,
+    required this.deviceKeyHw,
+    required this.vaultKeyHw,
+  });
+}
+
+/// Two-key Android Keystore bridge for HyprLink:
+/// * Device Key — EC P-256 non-biometric key authenticating regular connections & reconnects.
+/// * Vault Key  — Separate EC P-256 key strictly bound to BiometricPrompt for Vault unlocks.
 class DeviceKey {
   DeviceKey._();
 
   static const MethodChannel _channel = MethodChannel('dev.matjeschk.hyprlink/vault');
 
-  /// Bumped whenever pairing changes, so every vault gate refreshes.
+  /// Bumped whenever pairing changes so every Vault gate refreshes.
   static final ValueNotifier<int> changes = ValueNotifier<int>(0);
 
   static Future<DeviceKeyStatus> status() async {
     try {
       final res = await _channel.invokeMapMethod<String, dynamic>('status');
-      return DeviceKeyStatus(available: res?['available'] == true, paired: res?['paired'] == true);
+      return DeviceKeyStatus(
+        available: res?['available'] == true,
+        paired: res?['paired'] == true,
+        hasDeviceKey: res?['hasDeviceKey'] == true,
+        hasVaultKey: res?['hasVaultKey'] == true,
+        deviceKeyHw: (res?['deviceKeyHw'] ?? 'unknown').toString(),
+        vaultKeyHw: (res?['vaultKeyHw'] ?? 'unknown').toString(),
+      );
     } on PlatformException {
       return const DeviceKeyStatus();
     } on MissingPluginException {
@@ -59,19 +106,35 @@ class DeviceKey {
     changes.value++;
   }
 
-  /// Creates a new key pair (dropping any old one) and returns the public key, base64 SPKI.
-  static Future<String> createKey() async {
+  /// Generates independent Device Key and Biometric Vault Key pairs in Android Keystore.
+  static Future<GeneratedKeyPairSet> createKeyPairSet() async {
     try {
-      return await _channel.invokeMethod<String>('createKey') ?? '';
+      final res = await _channel.invokeMapMethod<String, dynamic>('createKeyPairSet');
+      if (res == null) throw const DeviceKeyException('Keystore failed to generate keys.');
+      return GeneratedKeyPairSet(
+        devicePublicKey: (res['device_public_key'] ?? '').toString(),
+        vaultPublicKey: (res['vault_public_key'] ?? '').toString(),
+        deviceKeyHw: (res['device_key_hw'] ?? 'unknown').toString(),
+        vaultKeyHw: (res['vault_key_hw'] ?? 'unknown').toString(),
+      );
     } on PlatformException catch (e) {
       throw _map(e);
     }
   }
 
-  /// Signs the challenge after the system prompt. Returns null when the user cancelled.
-  static Future<String?> sign(String nonce) async {
+  /// Signs a device-auth challenge with the non-biometric Device Key.
+  static Future<String> signDevice(String nonce) async {
     try {
-      return await _channel.invokeMethod<String>('sign', {'nonce': nonce});
+      return await _channel.invokeMethod<String>('signDevice', {'nonce': nonce}) ?? '';
+    } on PlatformException catch (e) {
+      throw _map(e);
+    }
+  }
+
+  /// Signs a Vault challenge with the biometric-bound Vault Key. Returns null if cancelled.
+  static Future<String?> signVault(String nonce) async {
+    try {
+      return await _channel.invokeMethod<String>('signVault', {'nonce': nonce});
     } on PlatformException catch (e) {
       if (e.code == 'CANCELLED') return null;
       throw _map(e);
@@ -89,7 +152,7 @@ class DeviceKey {
 
   static DeviceKeyException _map(PlatformException e) {
     if (e.code == 'INVALIDATED' || e.code == 'NOT_PAIRED') {
-      return const DeviceKeyException('Device key is no longer valid — please pair again.', invalidated: true);
+      return const DeviceKeyException('Device key is no longer valid — please pair again via QR.', invalidated: true);
     }
     return DeviceKeyException(e.message ?? 'Fingerprint / screen lock unavailable');
   }

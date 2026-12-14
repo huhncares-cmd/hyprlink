@@ -143,22 +143,25 @@ class PcTabState extends State<PcTab> {
     return ListenableBuilder(
       listenable: s,
       builder: (context, _) {
+        final lockedPc = <String>[
+          if (s.moduleVaultLocked('terminal')) 'Terminal',
+          if (s.moduleVaultLocked('quick_actions')) 'Quick Actions',
+          if (s.moduleVaultLocked('screen')) 'Live Screen',
+          if (s.moduleVaultLocked('windows')) 'Windows',
+          if (s.moduleVaultLocked('scrcpy')) 'Phone Mirror',
+          if (s.moduleVaultLocked('notifications')) 'Notifications',
+        ];
         final cards = <Widget>[
-          if (s.moduleEnabled('terminal'))
+          if (lockedPc.isNotEmpty)
             VaultGate(
               state: s,
               purpose: s.strictLocked
-                  ? 'Strict 2FA Vault is enabled — unlock to access terminal, quick actions, windows & phone mirror.'
-                  : 'Shell access and process management require biometric vault unlock.',
-              child: _shell(),
-            )
-          else if (s.strictLocked && (s.moduleEnabled('quick_actions') || s.moduleEnabled('windows') || s.moduleEnabled('scrcpy')))
-            VaultGate(
-              state: s,
-              purpose: 'Strict 2FA Vault is enabled — unlock to access quick actions, windows & phone mirror.',
+                  ? 'Strict Vault is enabled on desktop — unlock to access all PC features.'
+                  : 'Vault protection is enabled on desktop for: ${lockedPc.join(', ')}.',
               child: const SizedBox.shrink(),
             ),
-          if (!s.strictLocked && s.moduleEnabled('quick_actions'))
+          if (s.moduleEnabled('terminal') && !s.moduleVaultLocked('terminal')) _shell(),
+          if (s.moduleEnabled('quick_actions') && !s.moduleVaultLocked('quick_actions'))
             Section(
               icon: Icons.bolt_rounded,
               tint: HyprTheme.warning,
@@ -190,10 +193,12 @@ class PcTabState extends State<PcTab> {
                   ),
               ]),
             ),
-          if (s.moduleEnabled('notifications') || (!s.strictLocked && s.moduleEnabled('scrcpy'))) _phoneToDesktopSection(),
-          if (s.moduleEnabled('screen')) _liveView(),
-          if (!s.strictLocked && s.moduleEnabled('windows')) _windowsSection(),
-          if (!s.strictLocked && s.moduleEnabled('windows') && _system.isNotEmpty)
+          if ((s.moduleEnabled('notifications') && !s.moduleVaultLocked('notifications')) ||
+              (s.moduleEnabled('scrcpy') && !s.moduleVaultLocked('scrcpy')))
+            _phoneToDesktopSection(),
+          if (s.moduleEnabled('screen') && !s.moduleVaultLocked('screen')) _liveView(),
+          if (s.moduleEnabled('windows') && !s.moduleVaultLocked('windows')) _windowsSection(),
+          if (s.moduleEnabled('windows') && !s.moduleVaultLocked('windows') && _system.isNotEmpty)
             Section(
               icon: Icons.memory_rounded,
               tint: HyprTheme.success,
@@ -232,8 +237,9 @@ class PcTabState extends State<PcTab> {
   }
 
   Widget _phoneToDesktopSection() {
-    final showNotif = s.moduleEnabled('notifications');
-    final showScrcpy = s.moduleEnabled('scrcpy') && !s.strictLocked;
+    final showNotif = s.moduleEnabled('notifications') && !s.moduleVaultLocked('notifications');
+    final showScrcpy = s.moduleEnabled('scrcpy') && !s.moduleVaultLocked('scrcpy');
+    if (!showNotif && !showScrcpy) return const SizedBox.shrink();
     return Section(
       icon: Icons.phonelink_ring_rounded,
       tint: HyprTheme.accentCyan,

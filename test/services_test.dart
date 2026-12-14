@@ -66,9 +66,42 @@ void main() {
       expect(state.provider, 'gemini');
       expect(state.model, 'gemini-2.5-pro');
       expect(state.screenContext, isFalse);
+      expect(state.memoryWrites, isFalse);
       expect(state.sessions, hasLength(1));
       expect(state.history.single.isUser, isTrue);
       expect(state.history.single.steps.single.title, 'Run command');
+    });
+  });
+
+  group('QR pairing payload & AI command confirmation parsing', () {
+    test('parses valid v2 QR URI and rejects malformed or unpinned URIs', () {
+      const fp64 = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+      const uri = 'hyprlink://pair?v=2&t=abcdefghijklmnopqrstuvwxyz1234&fp=$fp64&h=archbox&u=https%3A%2F%2F192.168.1.20%3A8765';
+      final parsed = QrPairingPayload.tryParse(uri);
+      expect(parsed, isNotNull);
+      expect(parsed!.version, 2);
+      expect(parsed.hostname, 'archbox');
+      expect(parsed.urls, ['https://192.168.1.20:8765']);
+      expect(parsed.fingerprint.split(':'), hasLength(32));
+
+      // Rejects missing/short fingerprint, non-https URLs, wrong version
+      expect(QrPairingPayload.tryParse('hyprlink://pair?v=1&t=abcdefghijklmnopqrstuvwxyz1234&fp=$fp64&u=https://1.2.3.4:8765'), isNull);
+      expect(QrPairingPayload.tryParse('hyprlink://pair?v=2&t=short&fp=$fp64&u=https://1.2.3.4:8765'), isNull);
+      expect(QrPairingPayload.tryParse('hyprlink://pair?v=2&t=abcdefghijklmnopqrstuvwxyz1234&fp=bad&u=https://1.2.3.4:8765'), isNull);
+      expect(QrPairingPayload.tryParse('hyprlink://pair?v=2&t=abcdefghijklmnopqrstuvwxyz1234&fp=$fp64&u=http://1.2.3.4:8765'), isNull);
+    });
+
+    test('parses pending AI command confirmation safely', () {
+      final p = PendingCommandConfirmation.fromJson({
+        'id': 'req123',
+        'description': 'Check kernel',
+        'command': 'uname -a',
+        'sha256': 'deadbeef',
+        'expires_at': 1234567890,
+      });
+      expect(p, isNotNull);
+      expect(p!.command, 'uname -a');
+      expect(PendingCommandConfirmation.fromJson({'id': 'only-id'}), isNull);
     });
   });
 }

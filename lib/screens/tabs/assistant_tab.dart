@@ -56,11 +56,11 @@ class _AssistantTabState extends State<AssistantTab> {
     return ListenableBuilder(
       listenable: s,
       builder: (context, _) {
-        if (!s.vaultOpen) {
+        if (s.moduleVaultLocked('ai')) {
           return ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
             VaultGate(
               state: s,
-              purpose: 'The assistant can see your screen and run commands — chats and memory are protected by the biometric vault.',
+              purpose: 'AI Assistant chats, memory and tool confirmations are protected by the Vault policy on your PC.',
               child: const SizedBox.shrink(),
             ),
           ]);
@@ -92,6 +92,7 @@ class _AssistantTabState extends State<AssistantTab> {
                 ),
               ]),
             ),
+          if (s.pendingConfirmation != null) _commandConfirmCard(s.pendingConfirmation!),
           _composer(ai),
         ]);
       },
@@ -264,8 +265,66 @@ class _AssistantTabState extends State<AssistantTab> {
     );
   }
 
+  Widget _commandConfirmCard(PendingCommandConfirmation pend) {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: HyprTheme.warning.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: HyprTheme.warning.withValues(alpha: 0.55)),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Icon(Icons.terminal_rounded, size: 18, color: HyprTheme.warning),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              pend.description.isNotEmpty ? 'Confirm: ${pend.description}' : 'Confirm Shell Command',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: HyprTheme.textPrimary),
+            ),
+          ),
+        ]),
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: HyprTheme.bgBase,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: HyprTheme.borderSubtle),
+          ),
+          child: SelectableText(
+            '\$ ${pend.command}',
+            style: TextStyle(fontFamily: 'monospace', fontSize: 12, color: HyprTheme.textPrimary),
+          ),
+        ),
+        const SizedBox(height: 10),
+        Row(children: [
+          Expanded(
+            child: OutlinedButton.icon(
+              onPressed: () => s.confirmAiCommand(false),
+              style: OutlinedButton.styleFrom(foregroundColor: HyprTheme.danger),
+              icon: const Icon(Icons.close_rounded, size: 18),
+              label: const Text('Reject'),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: FilledButton.icon(
+              onPressed: () => s.confirmAiCommand(true),
+              icon: const Icon(Icons.check_rounded, size: 18),
+              label: const Text('Run Command'),
+            ),
+          ),
+        ]),
+      ]),
+    );
+  }
+
   Widget _composer(HyprAiState ai) {
-    void toggle(String key, bool v) => s.updateConfig({key: v, if (key == 'attach_screenshot' && v) 'screen_context': true});
+    void desktopOnlyHint() => toast(context, 'Manage AI permissions in Desktop Settings');
     return SafeArea(
       top: false,
       child: Container(
@@ -353,25 +412,34 @@ class _AssistantTabState extends State<AssistantTab> {
                   label: 'Context',
                   icon: Icons.monitor_rounded,
                   selected: ai.screenContext,
-                  onChanged: (v) => toggle('screen_context', v),
+                  onChanged: (_) => desktopOnlyHint(),
                 ),
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 5),
               Expanded(
                 child: OptionChip(
                   label: 'Screen',
                   icon: Icons.image_outlined,
                   selected: ai.screenContext && ai.attachScreenshot,
-                  onChanged: (v) => toggle('attach_screenshot', v),
+                  onChanged: (_) => desktopOnlyHint(),
                 ),
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 5),
               Expanded(
                 child: OptionChip(
                   label: 'Shell',
                   icon: Icons.terminal_rounded,
                   selected: ai.systemActions,
-                  onChanged: (v) => toggle('system_actions', v),
+                  onChanged: (_) => desktopOnlyHint(),
+                ),
+              ),
+              const SizedBox(width: 5),
+              Expanded(
+                child: OptionChip(
+                  label: 'Mem',
+                  icon: Icons.psychology_outlined,
+                  selected: ai.memoryWrites,
+                  onChanged: (_) => desktopOnlyHint(),
                 ),
               ),
             ]),

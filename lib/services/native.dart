@@ -158,6 +158,19 @@ class Native {
     }
   }
 
+  /// Launches the 100% FLOSS CameraX + ZXing QR scanner and returns the scanned URI.
+  static Future<String?> scanQrCode() async {
+    try {
+      final raw = await files.invokeMethod<String>('scanQrCode');
+      return (raw != null && raw.trim().isNotEmpty) ? raw.trim() : null;
+    } on PlatformException catch (e) {
+      if (e.code == 'SCAN_ERROR') rethrow;
+      return null;
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
   /// Starts streaming live PipeWire desktop audio into Android's low-latency AudioTrack.
   static Future<bool> startDesktopAudio({
     required String baseUrl,

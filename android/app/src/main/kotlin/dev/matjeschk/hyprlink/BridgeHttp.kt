@@ -5,12 +5,13 @@ import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
 import javax.net.ssl.X509TrustManager
 
-/** Minimal HTTP client for native code talking to hyprlink-desktop (optionally TLS-pinned). */
+/** Strictly TLS-pinned HTTP client for native Android background services talking to hyprlink-desktop. */
 class BridgeHttp(private val baseUrl: String, private val token: String, private val pinSha256: String) {
     class HttpError(val code: Int) : Exception("HTTP $code")
 
@@ -18,12 +19,15 @@ class BridgeHttp(private val baseUrl: String, private val token: String, private
         val trustPinned = object : X509TrustManager {
             override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
             override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) =
-                throw java.security.cert.CertificateException("client certs unsupported")
+                throw CertificateException("client certs unsupported")
 
             override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
-                val leaf = chain?.firstOrNull() ?: throw java.security.cert.CertificateException("empty chain")
+                if (pinSha256.isEmpty()) {
+                    throw CertificateException("missing pinned certificate fingerprint")
+                }
+                val leaf = chain?.firstOrNull() ?: throw CertificateException("empty chain")
                 if (!fingerprint(leaf.encoded).equals(pinSha256, ignoreCase = true)) {
-                    throw java.security.cert.CertificateException("certificate pin mismatch")
+                    throw CertificateException("certificate pin mismatch")
                 }
             }
         }
@@ -32,13 +36,18 @@ class BridgeHttp(private val baseUrl: String, private val token: String, private
 
     private fun open(path: String, readTimeoutMs: Int, extraHeaders: Map<String, String> = emptyMap()): HttpURLConnection {
         val conn = URL(baseUrl.trimEnd('/') + path).openConnection() as HttpURLConnection
-        if (conn is HttpsURLConnection && pinSha256.isNotEmpty()) {
+        if (conn is HttpsURLConnection) {
+            if (pinSha256.isEmpty()) {
+                throw CertificateException("Refusing unpinned HTTPS connection")
+            }
             conn.sslSocketFactory = sslFactory
             conn.hostnameVerifier = javax.net.ssl.HostnameVerifier { _, _ -> true } // identity = pinned cert
         }
         conn.connectTimeout = 6000
         conn.readTimeout = readTimeoutMs
-        conn.setRequestProperty("Authorization", "Bearer $token")
+        if (token.isNotEmpty()) {
+            conn.setRequestProperty("Authorization", "Bearer $token")
+        }
         conn.setRequestProperty("Accept", "application/json")
         for ((k, v) in extraHeaders) {
             if (v.isNotEmpty()) conn.setRequestProperty(k, v)

@@ -142,12 +142,12 @@ class PhoneNotificationListener : NotificationListenerService() {
 
     private fun readBridgeCreds(): Triple<String, String, List<String>>? {
         val prefs = getSharedPreferences(DesktopMediaService.PREFS, Context.MODE_PRIVATE)
-        val token = prefs.getString(DesktopMediaService.KEY_TOKEN, "").orEmpty()
+        val token = DesktopMediaService.readToken(this)
         val pin = prefs.getString(DesktopMediaService.KEY_PIN, "").orEmpty()
         val primary = prefs.getString(DesktopMediaService.KEY_BASE_URL, "").orEmpty()
         val known = prefs.getString(DesktopMediaService.KEY_KNOWN_URLS, "").orEmpty()
             .split("\n").map { it.trim() }.filter { it.isNotEmpty() }
-        if (token.isEmpty()) return null
+        if (token.isEmpty() || pin.isEmpty()) return null
         val urls = (listOf(primary) + known).filter { it.isNotEmpty() }.distinct()
         if (urls.isEmpty()) return null
         return Triple(token, pin, urls)
@@ -159,6 +159,15 @@ class PhoneNotificationListener : NotificationListenerService() {
             try {
                 BridgeHttp(url, token, pin).postJson("/api/v1/phone/notification", payload)
                 return url
+            } catch (e: BridgeHttp.HttpError) {
+                if (e.code == 401) {
+                    DesktopMediaService.clearToken(this)
+                    return null
+                }
+                if (e.code == 403) {
+                    // Vault locked or notifications disabled on desktop
+                    return null
+                }
             } catch (_: Exception) {
                 continue
             }
