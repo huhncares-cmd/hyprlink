@@ -22,6 +22,7 @@ object DesktopAudioPlayer {
 
     fun isPlaying(): Boolean = running.get()
 
+    @Synchronized
     fun start(
         baseUrl: String,
         token: String,
@@ -119,6 +120,7 @@ object DesktopAudioPlayer {
         return true
     }
 
+    @Synchronized
     fun stop() {
         running.set(false)
         val conn = activeConn

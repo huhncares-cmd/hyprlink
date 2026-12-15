@@ -70,7 +70,8 @@ class _LiveScreenState extends State<LiveScreen> {
         Native.stopDesktopAudio();
         _audioOn = false;
       }
-      Navigator.of(context).maybePop();
+      setState(() => _frame = null);
+      Navigator.of(context).popUntil((route) => route.isFirst);
     }
   }
 
@@ -378,7 +379,9 @@ class _LiveScreenState extends State<LiveScreen> {
             width: 38,
             child: Listener(
               behavior: HitTestBehavior.opaque,
+              onPointerDown: (_) => _scheduleHide(),
               onPointerMove: (e) {
+                _scheduleHide();
                 _scrollY += -e.delta.dy * 0.55;
                 _flushScroll();
               },

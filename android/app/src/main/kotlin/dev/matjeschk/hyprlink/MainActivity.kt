@@ -170,14 +170,16 @@ class MainActivity : FlutterActivity() {
                 val shellToken = call.argument<String>("shell_token").orEmpty()
                 val rate = call.argument<Int>("rate") ?: 48000
                 Thread({
-                    val ok = DesktopAudioPlayer.start(
-                        baseUrl = baseUrl,
-                        token = token,
-                        pinSha256 = pin,
-                        shellToken = shellToken,
-                        rate = rate,
-                    )
-                    runOnUiThread { result.success(ok) }
+                    val ok = runCatching {
+                        DesktopAudioPlayer.start(
+                            baseUrl = baseUrl,
+                            token = token,
+                            pinSha256 = pin,
+                            shellToken = shellToken,
+                            rate = rate,
+                        )
+                    }.getOrDefault(false)
+                    runOnUiThread { runCatching { result.success(ok) } }
                 }, "HyprLink-AudioStart").apply {
                     isDaemon = true
                     start()
@@ -240,7 +242,7 @@ class MainActivity : FlutterActivity() {
             pi.versionCode.toLong()
         }
         mapOf(
-            "version_name" to (pi.versionName ?: "2.1.0"),
+            "version_name" to (pi.versionName ?: "2.1.1"),
             "version_code" to code,
             "package_name" to packageName,
             "android_release" to (Build.VERSION.RELEASE ?: ""),
@@ -249,8 +251,8 @@ class MainActivity : FlutterActivity() {
         )
     } catch (_: Exception) {
         mapOf(
-            "version_name" to "2.1.0",
-            "version_code" to 5L,
+            "version_name" to "2.1.1",
+            "version_code" to 6L,
             "package_name" to packageName,
             "android_release" to (Build.VERSION.RELEASE ?: ""),
             "android_sdk" to Build.VERSION.SDK_INT,

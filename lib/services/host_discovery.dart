@@ -61,8 +61,15 @@ class HostDiscovery {
   static String normalizeBaseUrl(String raw) {
     var url = raw.trim();
     if (url.isEmpty) return '';
-    url = url.replaceFirst(RegExp(r'^https?://', caseSensitive: false), 'https://');
-    if (!url.startsWith('https://')) url = 'https://$url';
+    // Support bare unbracketed IPv6 literals (e.g. "fd00::1" or "fe80::1%wlan0")
+    if (!url.contains('://') && !url.startsWith('[') && ':'.allMatches(url).length >= 2) {
+      final cleanIp = url.split('%').first.trim();
+      if (cleanIp.isEmpty) return '';
+      url = 'https://[$cleanIp]';
+    } else {
+      url = url.replaceFirst(RegExp(r'^https?://', caseSensitive: false), 'https://');
+      if (!url.startsWith('https://')) url = 'https://$url';
+    }
     final uri = Uri.tryParse(url);
     if (uri == null || uri.host.isEmpty) return '';
     final host = uri.host.split('%').first.trim();
