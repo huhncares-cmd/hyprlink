@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import '../models/hypr_models.dart';
 import '../theme/hypr_theme.dart';
@@ -10,6 +11,51 @@ import 'sha256.dart';
 class HostDiscovery {
   static const serviceName = 'quickshell-ai-mobile-bridge';
   static const discoveryMagic = 'HYPRLINK_DISCOVER';
+  static const int _maxHealthBytes = 16 * 1024;
+  static const int _maxIpsPerResponse = 8;
+
+  static final RegExp _ipv4Re = RegExp(r'^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$');
+
+  /// Returns true only for local/private LAN IP literals (RFC1918, CGNAT, link-local, IPv6 ULA/link-local).
+  static bool isAllowedLanIp(String raw) {
+    final ip = raw.trim().split('%').first;
+    if (ip.isEmpty || ip.length > 64) return false;
+    final m = _ipv4Re.firstMatch(ip);
+    if (m != null) {
+      final a = int.tryParse(m.group(1)!) ?? -1;
+      final b = int.tryParse(m.group(2)!) ?? -1;
+      final c = int.tryParse(m.group(3)!) ?? -1;
+      final d = int.tryParse(m.group(4)!) ?? -1;
+      if (a < 0 || a > 255 || b < 0 || b > 255 || c < 0 || c > 255 || d < 0 || d > 255) return false;
+      return a == 10 ||
+          (a == 172 && b >= 16 && b <= 31) ||
+          (a == 192 && b == 168) ||
+          (a == 100 && b >= 64 && b <= 127) ||
+          (a == 169 && b == 254);
+    }
+    if (ip.contains(':')) {
+      final lower = ip.toLowerCase();
+      if (!RegExp(r'^[0-9a-f:]+$').hasMatch(lower)) return false;
+      final first = lower.split(':').first;
+      if (first.isNotEmpty && first.length <= 4) {
+        final v = int.tryParse(first, radix: 16);
+        if (v == null) return false;
+        return (v & 0xFE00) == 0xFC00 || (v & 0xFFC0) == 0xFE80;
+      }
+    }
+    return false;
+  }
+
+  static Future<String> _readLimitedUtf8(HttpClientResponse resp, int maxBytes, Duration timeout) async {
+    final builder = BytesBuilder(copy: false);
+    await for (final chunk in resp.timeout(timeout)) {
+      if (builder.length + chunk.length > maxBytes) {
+        throw const HttpException('Health response too large');
+      }
+      builder.add(chunk);
+    }
+    return utf8.decode(builder.takeBytes(), allowMalformed: false);
+  }
 
   static String normalizeBaseUrl(String raw) {
     var url = raw.trim();
@@ -42,17 +88,26 @@ class HostDiscovery {
     final sw = Stopwatch()..start();
     try {
       final req = await client.getUrl(Uri.parse('$url/api/v1/health')).timeout(timeout);
+      req.followRedirects = false;
       final resp = await req.close().timeout(timeout);
-      final data = jsonDecode(await resp.transform(utf8.decoder).join().timeout(timeout));
+      if (resp.statusCode != 200) {
+        await resp.drain<void>();
+        return null;
+      }
+      final data = jsonDecode(await _readLimitedUtf8(resp, _maxHealthBytes, timeout));
       if (data is! Map || data['service'] != serviceName) return null;
 
-      final port = (data['port'] as num?)?.toInt() ?? Uri.parse(url).port;
+      final rawPort = (data['port'] as num?)?.toInt() ?? Uri.parse(url).port;
+      final port = (rawPort >= 1 && rawPort <= 65535) ? rawPort : Uri.parse(url).port;
       final extraIps = (data['ips'] is List)
-          ? (data['ips'] as List).map((e) => e.toString().trim()).where((s) => s.isNotEmpty)
+          ? (data['ips'] as List)
+              .map((e) => e.toString().trim())
+              .where((s) => s.isNotEmpty && isAllowedLanIp(s))
+              .take(_maxIpsPerResponse)
           : const <String>[];
       final allUrls = <String>{
         url,
-        for (final ip in extraIps) normalizeBaseUrl('$ip:$port'),
+        for (final ip in extraIps) normalizeBaseUrl(ip.contains(':') ? '[$ip]:$port' : '$ip:$port'),
       }..remove('');
 
       return DiscoveredHost(
@@ -89,16 +144,25 @@ class HostDiscovery {
       final sub = sock.listen((event) {
         if (event != RawSocketEvent.read) return;
         final dg = sock?.receive();
-        if (dg == null) return;
+        if (dg == null || dg.data.length > 2048) return;
         try {
           final data = jsonDecode(utf8.decode(dg.data));
           if (data is! Map || data['service'] != serviceName) return;
           final port = (data['port'] as num?)?.toInt() ?? HyprTheme.defaultPort;
-          urls.add(normalizeBaseUrl('${dg.address.address}:$port'));
+          if (port < 1 || port > 65535) return;
+          final senderIp = dg.address.address;
+          if (isAllowedLanIp(senderIp)) {
+            urls.add(normalizeBaseUrl('$senderIp:$port'));
+          }
           if (data['ips'] is List) {
+            var count = 0;
             for (final ip in data['ips'] as List) {
+              if (count >= _maxIpsPerResponse) break;
               final s = ip.toString().trim();
-              if (s.isNotEmpty) urls.add(normalizeBaseUrl('$s:$port'));
+              if (s.isNotEmpty && isAllowedLanIp(s)) {
+                urls.add(normalizeBaseUrl(s.contains(':') ? '[$s]:$port' : '$s:$port'));
+                count++;
+              }
             }
           }
         } catch (_) {}

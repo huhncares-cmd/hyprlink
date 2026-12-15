@@ -14,12 +14,28 @@ import 'package:hyprlink/services/sha256.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  group('HostDiscovery.normalizeBaseUrl', () {
+  group('HostDiscovery.normalizeBaseUrl & LAN IP filter', () {
     test('normalizes bare IPs, http URLs, trailing slashes, and api paths', () {
       expect(HostDiscovery.normalizeBaseUrl('192.168.1.20'), 'https://192.168.1.20:8765');
       expect(HostDiscovery.normalizeBaseUrl('http://10.0.0.5:9000/'), 'https://10.0.0.5:9000');
       expect(HostDiscovery.normalizeBaseUrl('https://host.local:8765/api/v1'), 'https://host.local:8765');
       expect(HostDiscovery.normalizeBaseUrl('   '), '');
+    });
+
+    test('accepts only private/local LAN IP literals and rejects public or loopback addresses', () {
+      expect(HostDiscovery.isAllowedLanIp('192.168.1.50'), isTrue);
+      expect(HostDiscovery.isAllowedLanIp('10.0.0.5'), isTrue);
+      expect(HostDiscovery.isAllowedLanIp('172.16.0.1'), isTrue);
+      expect(HostDiscovery.isAllowedLanIp('100.64.10.2'), isTrue);
+      expect(HostDiscovery.isAllowedLanIp('169.254.1.2'), isTrue);
+      expect(HostDiscovery.isAllowedLanIp('fe80::1'), isTrue);
+      expect(HostDiscovery.isAllowedLanIp('fd12:3456::1'), isTrue);
+
+      expect(HostDiscovery.isAllowedLanIp('8.8.8.8'), isFalse);
+      expect(HostDiscovery.isAllowedLanIp('127.0.0.1'), isFalse);
+      expect(HostDiscovery.isAllowedLanIp('172.32.0.1'), isFalse);
+      expect(HostDiscovery.isAllowedLanIp('evil.example.com'), isFalse);
+      expect(HostDiscovery.isAllowedLanIp(''), isFalse);
     });
   });
 
@@ -274,9 +290,35 @@ void main() {
       expect(state.showFilesTab, isTrue);
       expect(state.showControlTab, isFalse);
     });
+
+    test('parses has_theme_toggle & allow_local_only_notifications capabilities and handles first clipboard seq=1', () {
+      final api = HyprApiClient(const StoredSession());
+      final state = AppState(api, onSessionLost: () {});
+      addTearDown(state.dispose);
+
+      expect(state.hasThemeToggle, isFalse);
+      expect(state.allowLocalOnlyNotifications, isFalse);
+
+      state.applyCapabilitiesForTest({
+        'capabilities': {
+          'ai': true,
+          'strict_vault': false,
+          'has_theme_toggle': true,
+          'allow_local_only_notifications': true,
+        },
+      });
+      expect(state.hasThemeToggle, isTrue);
+      expect(state.allowLocalOnlyNotifications, isTrue);
+
+      // Baseline poll at seq=0 must NOT drop the desktop's first copy at seq=1
+      state.handleRemoteClipboardForTest({'seq': 0, 'kind': 'text', 'text': '', 'source': 'desktop'});
+      state.handleRemoteClipboardForTest({'seq': 1, 'kind': 'text', 'text': 'first copy', 'source': 'desktop'});
+      // Calling again with seq=1 is idempotent (no duplicate crash)
+      state.handleRemoteClipboardForTest({'seq': 1, 'kind': 'text', 'text': 'first copy', 'source': 'desktop'});
+    });
   });
 
-  group('HyprApiClient logout everywhere & TLS-pinned pairing', () {
+  group('HyprApiClient logout everywhere, strict pinned HTTPS & TLS-pinned pairing', () {
     HttpOverrides? prevOverrides;
     setUp(() {
       prevOverrides = HttpOverrides.current;
@@ -286,9 +328,63 @@ void main() {
       HttpOverrides.global = prevOverrides;
     });
 
-    test('logout forwards everywhere flag accurately and wipes local tokens', () async {
+    Future<({SecurityContext ctx, Uint8List certDer, String certFp, Directory tmp})> createEphemeralTls() async {
+      final tmp = await Directory.systemTemp.createTemp('hyprlink_dart_tls_');
+      final certFile = '${tmp.path}/cert.pem';
+      final keyFile = '${tmp.path}/key.pem';
+      final gen = await Process.run('openssl', [
+        'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1',
+        '-nodes', '-days', '1', '-subj', '/CN=localhost',
+        '-keyout', keyFile, '-out', certFile,
+      ]);
+      expect(gen.exitCode, 0);
+      final derRes = await Process.run('openssl', ['x509', '-in', certFile, '-outform', 'DER'], stdoutEncoding: null);
+      expect(derRes.exitCode, 0);
+      final certDer = Uint8List.fromList(derRes.stdout as List<int>);
+      final certFp = sha256Fingerprint(certDer);
+      final ctx = SecurityContext()
+        ..useCertificateChain(certFile)
+        ..usePrivateKey(keyFile);
+      return (ctx: ctx, certDer: certDer, certFp: certFp, tmp: tmp);
+    }
+
+    test('refuses plaintext HTTP, empty certPin, and HTTP 302 redirects (fails closed)', () async {
+      final tls = await createEphemeralTls();
+      addTearDown(() => tls.tmp.delete(recursive: true));
+
+      final httpsServer = await HttpServer.bindSecure(InternetAddress.loopbackIPv4, 0, tls.ctx);
+      addTearDown(httpsServer.close);
+      httpsServer.listen((req) async {
+        req.response
+          ..statusCode = 302
+          ..headers.set(HttpHeaders.locationHeader, 'https://evil.example.invalid/steal')
+          ..close();
+      });
+
+      // 1. Plaintext http:// must throw HttpException before opening a connection
+      final httpApi = HyprApiClient(const StoredSession(baseUrl: 'http://127.0.0.1:8765', token: 'tok', certPin: 'AA:BB'));
+      await expectLater(httpApi.request('GET', '/api/v1/status'), throwsA(isA<HttpException>()));
+
+      // 2. Empty certPin must fail closed with CertificateMismatch
+      final unpinnedApi = HyprApiClient(StoredSession(baseUrl: 'https://127.0.0.1:${httpsServer.port}', token: 'tok', certPin: ''));
+      await expectLater(unpinnedApi.request('GET', '/api/v1/status'), throwsA(isA<CertificateMismatch>()));
+      expect((await unpinnedApi.switchEndpoint('127.0.0.1:${httpsServer.port}'))['ok'], isFalse);
+
+      // 3. 302 redirect must NOT be followed and must return ok=false with _status=302
+      final pinnedApi = HyprApiClient(
+        StoredSession(baseUrl: 'https://127.0.0.1:${httpsServer.port}', token: 'tok', certPin: tls.certFp),
+      );
+      final redirRes = await pinnedApi.request('GET', '/api/v1/status');
+      expect(redirRes['ok'], isFalse);
+      expect(redirRes['_status'], 302);
+    });
+
+    test('logout forwards everywhere flag over pinned HTTPS and wipes local tokens', () async {
+      final tls = await createEphemeralTls();
+      addTearDown(() => tls.tmp.delete(recursive: true));
+
       final captured = <Map<String, dynamic>>[];
-      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final server = await HttpServer.bindSecure(InternetAddress.loopbackIPv4, 0, tls.ctx);
       addTearDown(server.close);
       server.listen((req) async {
         final raw = await utf8.decoder.bind(req).join();
@@ -304,8 +400,8 @@ void main() {
           ..close();
       });
 
-      final baseUrl = 'http://127.0.0.1:${server.port}';
-      final api = HyprApiClient(StoredSession(baseUrl: baseUrl, token: 'hl_dev_abc', certPin: 'AA:BB'));
+      final baseUrl = 'https://127.0.0.1:${server.port}';
+      final api = HyprApiClient(StoredSession(baseUrl: baseUrl, token: 'hl_dev_abc', certPin: tls.certFp));
       api.shellToken = 'hl_vlt_xyz';
 
       await api.logout(everywhere: true);

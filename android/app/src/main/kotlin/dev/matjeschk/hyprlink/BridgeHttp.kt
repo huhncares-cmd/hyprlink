@@ -40,14 +40,14 @@ class BridgeHttp(
     }
 
     private fun open(path: String, readTimeoutMs: Int, extraHeaders: Map<String, String> = emptyMap()): HttpURLConnection {
-        val conn = URL(baseUrl.trimEnd('/') + path).openConnection() as HttpURLConnection
-        if (conn is HttpsURLConnection) {
-            if (pinSha256.isEmpty()) {
-                throw CertificateException("Refusing unpinned HTTPS connection")
-            }
-            conn.sslSocketFactory = sslFactory
-            conn.hostnameVerifier = javax.net.ssl.HostnameVerifier { _, _ -> true } // identity = pinned cert
+        if (!isValidPinnedHttpsUrl(baseUrl, pinSha256)) {
+            throw CertificateException("Refusing unpinned or non-HTTPS connection")
         }
+        val conn = URL(baseUrl.trimEnd('/') + path).openConnection() as? HttpsURLConnection
+            ?: throw CertificateException("Expected HTTPS connection")
+        conn.sslSocketFactory = sslFactory
+        conn.hostnameVerifier = javax.net.ssl.HostnameVerifier { _, _ -> true } // identity = pinned cert
+        conn.instanceFollowRedirects = false
         conn.connectTimeout = 6000
         conn.readTimeout = readTimeoutMs
         if (token.isNotEmpty()) {
@@ -75,12 +75,23 @@ class BridgeHttp(
         return conn
     }
 
-    fun getBytes(path: String, readTimeoutMs: Int = 15000): ByteArray {
+    fun getBytes(path: String, readTimeoutMs: Int = 15000, maxBytes: Int = MAX_RESPONSE_BYTES): ByteArray {
         val conn = open(path, readTimeoutMs)
         try {
-            if (conn.responseCode != 200) throw HttpError(conn.responseCode)
+            val code = conn.responseCode
+            if (code != 200) throw HttpError(code)
             return conn.inputStream.use { input ->
-                ByteArrayOutputStream().also { input.copyTo(it) }.toByteArray()
+                val out = ByteArrayOutputStream()
+                val buf = ByteArray(16384)
+                var total = 0
+                while (true) {
+                    val n = input.read(buf)
+                    if (n <= 0) break
+                    total += n
+                    if (total > maxBytes) throw java.io.IOException("Response exceeds size limit")
+                    out.write(buf, 0, n)
+                }
+                out.toByteArray()
             }
         } finally {
             conn.disconnect()
@@ -88,7 +99,7 @@ class BridgeHttp(
     }
 
     fun getJson(path: String, readTimeoutMs: Int = 15000): JSONObject =
-        JSONObject(String(getBytes(path, readTimeoutMs), Charsets.UTF_8))
+        JSONObject(String(getBytes(path, readTimeoutMs, maxBytes = MAX_JSON_BYTES), Charsets.UTF_8))
 
     fun postJson(path: String, body: JSONObject): JSONObject {
         val conn = open(path, 10000)
@@ -97,7 +108,8 @@ class BridgeHttp(
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
             conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-            if (conn.responseCode != 200) throw HttpError(conn.responseCode)
+            val code = conn.responseCode
+            if (code != 200) throw HttpError(code)
             return JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
         } finally {
             conn.disconnect()
@@ -105,6 +117,21 @@ class BridgeHttp(
     }
 
     companion object {
+        private const val MAX_RESPONSE_BYTES = 48 * 1024 * 1024
+        private const val MAX_JSON_BYTES = 4 * 1024 * 1024
+
+        fun isValidPinnedHttpsUrl(baseUrl: String, pinSha256: String): Boolean {
+            val trimmedUrl = baseUrl.trim()
+            if (!trimmedUrl.startsWith("https://", ignoreCase = true)) return false
+            if (pinSha256.trim().isEmpty()) return false
+            return try {
+                val u = URL(trimmedUrl)
+                u.protocol.equals("https", ignoreCase = true) && !u.host.isNullOrBlank()
+            } catch (_: Exception) {
+                false
+            }
+        }
+
         fun fingerprint(der: ByteArray): String =
             MessageDigest.getInstance("SHA-256").digest(der).joinToString(":") { "%02X".format(it) }
     }

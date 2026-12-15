@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hyprlink/screens/login_screen.dart';
+import 'package:hyprlink/screens/tabs/pc_tab.dart';
 import 'package:hyprlink/services/app_state.dart';
 import 'package:hyprlink/services/hypr_api_client.dart';
 import 'package:hyprlink/services/session_store.dart';
 import 'package:hyprlink/theme/hypr_theme.dart';
 import 'package:hyprlink/widgets/about_sheet.dart';
+import 'package:hyprlink/widgets/markdown_message_view.dart';
 import 'package:hyprlink/widgets/vault_gate.dart';
 
 Widget _wrap(Widget child) => MaterialApp(
@@ -116,5 +118,99 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('PROTECTED_CONTENT'), findsOneWidget);
+  });
+
+  testWidgets('PcTab Quick Actions remove bar-specific buttons and respect capability flags', (WidgetTester tester) async {
+    final api = HyprApiClient(const StoredSession());
+    final state = AppState(api, onSessionLost: () {});
+    addTearDown(state.dispose);
+
+    state.modules = {
+      'quick_actions': true,
+      'media': false,
+      'terminal': false,
+      'screen': false,
+      'windows': false,
+      'notifications': false,
+      'scrcpy': false,
+    };
+    state.hasThemeToggle = false;
+
+    await tester.pumpWidget(_wrap(Scaffold(body: PcTab(state: state))));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Quick Actions'), findsOneWidget);
+    expect(find.text('Lock'), findsOneWidget);
+    expect(find.text('Wake'), findsOneWidget);
+    expect(find.text('Sleep'), findsOneWidget);
+    expect(find.text('Fullscreen'), findsOneWidget);
+    expect(find.text('Float'), findsOneWidget);
+    expect(find.text('Close Win'), findsOneWidget);
+
+    // Bar-specific buttons must be gone
+    expect(find.text('Reload Bar'), findsNothing);
+    expect(find.text('AI Bar'), findsNothing);
+    expect(find.text('Calendar'), findsNothing);
+
+    // Theme & Media tiles are gated by capability/module flags
+    expect(find.text('Theme'), findsNothing);
+    expect(find.text('Vol +'), findsNothing);
+
+    // Enabling hasThemeToggle + media makes them appear
+    state.hasThemeToggle = true;
+    state.modules = {...state.modules, 'media': true};
+    state.notifyListeners();
+    await tester.pumpAndSettle();
+    expect(find.text('Theme'), findsOneWidget);
+    expect(find.text('Vol +'), findsOneWidget);
+  });
+
+  testWidgets('MarkdownMessageView hides Run on untagged code blocks and requires confirmation for bash blocks', (WidgetTester tester) async {
+    final executed = <String>[];
+
+    // 1. Untagged code fence must NOT expose Run in Shell
+    await tester.pumpWidget(
+      _wrap(
+        Scaffold(
+          body: MarkdownMessageView(
+            text: '```\nrm -rf /tmp/test\n```',
+            onRunCommand: executed.add,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Run in Shell'), findsNothing);
+
+    // 2. Explicit bash block requires explicit dialog confirmation
+    await tester.pumpWidget(
+      _wrap(
+        Scaffold(
+          body: MarkdownMessageView(
+            text: '```bash\necho hello\n```',
+            onRunCommand: executed.add,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Run in Shell'), findsOneWidget);
+
+    await tester.tap(find.text('Run in Shell'));
+    await tester.pumpAndSettle();
+    expect(find.text('Run command in desktop shell?'), findsOneWidget);
+    expect(executed, isEmpty);
+
+    // Cancel must not run the command
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(executed, isEmpty);
+
+    // Confirming Run executes the exact command
+    await tester.tap(find.text('Run in Shell'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Run'));
+    await tester.pumpAndSettle();
+    expect(executed, ['echo hello']);
   });
 }

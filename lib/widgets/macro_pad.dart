@@ -170,10 +170,7 @@ class _MacroPadSectionState extends State<MacroPadSection> {
           _MacroButton(label: 'Next', icon: Icons.skip_next_rounded, onTap: () => s.controlMedia(action: 'next')),
           _MacroButton(label: 'Mute', icon: Icons.volume_off_rounded, tint: HyprTheme.warning, onTap: () => s.controlMedia(action: 'mute')),
           _MacroButton(label: 'Mirror', icon: Icons.cast_connected_rounded, tint: HyprTheme.accentCyan, onTap: () => _sendKey('p', ['super', 'shift'])),
-          if (s.aiEnabled)
-            _MacroButton(label: 'AI Bar', icon: Icons.auto_awesome_rounded, onTap: () => s.api.desktopAction('toggle_ai'))
-          else
-            _MacroButton(label: 'Fullscreen', icon: Icons.fullscreen_rounded, onTap: () => s.api.desktopAction('fullscreen')),
+          _MacroButton(label: 'Fullscreen', icon: Icons.fullscreen_rounded, onTap: () => s.api.desktopAction('fullscreen')),
           _MacroButton(label: 'Close Win', icon: Icons.close_rounded, onTap: () => s.api.desktopAction('close_window')),
           _MacroButton(label: 'Lock', icon: Icons.lock_rounded, tint: HyprTheme.danger, onTap: () => s.api.desktopAction('lock_screen')),
         ];

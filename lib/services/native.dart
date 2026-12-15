@@ -129,6 +129,18 @@ class Native {
     } catch (_) {}
   }
 
+  static Future<void> setAllowLocalOnlyNotifications(bool enabled) async {
+    try {
+      await files.invokeMethod<void>('setAllowLocalOnlyNotifications', {'enabled': enabled});
+    } catch (_) {}
+  }
+
+  static Future<void> clearCaches() async {
+    try {
+      await files.invokeMethod<void>('clearCaches');
+    } catch (_) {}
+  }
+
   static Future<void> openNotificationSettings() async {
     try {
       await files.invokeMethod<void>('openNotificationSettings');

@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../services/app_state.dart';
 import '../services/desktop_media.dart';
+import '../services/device_key.dart';
 import '../services/hypr_api_client.dart';
 import '../services/native.dart';
 import '../theme/hypr_theme.dart';
@@ -36,6 +37,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   );
   final _pcTab = GlobalKey<PcTabState>();
   StreamSubscription<String>? _messages;
+  StreamSubscription<SavedFileNotice>? _savedFiles;
   int _tab = 0;
   bool _wasBackgrounded = false;
 
@@ -46,6 +48,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _state.start();
     _messages = _state.messages.listen((m) {
       if (mounted) toast(context, m);
+    });
+    _savedFiles = _state.savedFiles.listen((f) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(SnackBar(
+          content: Text('Saved: ${f.savedPath ?? f.name}'),
+          action: SnackBarAction(
+            label: 'Open',
+            onPressed: () => Native.openFileOnPhone(f.name, f.bytes),
+          ),
+        ));
     });
     _syncMediaService(widget.api.baseUrl, widget.api.session.allKnownUrls);
     Native.files.setMethodCallHandler((call) async {
@@ -99,6 +113,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _messages?.cancel();
+    _savedFiles?.cancel();
     _state.dispose();
     super.dispose();
   }
@@ -107,6 +122,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (!mounted) return;
     DesktopMediaNotification.syncVaultToken('');
     DesktopMediaNotification.stop(forgetToken: true);
+    Native.clearCaches();
+    DeviceKey.clear();
     widget.api.logout();
     widget.onLogout();
   }
@@ -114,7 +131,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _logout({bool everywhere = false}) async {
     await DesktopMediaNotification.syncVaultToken('');
     await DesktopMediaNotification.stop(forgetToken: true);
+    await Native.clearCaches();
     await widget.api.logout(everywhere: everywhere);
+    await DeviceKey.clear();
     widget.onLogout();
   }
 

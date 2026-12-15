@@ -49,6 +49,7 @@ class MediaChannelHandler(
                 val vtok = call.argument<String>("vault_token").orEmpty().trim()
                 DesktopMediaService.setVaultToken(vtok)
                 PhoneNotificationListener.setVaultToken(activity, vtok)
+                if (vtok.isEmpty()) FileStorageHelper.clearPrivateCaches(activity)
                 result.success(null)
             }
             "setEnabled" -> {

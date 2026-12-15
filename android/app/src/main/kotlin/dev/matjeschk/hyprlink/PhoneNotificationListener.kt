@@ -157,11 +157,7 @@ class PhoneNotificationListener : NotificationListenerService() {
 
         val n = sbn.notification ?: return
         val flags = n.flags
-        if (sbn.isOngoing ||
-            (flags and Notification.FLAG_ONGOING_EVENT) != 0 ||
-            (flags and Notification.FLAG_FOREGROUND_SERVICE) != 0 ||
-            (flags and Notification.FLAG_GROUP_SUMMARY) != 0
-        ) {
+        if (!shouldMirrorFlags(sbn.isOngoing, flags, isAllowLocalOnlyEnabled(this))) {
             return
         }
 
@@ -171,6 +167,7 @@ class PhoneNotificationListener : NotificationListenerService() {
 
         // Always refresh interactive intents/actions so Reply & Open stay valid even on silent re-posts
         n.contentIntent?.let { contentIntents[sbn.key] = it }
+        allowedOpenPackages.add(pkg)
 
         var canReply = false
         var replyTitle = "Reply"
@@ -270,7 +267,7 @@ class PhoneNotificationListener : NotificationListenerService() {
     private fun readBridgeCreds(): Triple<String, String, List<String>>? {
         val prefs = getSharedPreferences(DesktopMediaService.PREFS, Context.MODE_PRIVATE)
         val token = DesktopMediaService.readToken(this)
-        val pin = prefs.getString(DesktopMediaService.KEY_PIN, "").orEmpty()
+        val pin = DesktopMediaService.readPin(this)
         val primary = prefs.getString(DesktopMediaService.KEY_BASE_URL, "").orEmpty()
         val known = prefs.getString(DesktopMediaService.KEY_KNOWN_URLS, "").orEmpty()
             .split("\n").map { it.trim() }.filter { it.isNotEmpty() }
@@ -297,12 +294,11 @@ class PhoneNotificationListener : NotificationListenerService() {
         for (url in urls) {
             try {
                 BridgeHttp(url, token, pin, vtok).postJson("/api/v1/phone/notification", payload)
-                if (key.isNotEmpty()) pendingVaultPayloads.remove(key)
+                if (key.isNotEmpty() && deferOn403) pendingVaultPayloads.remove(key)
                 return url
             } catch (e: BridgeHttp.HttpError) {
                 if (e.code == 401) {
-                    activeVaultToken = ""
-                    pendingVaultPayloads.clear()
+                    clearSensitiveState()
                     DesktopMediaService.clearToken(this)
                     return null
                 }
@@ -330,15 +326,16 @@ class PhoneNotificationListener : NotificationListenerService() {
         pendingVaultPayloads.entries.removeIf { now - it.value.first > MAX_VAULT_BUFFER_AGE_MS }
         val snapshot = pendingVaultPayloads.entries
             .sortedBy { it.value.first }
-            .map { Pair(it.key, it.value.second) }
+            .map { Pair(it.key, it.value) }
         if (snapshot.isEmpty()) return
         sender.execute {
             var lastUrl: String? = null
-            for ((key, payload) in snapshot) {
+            for ((key, entry) in snapshot) {
                 if (activeVaultToken.isEmpty()) break
-                val url = postToDesktop(payload, deferOn403 = false)
+                val url = postToDesktop(entry.second, deferOn403 = false)
                 if (url != null) {
-                    pendingVaultPayloads.remove(key)
+                    // Atomic remove(key, entry) so a newer notification for the same key is preserved
+                    pendingVaultPayloads.remove(key, entry)
                     lastUrl = url
                 } else {
                     break
@@ -381,8 +378,7 @@ class PhoneNotificationListener : NotificationListenerService() {
                             break
                         } catch (e: BridgeHttp.HttpError) {
                             if (e.code == 401) {
-                                activeVaultToken = ""
-                                pendingVaultPayloads.clear()
+                                clearSensitiveState()
                                 DesktopMediaService.clearToken(this)
                                 authStopped = true
                                 break
@@ -444,6 +440,7 @@ class PhoneNotificationListener : NotificationListenerService() {
 
     companion object {
         private const val KEY_MIRROR_ENABLED = "mirror_notifications_enabled"
+        private const val KEY_ALLOW_LOCAL_ONLY = "allow_local_only_notifications"
         private const val KEY_SEEN_EVENT_HASHES = "seen_notif_event_hashes_v1"
         private const val SEEN_EVENT_TTL_MS = 24L * 60L * 60L * 1000L
         private const val MAX_SEEN_EVENT_HASHES = 200
@@ -465,7 +462,34 @@ class PhoneNotificationListener : NotificationListenerService() {
         private val replyActions = ConcurrentHashMap<String, Pair<PendingIntent, RemoteInput>>()
         private val quickActions = ConcurrentHashMap<String, List<Notification.Action>>()
         private val contentIntents = ConcurrentHashMap<String, PendingIntent>()
+        private val allowedOpenPackages = ConcurrentHashMap.newKeySet<String>()
         private val recentReplies = ConcurrentHashMap<String, Long>()
+
+        /**
+         * Determines whether a notification with the given flags may be mirrored.
+         * Physically blocks ongoing, foreground-service, group-summary, and (by default)
+         * FLAG_LOCAL_ONLY notifications unless explicitly opted in from desktop settings.
+         */
+        fun shouldMirrorFlags(isOngoing: Boolean, flags: Int, allowLocalOnly: Boolean): Boolean {
+            if (isOngoing) return false
+            if ((flags and Notification.FLAG_ONGOING_EVENT) != 0) return false
+            if ((flags and Notification.FLAG_FOREGROUND_SERVICE) != 0) return false
+            if ((flags and Notification.FLAG_GROUP_SUMMARY) != 0) return false
+            if (!allowLocalOnly && (flags and Notification.FLAG_LOCAL_ONLY) != 0) return false
+            return true
+        }
+
+        fun clearSensitiveState() {
+            activeVaultToken = ""
+            pendingVaultPayloads.clear()
+            replyActions.clear()
+            quickActions.clear()
+            contentIntents.clear()
+            allowedOpenPackages.clear()
+            recentReplies.clear()
+            instance?.activeContentByKey?.clear()
+            instance?.pollUntilMs?.set(0L)
+        }
 
         fun setVaultToken(ctx: Context, token: String) {
             val clean = token.trim()
@@ -488,6 +512,17 @@ class PhoneNotificationListener : NotificationListenerService() {
         fun setMirroringEnabled(ctx: Context, enabled: Boolean) {
             ctx.getSharedPreferences(DesktopMediaService.PREFS, Context.MODE_PRIVATE).edit()
                 .putBoolean(KEY_MIRROR_ENABLED, enabled)
+                .apply()
+            if (!enabled) clearSensitiveState()
+        }
+
+        fun isAllowLocalOnlyEnabled(ctx: Context): Boolean =
+            ctx.getSharedPreferences(DesktopMediaService.PREFS, Context.MODE_PRIVATE)
+                .getBoolean(KEY_ALLOW_LOCAL_ONLY, false)
+
+        fun setAllowLocalOnlyEnabled(ctx: Context, enabled: Boolean) {
+            ctx.getSharedPreferences(DesktopMediaService.PREFS, Context.MODE_PRIVATE).edit()
+                .putBoolean(KEY_ALLOW_LOCAL_ONLY, enabled)
                 .apply()
         }
 
@@ -534,7 +569,7 @@ class PhoneNotificationListener : NotificationListenerService() {
                 } catch (_: Exception) {
                 }
             }
-            if (pkg.isNotEmpty()) {
+            if (pkg.isNotEmpty() && allowedOpenPackages.contains(pkg)) {
                 try {
                     val launch = ctx.packageManager.getLaunchIntentForPackage(pkg)
                     if (launch != null) {
@@ -555,7 +590,7 @@ class PhoneNotificationListener : NotificationListenerService() {
             }
         }
 
-        private fun extractOtp(title: String, text: String): String {
+        internal fun extractOtp(title: String, text: String): String {
             val combined = "$title $text"
             if (!OTP_CONTEXT.matcher(combined).find()) return ""
             val m = OTP_DIGITS.matcher(combined)

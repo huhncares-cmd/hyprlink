@@ -22,7 +22,9 @@ class _ControlTabState extends State<ControlTab> {
   bool _touching = false;
   bool _sendEnter = true;
   bool _flushing = false;
-  double _dx = 0, _dy = 0, _scroll = 0;
+  double _dx = 0, _dy = 0, _scroll = 0, _scrollX = 0;
+  final Map<int, Offset> _pointers = {};
+  bool _twoFingerActive = false;
   double? _volumeDrag;
   int _brightness = -1;
   final _text = TextEditingController();
@@ -50,10 +52,10 @@ class _ControlTabState extends State<ControlTab> {
     if (_flushing) return;
     _flushing = true;
     try {
-      while (_dx.abs() >= 0.8 || _dy.abs() >= 0.8 || _scroll.abs() >= 0.8) {
-        final dx = _dx, dy = _dy, sc = _scroll;
-        _dx = _dy = _scroll = 0;
-        await s.api.sendMouse(dx: dx, dy: dy, scrollY: sc);
+      while (_dx.abs() >= 0.8 || _dy.abs() >= 0.8 || _scroll.abs() >= 0.8 || _scrollX.abs() >= 0.8) {
+        final dx = _dx, dy = _dy, sc = _scroll, sx = _scrollX;
+        _dx = _dy = _scroll = _scrollX = 0;
+        await s.api.sendMouse(dx: dx, dy: dy, scrollY: sc, scrollX: sx);
       }
     } finally {
       _flushing = false;
@@ -120,7 +122,7 @@ class _ControlTabState extends State<ControlTab> {
             Section(
               icon: Icons.touch_app_rounded,
               title: 'Trackpad',
-              subtitle: 'Tap · Double-tap · Long-press for right-click',
+              subtitle: 'Tap · 2-finger scroll · Long-press for right-click',
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 _trackpad(),
                 const SizedBox(height: 10),
@@ -241,19 +243,52 @@ class _ControlTabState extends State<ControlTab> {
         Expanded(
           child: Listener(
             behavior: HitTestBehavior.opaque,
-            onPointerDown: (_) => touch(true),
-            onPointerUp: (_) => touch(false),
-            onPointerCancel: (_) => touch(false),
+            onPointerDown: (e) {
+              _pointers[e.pointer] = e.localPosition;
+              if (_pointers.length >= 2) _twoFingerActive = true;
+              touch(true);
+            },
+            onPointerUp: (e) {
+              _pointers.remove(e.pointer);
+              if (_pointers.isEmpty) {
+                _twoFingerActive = false;
+                touch(false);
+              }
+            },
+            onPointerCancel: (e) {
+              _pointers.remove(e.pointer);
+              if (_pointers.isEmpty) {
+                _twoFingerActive = false;
+                touch(false);
+              }
+            },
             onPointerMove: (e) {
-              _dx += e.delta.dx * _speed * 1.9;
-              _dy += e.delta.dy * _speed * 1.9;
-              _flush();
+              final prev = _pointers[e.pointer];
+              _pointers[e.pointer] = e.localPosition;
+              final delta = prev != null ? e.localPosition - prev : e.delta;
+              if (_pointers.length >= 2 || _twoFingerActive) {
+                // Two-finger smooth scroll (vertical + horizontal) averaged across pointers
+                final div = _pointers.length.clamp(1, 4);
+                _scroll += (-delta.dy * 0.55) / div;
+                _scrollX += (delta.dx * 0.55) / div;
+                _flush();
+              } else {
+                _dx += delta.dx * _speed * 1.9;
+                _dy += delta.dy * _speed * 1.9;
+                _flush();
+              }
             },
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: () => _click('left'),
-              onDoubleTap: () => _click('left', 'double_click'),
-              onLongPress: () => _click('right'),
+              onTap: () {
+                if (!_twoFingerActive) _click('left');
+              },
+              onDoubleTap: () {
+                if (!_twoFingerActive) _click('left', 'double_click');
+              },
+              onLongPress: () {
+                if (!_twoFingerActive) _click('right');
+              },
               child: Center(
                 child: Icon(Icons.pan_tool_alt_outlined, size: 34, color: HyprTheme.textMuted.withValues(alpha: 0.35)),
               ),

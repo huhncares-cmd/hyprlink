@@ -1,0 +1,7 @@
+Security overhaul & usability polish:
+- Strict pinned HTTPS enforcement (no HTTP fallback or redirects) and encrypted TLS pin storage
+- Sensitive clipboard items and FLAG_LOCAL_ONLY notifications blocked by default
+- Manual confirmation for desktop-pushed files and AI shell commands
+- Universal Quick Actions (removed bar-specific controls)
+- Two-finger Trackpad scrolling and Live Screen scroll strip
+- Android 11+ (minSdk 30) and expanded unit/widget tests

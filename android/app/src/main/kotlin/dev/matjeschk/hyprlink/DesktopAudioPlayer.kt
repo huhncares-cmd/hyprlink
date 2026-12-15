@@ -6,6 +6,8 @@ import android.media.AudioTrack
 import android.os.Build
 import android.os.Process
 import java.net.HttpURLConnection
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.max
 
@@ -28,21 +30,25 @@ object DesktopAudioPlayer {
         rate: Int = 48000,
     ): Boolean {
         stop()
-        if (baseUrl.isBlank() || token.isBlank() || shellToken.isBlank()) return false
+        if (!BridgeHttp.isValidPinnedHttpsUrl(baseUrl, pinSha256) || token.isBlank()) return false
         running.set(true)
         val sampleRate = rate.coerceIn(16000, 48000)
+        val readyLatch = CountDownLatch(1)
+        val connected = AtomicBoolean(false)
         val thread = Thread({
             Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
             var track: AudioTrack? = null
             var conn: HttpURLConnection? = null
             try {
-                val http = BridgeHttp(baseUrl, token, pinSha256)
+                // Forward Vault token via both X-Vault-Token and X-Shell-Token (empty when audio is non-Vault)
+                val http = BridgeHttp(baseUrl, token, pinSha256, vaultToken = shellToken)
                 conn = http.openStream(
                     path = "/api/v1/audio/stream?rate=$sampleRate&channels=2",
-                    extraHeaders = mapOf("X-Shell-Token" to shellToken),
                     readTimeoutMs = 15000,
                 )
                 activeConn = conn
+                connected.set(true)
+                readyLatch.countDown()
 
                 val channelMask = AudioFormat.CHANNEL_OUT_STEREO
                 val encoding = AudioFormat.ENCODING_PCM_16BIT
@@ -80,8 +86,10 @@ object DesktopAudioPlayer {
                     track.write(buf, 0, n, AudioTrack.WRITE_BLOCKING)
                 }
             } catch (_: Exception) {
-                // Stream closed, network dropped, or stopped by user
+                // Stream closed, network dropped, auth denied, or stopped by user
+                readyLatch.countDown()
             } finally {
+                readyLatch.countDown()
                 running.set(false)
                 activeConn = null
                 try {
@@ -99,6 +107,15 @@ object DesktopAudioPlayer {
             start()
         }
         worker = thread
+        val signaled = try {
+            readyLatch.await(3000, TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {
+            false
+        }
+        if (!signaled || !connected.get()) {
+            stop()
+            return false
+        }
         return true
     }
 

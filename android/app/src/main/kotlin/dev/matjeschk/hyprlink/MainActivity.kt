@@ -101,10 +101,19 @@ class MainActivity : FlutterActivity() {
                 mapOf(
                     "permission" to PhoneNotificationListener.hasPermission(this),
                     "enabled" to PhoneNotificationListener.isMirroringEnabled(this),
+                    "allow_local_only" to PhoneNotificationListener.isAllowLocalOnlyEnabled(this),
                 )
             )
             "setNotificationMirror" -> {
                 PhoneNotificationListener.setMirroringEnabled(this, call.argument<Boolean>("enabled") == true)
+                result.success(true)
+            }
+            "setAllowLocalOnlyNotifications" -> {
+                PhoneNotificationListener.setAllowLocalOnlyEnabled(this, call.argument<Boolean>("enabled") == true)
+                result.success(true)
+            }
+            "clearCaches" -> {
+                FileStorageHelper.clearPrivateCaches(this)
                 result.success(true)
             }
             "openNotificationSettings" -> {
@@ -220,7 +229,7 @@ class MainActivity : FlutterActivity() {
             pi.versionCode.toLong()
         }
         mapOf(
-            "version_name" to (pi.versionName ?: "2.0.0"),
+            "version_name" to (pi.versionName ?: "2.1.0"),
             "version_code" to code,
             "package_name" to packageName,
             "android_release" to (Build.VERSION.RELEASE ?: ""),
@@ -229,8 +238,8 @@ class MainActivity : FlutterActivity() {
         )
     } catch (_: Exception) {
         mapOf(
-            "version_name" to "2.0.0",
-            "version_code" to 2L,
+            "version_name" to "2.1.0",
+            "version_code" to 5L,
             "package_name" to packageName,
             "android_release" to (Build.VERSION.RELEASE ?: ""),
             "android_sdk" to Build.VERSION.SDK_INT,
@@ -380,9 +389,11 @@ class MainActivity : FlutterActivity() {
             val uri: Uri = data.data!!
             try {
                 val filename = FileStorageHelper.resolveDisplayName(this, uri) ?: "shared_file"
-                val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                val bytes = contentResolver.openInputStream(uri)?.use {
+                    FileStorageHelper.readBounded(it, FileStorageHelper.MAX_SHARE_BYTES)
+                }
                 if (bytes == null) {
-                    callback.error("READ_ERROR", "Unable to read selected file", null)
+                    callback.error("READ_ERROR", "File too large (max 32 MB) or unreadable", null)
                     return
                 }
                 callback.success(mapOf("filename" to filename, "bytes" to bytes, "size" to bytes.size))

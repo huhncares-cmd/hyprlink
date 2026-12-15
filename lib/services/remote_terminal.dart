@@ -63,7 +63,7 @@ class RemoteTerminal extends ChangeNotifier {
     notifyListeners();
     try {
       final res = await api.terminalOpen(_cols, _rows, _id);
-      if (res['requires_2fa'] == true) {
+      if (res['requires_vault'] == true || res['requires_2fa'] == true || res['_status'] == 401) {
         _wanted = false;
         onVaultLost();
         return;
@@ -101,7 +101,7 @@ class RemoteTerminal extends ChangeNotifier {
         } else if (ev['exit'] != null) {
           exited = true;
           terminal.write('\r\n\x1b[2m[Shell exited — tap Restart to open a new session]\x1b[0m\r\n');
-        } else if (ev['error'] == 403) {
+        } else if (ev['error'] == 403 || ev['error'] == 401) {
           _wanted = false;
           onVaultLost();
         } else if (ev['error'] == 404) {

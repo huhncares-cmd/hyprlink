@@ -27,17 +27,47 @@ class MarkdownMessageView extends StatelessWidget {
     );
   }
 
+  Future<void> _confirmAndRun(BuildContext context, String command) async {
+    final cmd = command.trim();
+    if (cmd.isEmpty || onRunCommand == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Run command in desktop shell?'),
+        content: SingleChildScrollView(
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: HyprTheme.bgBase,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: HyprTheme.borderSubtle),
+            ),
+            child: SelectableText(
+              cmd,
+              style: TextStyle(fontFamily: 'monospace', fontSize: 12.5, color: HyprTheme.textPrimary),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Run')),
+        ],
+      ),
+    );
+    if (confirmed == true) onRunCommand!(cmd);
+  }
+
   Widget _buildBlock(BuildContext context, _MdBlock block) {
     switch (block.type) {
       case _MdBlockType.code:
-        final isShell = block.lang.isEmpty ||
-            const {
-              'sh',
-              'bash',
-              'zsh',
-              'shell',
-              'console',
-            }.contains(block.lang.toLowerCase());
+        final isShell = const {
+          'sh',
+          'bash',
+          'zsh',
+          'shell',
+          'console',
+        }.contains(block.lang.toLowerCase());
         return Container(
           width: double.infinity,
           decoration: BoxDecoration(
@@ -76,7 +106,7 @@ class MarkdownMessageView extends StatelessWidget {
                     if (isShell && onRunCommand != null) ...[
                       InkWell(
                         borderRadius: BorderRadius.circular(6),
-                        onTap: () => onRunCommand!(block.content.trim()),
+                        onTap: () => _confirmAndRun(context, block.content),
                         child: Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 8,
