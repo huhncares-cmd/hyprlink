@@ -48,6 +48,9 @@ app.*.map.json
 *.pem
 *.key
 *.pub
+*.jks
+*.keystore
+android/key.properties
 **/id_rsa*
 **/id_ed25519*
 **/id_ecdsa*
