@@ -59,8 +59,8 @@ void main() {
   testWidgets('AboutSheet displays version, protocol, license, author, and Copy Info button', (WidgetTester tester) async {
     final api = HyprApiClient(
       const StoredSession(
-        hostname: 'hc-arch',
-        certPin: '16:C3:67:B9:EF:47:75:BF:B0:41:B4:B1:74:35:73:E6',
+        hostname: 'test-desktop',
+        certPin: '01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF',
       ),
     );
     await tester.pumpWidget(_wrap(Scaffold(body: AboutSheet(api: api))));
@@ -70,7 +70,7 @@ void main() {
     expect(find.text('v2 · QR + EC P-256'), findsOneWidget);
     expect(find.text('GPL-3.0-or-later'), findsOneWidget);
     expect(find.text('Raphael Matjeschk'), findsOneWidget);
-    expect(find.text('hc-arch'), findsOneWidget);
+    expect(find.text('test-desktop'), findsOneWidget);
     expect(find.text('Copy Info'), findsOneWidget);
   });
 
@@ -120,7 +120,7 @@ void main() {
     expect(find.text('PROTECTED_CONTENT'), findsOneWidget);
   });
 
-  testWidgets('PcTab Quick Actions remove bar-specific buttons and respect capability flags', (WidgetTester tester) async {
+  testWidgets('PcTab Quick Actions renders universal desktop controls and gates optional tiles by capability', (WidgetTester tester) async {
     final api = HyprApiClient(const StoredSession());
     final state = AppState(api, onSessionLost: () {});
     addTearDown(state.dispose);

@@ -13,6 +13,7 @@ class HostDiscovery {
   static const discoveryMagic = 'HYPRLINK_DISCOVER';
   static const int _maxHealthBytes = 16 * 1024;
   static const int _maxIpsPerResponse = 8;
+  static const int _maxTotalUdpUrls = 16;
 
   static final RegExp _ipv4Re = RegExp(r'^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$');
 
@@ -60,12 +61,16 @@ class HostDiscovery {
   static String normalizeBaseUrl(String raw) {
     var url = raw.trim();
     if (url.isEmpty) return '';
-    url = url.replaceFirst(RegExp(r'^http://'), 'https://');
+    url = url.replaceFirst(RegExp(r'^https?://', caseSensitive: false), 'https://');
     if (!url.startsWith('https://')) url = 'https://$url';
-    url = url.replaceFirst(RegExp(r'/+$'), '').replaceFirst(RegExp(r'/api/v1$'), '');
     final uri = Uri.tryParse(url);
-    if (uri != null && !uri.hasPort) url = 'https://${uri.host}:${HyprTheme.defaultPort}';
-    return url;
+    if (uri == null || uri.host.isEmpty) return '';
+    final host = uri.host.split('%').first.trim();
+    if (host.isEmpty) return '';
+    final port = uri.hasPort ? uri.port : HyprTheme.defaultPort;
+    if (port < 1 || port > 65535) return '';
+    final formattedHost = host.contains(':') ? '[$host]' : host;
+    return 'https://$formattedHost:$port';
   }
 
   /// Probes a host without trusting it yet; returns health metadata and its TLS SHA-256 fingerprint.
@@ -101,7 +106,7 @@ class HostDiscovery {
       final port = (rawPort >= 1 && rawPort <= 65535) ? rawPort : Uri.parse(url).port;
       final extraIps = (data['ips'] is List)
           ? (data['ips'] as List)
-              .map((e) => e.toString().trim())
+              .map((e) => e.toString().trim().split('%').first)
               .where((s) => s.isNotEmpty && isAllowedLanIp(s))
               .take(_maxIpsPerResponse)
           : const <String>[];
@@ -142,7 +147,7 @@ class HostDiscovery {
       };
 
       final sub = sock.listen((event) {
-        if (event != RawSocketEvent.read) return;
+        if (event != RawSocketEvent.read || urls.length >= _maxTotalUdpUrls) return;
         final dg = sock?.receive();
         if (dg == null || dg.data.length > 2048) return;
         try {
@@ -150,18 +155,22 @@ class HostDiscovery {
           if (data is! Map || data['service'] != serviceName) return;
           final port = (data['port'] as num?)?.toInt() ?? HyprTheme.defaultPort;
           if (port < 1 || port > 65535) return;
-          final senderIp = dg.address.address;
-          if (isAllowedLanIp(senderIp)) {
-            urls.add(normalizeBaseUrl('$senderIp:$port'));
+          final senderIp = dg.address.address.split('%').first;
+          if (isAllowedLanIp(senderIp) && urls.length < _maxTotalUdpUrls) {
+            final u = normalizeBaseUrl(senderIp.contains(':') ? '[$senderIp]:$port' : '$senderIp:$port');
+            if (u.isNotEmpty) urls.add(u);
           }
           if (data['ips'] is List) {
             var count = 0;
             for (final ip in data['ips'] as List) {
-              if (count >= _maxIpsPerResponse) break;
-              final s = ip.toString().trim();
+              if (count >= _maxIpsPerResponse || urls.length >= _maxTotalUdpUrls) break;
+              final s = ip.toString().trim().split('%').first;
               if (s.isNotEmpty && isAllowedLanIp(s)) {
-                urls.add(normalizeBaseUrl(s.contains(':') ? '[$s]:$port' : '$s:$port'));
-                count++;
+                final u = normalizeBaseUrl(s.contains(':') ? '[$s]:$port' : '$s:$port');
+                if (u.isNotEmpty) {
+                  urls.add(u);
+                  count++;
+                }
               }
             }
           }

@@ -98,10 +98,10 @@ class BridgeHttp(
         }
     }
 
-    fun getJson(path: String, readTimeoutMs: Int = 15000): JSONObject =
-        JSONObject(String(getBytes(path, readTimeoutMs, maxBytes = MAX_JSON_BYTES), Charsets.UTF_8))
+    fun getJson(path: String, readTimeoutMs: Int = 15000, maxBytes: Int = MAX_JSON_BYTES): JSONObject =
+        JSONObject(String(getBytes(path, readTimeoutMs, maxBytes = maxBytes), Charsets.UTF_8))
 
-    fun postJson(path: String, body: JSONObject): JSONObject {
+    fun postJson(path: String, body: JSONObject, maxBytes: Int = MAX_JSON_BYTES): JSONObject {
         val conn = open(path, 10000)
         try {
             conn.requestMethod = "POST"
@@ -110,7 +110,20 @@ class BridgeHttp(
             conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             val code = conn.responseCode
             if (code != 200) throw HttpError(code)
-            return JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+            val bytes = conn.inputStream.use { input ->
+                val out = ByteArrayOutputStream()
+                val buf = ByteArray(16384)
+                var total = 0
+                while (true) {
+                    val n = input.read(buf)
+                    if (n <= 0) break
+                    total += n
+                    if (total > maxBytes) throw java.io.IOException("Response exceeds size limit")
+                    out.write(buf, 0, n)
+                }
+                out.toByteArray()
+            }
+            return JSONObject(String(bytes, Charsets.UTF_8))
         } finally {
             conn.disconnect()
         }

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 const _crlfCrlf = [13, 10, 13, 10];
 const _maxFrameBytes = 16 * 1024 * 1024;
+const _maxHeaderBytes = 64 * 1024;
 final _contentLengthRe = RegExp(r'content-length:\s*(\d+)', caseSensitive: false);
 
 /// Parses a multipart MJPEG byte stream into individual complete JPEG frames.
@@ -24,7 +25,12 @@ Stream<Uint8List> parseMjpegStream(Stream<List<int>> chunks) async* {
 
     while (true) {
       final headerEnd = _indexOfSeq(data, offset, _crlfCrlf);
-      if (headerEnd < 0) break;
+      if (headerEnd < 0) {
+        if (data.length - offset > _maxHeaderBytes) {
+          throw const FormatException('MJPEG header exceeds size limit');
+        }
+        break;
+      }
 
       final headerStr = ascii.decode(Uint8List.sublistView(data, offset, headerEnd), allowInvalid: true);
       final lenMatch = _contentLengthRe.firstMatch(headerStr);

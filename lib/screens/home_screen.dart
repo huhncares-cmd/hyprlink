@@ -112,6 +112,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    Native.files.setMethodCallHandler(null);
+    DesktopMediaNotification.clearOpenListener();
     _messages?.cancel();
     _savedFiles?.cancel();
     _state.dispose();

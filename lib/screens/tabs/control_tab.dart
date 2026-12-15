@@ -25,11 +25,16 @@ class _ControlTabState extends State<ControlTab> {
   double _dx = 0, _dy = 0, _scroll = 0, _scrollX = 0;
   final Map<int, Offset> _pointers = {};
   bool _twoFingerActive = false;
+  int _lastTwoFingerMs = 0;
+  int _scrollStripPointers = 0;
   double? _volumeDrag;
   int _brightness = -1;
   final _text = TextEditingController();
 
   AppState get s => widget.state;
+
+  bool get _recentTwoFinger =>
+      _twoFingerActive || (DateTime.now().millisecondsSinceEpoch - _lastTwoFingerMs) < 220;
 
   @override
   void initState() {
@@ -37,7 +42,7 @@ class _ControlTabState extends State<ControlTab> {
     if (s.moduleEnabled('media')) {
       s.api.fetchBrightness().then((v) {
         if (mounted) setState(() => _brightness = v);
-      });
+      }).catchError((_) {});
     }
   }
 
@@ -245,12 +250,16 @@ class _ControlTabState extends State<ControlTab> {
             behavior: HitTestBehavior.opaque,
             onPointerDown: (e) {
               _pointers[e.pointer] = e.localPosition;
-              if (_pointers.length >= 2) _twoFingerActive = true;
+              if (_pointers.length >= 2) {
+                _twoFingerActive = true;
+                _lastTwoFingerMs = DateTime.now().millisecondsSinceEpoch;
+              }
               touch(true);
             },
             onPointerUp: (e) {
               _pointers.remove(e.pointer);
               if (_pointers.isEmpty) {
+                if (_twoFingerActive) _lastTwoFingerMs = DateTime.now().millisecondsSinceEpoch;
                 _twoFingerActive = false;
                 touch(false);
               }
@@ -258,6 +267,7 @@ class _ControlTabState extends State<ControlTab> {
             onPointerCancel: (e) {
               _pointers.remove(e.pointer);
               if (_pointers.isEmpty) {
+                if (_twoFingerActive) _lastTwoFingerMs = DateTime.now().millisecondsSinceEpoch;
                 _twoFingerActive = false;
                 touch(false);
               }
@@ -267,6 +277,7 @@ class _ControlTabState extends State<ControlTab> {
               _pointers[e.pointer] = e.localPosition;
               final delta = prev != null ? e.localPosition - prev : e.delta;
               if (_pointers.length >= 2 || _twoFingerActive) {
+                _lastTwoFingerMs = DateTime.now().millisecondsSinceEpoch;
                 // Two-finger smooth scroll (vertical + horizontal) averaged across pointers
                 final div = _pointers.length.clamp(1, 4);
                 _scroll += (-delta.dy * 0.55) / div;
@@ -281,13 +292,13 @@ class _ControlTabState extends State<ControlTab> {
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: () {
-                if (!_twoFingerActive) _click('left');
+                if (!_recentTwoFinger) _click('left');
               },
               onDoubleTap: () {
-                if (!_twoFingerActive) _click('left', 'double_click');
+                if (!_recentTwoFinger) _click('left', 'double_click');
               },
               onLongPress: () {
-                if (!_twoFingerActive) _click('right');
+                if (!_recentTwoFinger) _click('right');
               },
               child: Center(
                 child: Icon(Icons.pan_tool_alt_outlined, size: 34, color: HyprTheme.textMuted.withValues(alpha: 0.35)),
@@ -297,9 +308,18 @@ class _ControlTabState extends State<ControlTab> {
         ),
         Listener(
           behavior: HitTestBehavior.opaque,
-          onPointerDown: (_) => touch(true),
-          onPointerUp: (_) => touch(false),
-          onPointerCancel: (_) => touch(false),
+          onPointerDown: (_) {
+            _scrollStripPointers++;
+            touch(true);
+          },
+          onPointerUp: (_) {
+            _scrollStripPointers = (_scrollStripPointers - 1).clamp(0, 16);
+            if (_scrollStripPointers == 0) touch(false);
+          },
+          onPointerCancel: (_) {
+            _scrollStripPointers = (_scrollStripPointers - 1).clamp(0, 16);
+            if (_scrollStripPointers == 0) touch(false);
+          },
           onPointerMove: (e) {
             _scroll += -e.delta.dy * 0.45;
             _flush();

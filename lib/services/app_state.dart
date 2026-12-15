@@ -272,6 +272,7 @@ class AppState extends ChangeNotifier {
 
   /// Controlled by desktop Settings (`capabilities.allow_local_only_notifications`, default false).
   bool allowLocalOnlyNotifications = false;
+  bool _allowLocalOnlySynced = false;
 
   /// Granular per-module Vault policy controlled from hyprlink-desktop Settings.
   Map<String, bool> vaultModules = const {};
@@ -318,7 +319,8 @@ class AppState extends ChangeNotifier {
       if (caps['has_theme_toggle'] is bool) hasThemeToggle = caps['has_theme_toggle'] == true;
       if (caps['allow_local_only_notifications'] is bool) {
         final allowLocal = caps['allow_local_only_notifications'] == true;
-        if (allowLocal != allowLocalOnlyNotifications) {
+        if (!_allowLocalOnlySynced || allowLocal != allowLocalOnlyNotifications) {
+          _allowLocalOnlySynced = true;
           allowLocalOnlyNotifications = allowLocal;
           unawaited(Native.setAllowLocalOnlyNotifications(allowLocal));
         }

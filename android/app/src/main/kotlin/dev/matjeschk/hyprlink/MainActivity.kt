@@ -163,15 +163,26 @@ class MainActivity : FlutterActivity() {
                 }
                 result.success(FileStorageHelper.openBytesExternally(this, filename, bytes))
             }
-            "startDesktopAudio" -> result.success(
-                DesktopAudioPlayer.start(
-                    baseUrl = call.argument<String>("base_url").orEmpty(),
-                    token = call.argument<String>("token").orEmpty(),
-                    pinSha256 = call.argument<String>("pin").orEmpty(),
-                    shellToken = call.argument<String>("shell_token").orEmpty(),
-                    rate = call.argument<Int>("rate") ?: 48000,
-                )
-            )
+            "startDesktopAudio" -> {
+                val baseUrl = call.argument<String>("base_url").orEmpty()
+                val token = call.argument<String>("token").orEmpty()
+                val pin = call.argument<String>("pin").orEmpty()
+                val shellToken = call.argument<String>("shell_token").orEmpty()
+                val rate = call.argument<Int>("rate") ?: 48000
+                Thread({
+                    val ok = DesktopAudioPlayer.start(
+                        baseUrl = baseUrl,
+                        token = token,
+                        pinSha256 = pin,
+                        shellToken = shellToken,
+                        rate = rate,
+                    )
+                    runOnUiThread { result.success(ok) }
+                }, "HyprLink-AudioStart").apply {
+                    isDaemon = true
+                    start()
+                }
+            }
             "stopDesktopAudio" -> {
                 DesktopAudioPlayer.stop()
                 result.success(true)

@@ -184,8 +184,12 @@ class PcTabState extends State<PcTab> {
                       label: a.$1,
                       onTap: () async {
                         HapticFeedback.selectionClick();
-                        final res = await s.api.desktopAction(a.$2);
-                        if (context.mounted && res['ok'] != true) toast(context, 'Failed');
+                        try {
+                          final res = await s.api.desktopAction(a.$2);
+                          if (context.mounted && res['ok'] != true) toast(context, 'Failed');
+                        } catch (_) {
+                          if (context.mounted) toast(context, 'Failed');
+                        }
                       },
                     ),
                 for (final a in [
@@ -203,8 +207,12 @@ class PcTabState extends State<PcTab> {
                     tint: a.$2 == 'lock_screen' ? HyprTheme.danger : null,
                     onTap: () async {
                       HapticFeedback.selectionClick();
-                      final res = await s.api.desktopAction(a.$2);
-                      if (context.mounted && res['ok'] != true) toast(context, 'Failed');
+                      try {
+                        final res = await s.api.desktopAction(a.$2);
+                        if (context.mounted && res['ok'] != true) toast(context, 'Failed');
+                      } catch (_) {
+                        if (context.mounted) toast(context, 'Failed');
+                      }
                     },
                   ),
               ]),

@@ -66,6 +66,10 @@ class DesktopMediaNotification {
     }
   }
 
+  static void clearOpenListener() {
+    _channel.setMethodCallHandler(null);
+  }
+
   static Future<bool> isEnabled() async {
     try {
       return await _channel.invokeMethod<bool>('isEnabled') ?? true;

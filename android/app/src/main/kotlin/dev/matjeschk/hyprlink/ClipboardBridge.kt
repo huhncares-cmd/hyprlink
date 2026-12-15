@@ -32,6 +32,9 @@ object ClipboardBridge {
             val uri = item.uri
             if (uri != null) {
                 if (!includeMedia) return mapOf("kind" to "empty")
+                if (!FileStorageHelper.isAllowedShareUri(uri.scheme, uri.authority, ctx.packageName)) {
+                    return mapOf("kind" to "empty")
+                }
                 val mime = ctx.contentResolver.getType(uri) ?: "application/octet-stream"
                 val name = FileStorageHelper.resolveDisplayName(ctx, uri)
                     ?: if (mime.startsWith("image/")) "clipboard.png" else "clipboard.bin"

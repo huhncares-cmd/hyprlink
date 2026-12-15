@@ -238,7 +238,7 @@ class DesktopMediaService : Service() {
             try {
                 // Probe /api/v1/health without transmitting the Bearer token before verifying pin & service
                 val probeClient = BridgeHttp(url, "", currentPin)
-                val health = probeClient.getJson("/api/v1/health", readTimeoutMs = 2500)
+                val health = probeClient.getJson("/api/v1/health", readTimeoutMs = 2500, maxBytes = 16 * 1024)
                 if (health.optString("service") == "quickshell-ai-mobile-bridge") {
                     currentBaseUrl = url
                     http = BridgeHttp(url, currentToken, currentPin, activeVaultToken)
@@ -268,7 +268,7 @@ class DesktopMediaService : Service() {
             sock.send(DatagramPacket(req, req.size, InetAddress.getByName("255.255.255.255"), 8766))
             val buf = ByteArray(1024)
             val deadline = System.currentTimeMillis() + 500
-            while (System.currentTimeMillis() < deadline && running) {
+            while (System.currentTimeMillis() < deadline && running && out.size < 16) {
                 val pkt = DatagramPacket(buf, buf.size)
                 try {
                     sock.receive(pkt)
@@ -277,14 +277,16 @@ class DesktopMediaService : Service() {
                     val port = obj.optInt("port", 8765)
                     if (port !in 1..65535) continue
                     pkt.address?.hostAddress?.let { ip ->
-                        if (isAllowedLanIp(ip)) out.add(formatHostUrl(ip, port))
+                        val clean = ip.trim().substringBefore('%')
+                        if (isAllowedLanIp(clean) && out.size < 16) out.add(formatHostUrl(clean, port))
                     }
                     val ips = obj.optJSONArray("ips")
                     if (ips != null) {
                         val cap = minOf(ips.length(), 8)
                         for (i in 0 until cap) {
-                            val ip = ips.optString(i).trim()
-                            if (ip.isNotEmpty() && isAllowedLanIp(ip)) out.add(formatHostUrl(ip, port))
+                            if (out.size >= 16) break
+                            val clean = ips.optString(i).trim().substringBefore('%')
+                            if (clean.isNotEmpty() && isAllowedLanIp(clean)) out.add(formatHostUrl(clean, port))
                         }
                     }
                 } catch (_: Exception) {
@@ -501,8 +503,10 @@ class DesktopMediaService : Service() {
             return false
         }
 
-        private fun formatHostUrl(ip: String, port: Int): String =
-            if (ip.contains(':')) "https://[$ip]:$port" else "https://$ip:$port"
+        internal fun formatHostUrl(ip: String, port: Int): String {
+            val clean = ip.trim().substringBefore('%')
+            return if (clean.contains(':')) "https://[$clean]:$port" else "https://$clean:$port"
+        }
 
         fun readToken(ctx: Context): String {
             val encrypted = SecureStore.get(ctx, SECURE_KEY_TOKEN).orEmpty()

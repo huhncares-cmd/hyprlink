@@ -15,10 +15,14 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('HostDiscovery.normalizeBaseUrl & LAN IP filter', () {
-    test('normalizes bare IPs, http URLs, trailing slashes, and api paths', () {
+    test('normalizes bare IPs, case-insensitive http URLs, IPv6 literals, and strips paths/userinfo', () {
       expect(HostDiscovery.normalizeBaseUrl('192.168.1.20'), 'https://192.168.1.20:8765');
       expect(HostDiscovery.normalizeBaseUrl('http://10.0.0.5:9000/'), 'https://10.0.0.5:9000');
+      expect(HostDiscovery.normalizeBaseUrl('HTTP://10.0.0.5:9000/api/v1?x=1#frag'), 'https://10.0.0.5:9000');
+      expect(HostDiscovery.normalizeBaseUrl('https://user:pass@192.168.1.20:8765/foo'), 'https://192.168.1.20:8765');
       expect(HostDiscovery.normalizeBaseUrl('https://host.local:8765/api/v1'), 'https://host.local:8765');
+      expect(HostDiscovery.normalizeBaseUrl('[fd00::1]'), 'https://[fd00::1]:8765');
+      expect(HostDiscovery.normalizeBaseUrl('https://'), '');
       expect(HostDiscovery.normalizeBaseUrl('   '), '');
     });
 
@@ -123,6 +127,14 @@ void main() {
       expect(frames[0], equals(frame1));
       expect(frames[1], equals(frame2));
     });
+
+    test('rejects streams with oversized unterminated headers', () async {
+      final oversized = Uint8List(70 * 1024)..fillRange(0, 70 * 1024, 0x41);
+      await expectLater(
+        parseMjpegStream(Stream<List<int>>.value(oversized)).toList(),
+        throwsA(isA<FormatException>()),
+      );
+    });
   });
 
   group('HyprAiState models', () {
@@ -162,19 +174,20 @@ void main() {
   group('QR pairing payload & AI command confirmation parsing', () {
     test('parses valid v2 QR URI and rejects malformed or unpinned URIs', () {
       const fp64 = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
-      const uri = 'hyprlink://pair?v=2&t=abcdefghijklmnopqrstuvwxyz1234&fp=$fp64&h=archbox&u=https%3A%2F%2F192.168.1.20%3A8765';
+      const uri = 'hyprlink://pair?v=2&t=abcdefghijklmnopqrstuvwxyz1234&fp=$fp64&h=test-desktop&u=https%3A%2F%2F192.168.1.20%3A8765';
       final parsed = QrPairingPayload.tryParse(uri);
       expect(parsed, isNotNull);
       expect(parsed!.version, 2);
-      expect(parsed.hostname, 'archbox');
+      expect(parsed.hostname, 'test-desktop');
       expect(parsed.urls, ['https://192.168.1.20:8765']);
       expect(parsed.fingerprint.split(':'), hasLength(32));
 
-      // Rejects missing/short fingerprint, non-https URLs, wrong version
+      // Rejects missing/short fingerprint, non-https URLs, wrong version, and URLs with userinfo/paths
       expect(QrPairingPayload.tryParse('hyprlink://pair?v=1&t=abcdefghijklmnopqrstuvwxyz1234&fp=$fp64&u=https://1.2.3.4:8765'), isNull);
       expect(QrPairingPayload.tryParse('hyprlink://pair?v=2&t=short&fp=$fp64&u=https://1.2.3.4:8765'), isNull);
       expect(QrPairingPayload.tryParse('hyprlink://pair?v=2&t=abcdefghijklmnopqrstuvwxyz1234&fp=bad&u=https://1.2.3.4:8765'), isNull);
       expect(QrPairingPayload.tryParse('hyprlink://pair?v=2&t=abcdefghijklmnopqrstuvwxyz1234&fp=$fp64&u=http://1.2.3.4:8765'), isNull);
+      expect(QrPairingPayload.tryParse('hyprlink://pair?v=2&t=abcdefghijklmnopqrstuvwxyz1234&fp=$fp64&u=https://user@1.2.3.4:8765/path'), isNull);
     });
 
     test('parses pending AI command confirmation safely', () {
@@ -209,7 +222,7 @@ void main() {
         knownUrls: ['https://10.0.0.2:8765', 'https://192.168.1.10:8765'],
         token: 'hl_dev_secret',
         certPin: 'AA:BB:CC',
-        hostname: 'archbox',
+        hostname: 'test-desktop',
       );
       expect(s.allKnownUrls, ['https://192.168.1.10:8765', 'https://10.0.0.2:8765']);
 
@@ -221,7 +234,7 @@ void main() {
       final cleared = roamed.copyWith(token: '', certPin: '');
       expect(cleared.token, isEmpty);
       expect(cleared.certPin, isEmpty);
-      expect(cleared.hostname, 'archbox');
+      expect(cleared.hostname, 'test-desktop');
     });
   });
 
@@ -473,7 +486,7 @@ void main() {
       final api = HyprApiClient(const StoredSession());
       final okRes = await api.submitQrPairing(
         qr: qr,
-        deviceName: 'Pixel Test',
+        deviceName: 'Test Phone',
         devicePublicKey: devPub,
         vaultPublicKey: vltPub,
         deviceKeyHw: 'strongbox',
@@ -495,7 +508,7 @@ void main() {
       tamperCode = true;
       final badCodeRes = await api.submitQrPairing(
         qr: qr,
-        deviceName: 'Pixel Test',
+        deviceName: 'Test Phone',
         devicePublicKey: devPub,
         vaultPublicKey: vltPub,
         deviceKeyHw: 'strongbox',
@@ -515,7 +528,7 @@ void main() {
       );
       final badPinRes = await api.submitQrPairing(
         qr: wrongQr,
-        deviceName: 'Pixel Test',
+        deviceName: 'Test Phone',
         devicePublicKey: devPub,
         vaultPublicKey: vltPub,
         deviceKeyHw: 'strongbox',

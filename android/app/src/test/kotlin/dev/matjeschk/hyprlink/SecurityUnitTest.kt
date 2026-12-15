@@ -52,6 +52,9 @@ class SecurityUnitTest {
         assertFalse(DesktopMediaService.isAllowedLanIp("172.32.0.1"))
         assertFalse(DesktopMediaService.isAllowedLanIp("attacker.example"))
         assertFalse(DesktopMediaService.isAllowedLanIp(""))
+
+        assertEquals("https://[fe80::1]:8765", DesktopMediaService.formatHostUrl("fe80::1%wlan0", 8765))
+        assertEquals("https://192.168.1.42:8765", DesktopMediaService.formatHostUrl("192.168.1.42", 8765))
     }
 
     @Test

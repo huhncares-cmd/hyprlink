@@ -35,17 +35,39 @@ class QrPairingPayload {
     return parts.join(':');
   }
 
+  static String _validatePairingUrl(String raw) {
+    final trimmed = raw.trim();
+    if (!trimmed.startsWith('https://')) return '';
+    final u = Uri.tryParse(trimmed);
+    if (u == null ||
+        u.scheme != 'https' ||
+        u.host.isEmpty ||
+        u.userInfo.isNotEmpty ||
+        u.hasQuery ||
+        u.hasFragment ||
+        (u.path.isNotEmpty && u.path != '/')) {
+      return '';
+    }
+    final port = u.hasPort ? u.port : 443;
+    if (port < 1 || port > 65535) return '';
+    final host = u.host.contains(':') ? '[${u.host}]' : u.host;
+    return u.hasPort ? 'https://$host:$port' : 'https://$host';
+  }
+
   static QrPairingPayload? tryParse(String raw) {
     final uri = Uri.tryParse(raw.trim());
     if (uri == null || uri.scheme != 'hyprlink' || uri.host != 'pair') return null;
     final ver = int.tryParse(uri.queryParameters['v'] ?? '') ?? 0;
     final token = (uri.queryParameters['t'] ?? '').trim();
     final fp = normalizeFingerprint(uri.queryParameters['fp'] ?? '');
-    final host = (uri.queryParameters['h'] ?? '').trim();
+    final rawHost = (uri.queryParameters['h'] ?? '').replaceAll(RegExp(r'[\x00-\x1F\x7F]'), '').trim();
+    final host = rawHost.length > 64 ? rawHost.substring(0, 64) : rawHost;
     final urls = (uri.queryParameters['u'] ?? '')
         .split(',')
-        .map((e) => e.trim())
-        .where((e) => e.startsWith('https://'))
+        .map(_validatePairingUrl)
+        .where((e) => e.isNotEmpty)
+        .toSet()
+        .take(8)
         .toList();
     if (ver != 2 || token.length < 20 || fp.isEmpty || urls.isEmpty) return null;
     return QrPairingPayload(

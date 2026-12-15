@@ -194,7 +194,7 @@ class BiometricVault(private val activity: Activity) : MethodChannel.MethodCallH
         } catch (_: Exception) {
             return result.error("INVALID", "Invalid challenge", null)
         }
-        if (nonce.isEmpty()) return result.error("INVALID", "Empty challenge", null)
+        if (nonce.size !in 16..128) return result.error("INVALID", "Invalid challenge length", null)
         try {
             val sig = Signature.getInstance("SHA256withECDSA").apply {
                 initSign(key)
@@ -216,7 +216,7 @@ class BiometricVault(private val activity: Activity) : MethodChannel.MethodCallH
         } catch (_: Exception) {
             return result.error("INVALID", "Invalid challenge", null)
         }
-        if (nonce.isEmpty()) return result.error("INVALID", "Empty challenge", null)
+        if (nonce.size !in 16..128) return result.error("INVALID", "Invalid challenge length", null)
         val signature = try {
             Signature.getInstance("SHA256withECDSA").apply { initSign(key) }
         } catch (_: KeyPermanentlyInvalidatedException) {
