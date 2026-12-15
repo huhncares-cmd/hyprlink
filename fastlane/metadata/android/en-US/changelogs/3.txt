@@ -1,0 +1,2 @@
+- Prevent older or already-seen notifications from re-popping in bursts when apps silently refresh unread chats or after listener reconnects
+- Deduplicate standing notifications by key and message timestamp using hashed event signatures

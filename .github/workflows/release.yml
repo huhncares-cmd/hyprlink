@@ -1,0 +1,141 @@
+name: Build & Publish Android APK Release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to build & publish (e.g. v2.0.1)'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Resolve release tag
+        id: meta
+        shell: bash
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Verify signing secrets are configured
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_B64" ] || [ -z "$ANDROID_KEYSTORE_PASS" ] || [ -z "$ANDROID_KEY_ALIAS" ] || [ -z "$ANDROID_KEY_PASS" ]; then
+            echo "::error::Missing Android release signing secrets. Configure ANDROID_KEYSTORE_B64, ANDROID_KEYSTORE_PASS, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASS in Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+
+      - name: Checkout tag ${{ steps.meta.outputs.tag }}
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.meta.outputs.tag }}
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter 3.41.6
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.41.6'
+          channel: 'stable'
+          cache: true
+
+      - name: Fetch dependencies, analyze & test
+        run: |
+          flutter config --no-analytics
+          flutter pub get
+          flutter analyze --no-pub
+          flutter test
+
+      - name: Build unsigned release APK (F-Droid compatible)
+        run: flutter build apk --release --no-pub
+
+      - name: Sign & verify release APK
+        id: sign
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          KEYSTORE="${RUNNER_TEMP}/hyprlink-release.jks"
+          APK_NAME="hyprlink-${TAG}.apk"
+          OUT_DIR="${RUNNER_TEMP}/release"
+          mkdir -p "$OUT_DIR"
+
+          printf '%s' "$ANDROID_KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > "$KEYSTORE"
+          chmod 600 "$KEYSTORE"
+
+          APKSIGNER="$(ls -1 "${ANDROID_HOME}/build-tools"/*/apksigner | sort -V | tail -n 1)"
+          cp build/app/outputs/flutter-apk/app-release.apk "${OUT_DIR}/${APK_NAME}"
+
+          "$APKSIGNER" sign \
+            --ks "$KEYSTORE" \
+            --ks-key-alias "$ANDROID_KEY_ALIAS" \
+            --ks-pass env:ANDROID_KEYSTORE_PASS \
+            --key-pass env:ANDROID_KEY_PASS \
+            "${OUT_DIR}/${APK_NAME}"
+
+          "$APKSIGNER" verify --verbose --print-certs "${OUT_DIR}/${APK_NAME}" | tee "${RUNNER_TEMP}/verify.txt"
+          CERT_SHA256="$(grep -m1 'Signer #1 certificate SHA-256 digest:' "${RUNNER_TEMP}/verify.txt" | awk '{print $NF}')"
+
+          (cd "$OUT_DIR" && sha256sum "$APK_NAME" > "${APK_NAME}.sha256")
+          APK_SHA256="$(awk '{print $1}' "${OUT_DIR}/${APK_NAME}.sha256")"
+
+          echo "apk_path=${OUT_DIR}/${APK_NAME}" >> "$GITHUB_OUTPUT"
+          echo "sha_path=${OUT_DIR}/${APK_NAME}.sha256" >> "$GITHUB_OUTPUT"
+          echo "apk_name=${APK_NAME}" >> "$GITHUB_OUTPUT"
+          echo "apk_sha256=${APK_SHA256}" >> "$GITHUB_OUTPUT"
+          echo "cert_sha256=${CERT_SHA256}" >> "$GITHUB_OUTPUT"
+
+      - name: Clean up temporary keystore
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/hyprlink-release.jks"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          VER_CODE="$(sed -nE 's/^version:[[:space:]]*.+\+([0-9]+).*/\1/p' pubspec.yaml | head -n 1)"
+          CL_FILE="fastlane/metadata/android/en-US/changelogs/${VER_CODE}.txt"
+          NOTES_FILE="${RUNNER_TEMP}/notes.md"
+
+          {
+            echo "## HyprLink Android ${TAG}"
+            echo ""
+            if [ -f "$CL_FILE" ]; then
+              cat "$CL_FILE"
+              echo ""
+            fi
+            echo "### Verification"
+            echo "- **APK SHA-256:** \`${{ steps.sign.outputs.apk_sha256 }}\`"
+            echo "- **Signing Certificate SHA-256:** \`${{ steps.sign.outputs.cert_sha256 }}\`"
+            echo "- **FLOSS:** 100% Free & Open Source (GPL-3.0-or-later, zero GMS/MLKit/Firebase)"
+          } > "$NOTES_FILE"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${{ steps.sign.outputs.apk_path }}" "${{ steps.sign.outputs.sha_path }}" --clobber
+            gh release edit "$TAG" --notes-file "$NOTES_FILE"
+          else
+            gh release create "$TAG" \
+              "${{ steps.sign.outputs.apk_path }}" \
+              "${{ steps.sign.outputs.sha_path }}" \
+              --title "HyprLink ${TAG}" \
+              --notes-file "$NOTES_FILE"
+          fi

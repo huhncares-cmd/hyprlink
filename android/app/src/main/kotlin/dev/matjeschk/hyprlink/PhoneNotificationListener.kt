@@ -12,6 +12,7 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import org.json.JSONArray
 import org.json.JSONObject
+import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -30,12 +31,17 @@ import java.util.regex.Pattern
 class PhoneNotificationListener : NotificationListenerService() {
     private val sender = Executors.newSingleThreadExecutor()
     private val recent = ConcurrentHashMap<String, Long>()
+    private val activeContentByKey = ConcurrentHashMap<String, String>()
+    private val seenEventHashes = ConcurrentHashMap<String, Long>()
+    private val seenLoaded = AtomicBoolean(false)
     private val pollerActive = AtomicBoolean(false)
     private val pollUntilMs = AtomicLong(0L)
 
     override fun onListenerConnected() {
         super.onListenerConnected()
         instance = this
+        loadSeenEventHashes()
+        seedActiveNotifications()
     }
 
     override fun onListenerDisconnected() {
@@ -49,6 +55,96 @@ class PhoneNotificationListener : NotificationListenerService() {
             replyActions.remove(it)
             quickActions.remove(it)
             contentIntents.remove(it)
+            activeContentByKey.remove(it)
+        }
+    }
+
+    private fun extractEventTimeMs(n: Notification, extras: Bundle): Long {
+        var latest = 0L
+        try {
+            @Suppress("DEPRECATION")
+            val msgs = extras.getParcelableArray(Notification.EXTRA_MESSAGES)
+            if (msgs != null) {
+                for (item in msgs) {
+                    val b = item as? Bundle ?: continue
+                    val t = b.getLong("time", 0L)
+                    if (t > latest) latest = t
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return if (latest > 0L) latest else n.`when`
+    }
+
+    private fun extractTitleAndText(extras: Bundle): Pair<String, String> {
+        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
+        val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim().orEmpty()
+        val shortText = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
+        return Pair(title, bigText.ifEmpty { shortText })
+    }
+
+    private fun hashEvent(raw: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8))
+        val sb = StringBuilder(24)
+        for (i in 0 until 12) {
+            sb.append(String.format("%02x", digest[i]))
+        }
+        return sb.toString()
+    }
+
+    private fun loadSeenEventHashes() {
+        if (!seenLoaded.compareAndSet(false, true)) return
+        val now = System.currentTimeMillis()
+        try {
+            val raw = getSharedPreferences(DesktopMediaService.PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_SEEN_EVENT_HASHES, "").orEmpty()
+            if (raw.isEmpty()) return
+            for (part in raw.split(',')) {
+                val idx = part.indexOf(':')
+                if (idx <= 0) continue
+                val h = part.substring(0, idx)
+                val ts = part.substring(idx + 1).toLongOrNull() ?: continue
+                if (now - ts < SEEN_EVENT_TTL_MS) {
+                    seenEventHashes[h] = ts
+                }
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun persistSeenEventHashes(now: Long) {
+        try {
+            seenEventHashes.entries.removeIf { now - it.value >= SEEN_EVENT_TTL_MS }
+            val trimmed = seenEventHashes.entries
+                .sortedByDescending { it.value }
+                .take(MAX_SEEN_EVENT_HASHES)
+            val serialized = trimmed.joinToString(",") { "${it.key}:${it.value}" }
+            getSharedPreferences(DesktopMediaService.PREFS, Context.MODE_PRIVATE).edit()
+                .putString(KEY_SEEN_EVENT_HASHES, serialized)
+                .apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun seedActiveNotifications() {
+        val now = System.currentTimeMillis()
+        try {
+            val list = activeNotifications ?: return
+            for (sbn in list) {
+                val pkg = sbn.packageName ?: continue
+                if (pkg == packageName || pkg == "android" || pkg == "com.android.systemui" || pkg == "com.android.shell") continue
+                val n = sbn.notification ?: continue
+                val extras = n.extras ?: continue
+                val (title, text) = extractTitleAndText(extras)
+                if (title.isEmpty() && text.isEmpty()) continue
+                activeContentByKey[sbn.key] = "$pkg|$title|$text"
+                val eventTimeMs = extractEventTimeMs(n, extras)
+                if (eventTimeMs > 0L) {
+                    seenEventHashes[hashEvent("$pkg|$title|$text|$eventTimeMs")] = now
+                }
+            }
+            persistSeenEventHashes(now)
+        } catch (_: Exception) {
         }
     }
 
@@ -60,7 +156,8 @@ class PhoneNotificationListener : NotificationListenerService() {
 
         val n = sbn.notification ?: return
         val flags = n.flags
-        if ((flags and Notification.FLAG_ONGOING_EVENT) != 0 ||
+        if (sbn.isOngoing ||
+            (flags and Notification.FLAG_ONGOING_EVENT) != 0 ||
             (flags and Notification.FLAG_FOREGROUND_SERVICE) != 0 ||
             (flags and Notification.FLAG_GROUP_SUMMARY) != 0
         ) {
@@ -68,26 +165,12 @@ class PhoneNotificationListener : NotificationListenerService() {
         }
 
         val extras = n.extras ?: return
-        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
-        val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim().orEmpty()
-        val shortText = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
-        val text = bigText.ifEmpty { shortText }
+        val (title, text) = extractTitleAndText(extras)
         if (title.isEmpty() && text.isEmpty()) return
 
-        // Deduplicate rapid identical updates (e.g. progress/re-posts within 2.5 seconds)
-        val sig = "$pkg|$title|$text"
-        val now = System.currentTimeMillis()
-        val prev = recent[sig]
-        if (prev != null && now - prev < 2500L) return
-        recent[sig] = now
-        if (recent.size > 64) {
-            recent.entries.removeIf { now - it.value > 15_000L }
-        }
-
-        // Capture the exact PendingIntent (opens the exact chat/mail/post on tap)
+        // Always refresh interactive intents/actions so Reply & Open stay valid even on silent re-posts
         n.contentIntent?.let { contentIntents[sbn.key] = it }
 
-        // Capture Direct-Reply RemoteInput AND all clickable quick actions (Mark as read, Delete, etc.)
         var canReply = false
         var replyTitle = "Reply"
         val actionsJson = JSONArray()
@@ -111,6 +194,44 @@ class PhoneNotificationListener : NotificationListenerService() {
             }
         }
 
+        loadSeenEventHashes()
+        val now = System.currentTimeMillis()
+        val contentSig = "$pkg|$title|$text"
+        val eventTimeMs = extractEventTimeMs(n, extras)
+
+        // 1. Skip unchanged standing notifications (e.g. WhatsApp/Instagram re-posting all unread chats when 1 new message arrives)
+        val prevContent = activeContentByKey.put(sbn.key, contentSig)
+        if (prevContent == contentSig) return
+
+        // 2. Skip stale status-bar re-deliveries (e.g. listener rebind / old postTime > 90s ago)
+        if (sbn.postTime > 0L && now - sbn.postTime > MAX_POST_AGE_MS) return
+
+        // 3. Skip silent re-posts (FLAG_ONLY_ALERT_ONCE) carrying an older message timestamp (> 3 min old)
+        if ((flags and Notification.FLAG_ONLY_ALERT_ONCE) != 0 &&
+            eventTimeMs > 0L &&
+            now - eventTimeMs > MAX_SILENT_UPDATE_AGE_MS
+        ) {
+            return
+        }
+
+        // 4. Skip already-seen (package, title, text, eventTimeMs) across key changes & restarts (hashed, no plaintext stored)
+        if (eventTimeMs > 0L) {
+            val eventHash = hashEvent("$contentSig|$eventTimeMs")
+            val prevEventTs = seenEventHashes.put(eventHash, now)
+            if (prevEventTs != null && now - prevEventTs < SEEN_EVENT_TTL_MS) {
+                return
+            }
+            persistSeenEventHashes(now)
+        }
+
+        // 5. Fallback rapid duplicate suppression for apps without a message timestamp
+        val prev = recent[contentSig]
+        if (prev != null && now - prev < 15_000L) return
+        recent[contentSig] = now
+        if (recent.size > 64) {
+            recent.entries.removeIf { now - it.value > 60_000L }
+        }
+
         val appName = try {
             val ai = packageManager.getApplicationInfo(pkg, 0)
             packageManager.getApplicationLabel(ai).toString()
@@ -129,8 +250,13 @@ class PhoneNotificationListener : NotificationListenerService() {
             .put("can_reply", canReply)
             .put("reply_title", replyTitle)
             .put("actions", actionsJson)
+            .put("when_ms", eventTimeMs)
+            .put("post_time_ms", sbn.postTime)
 
+        val queuedAt = now
         sender.execute {
+            // Drop stale notifications that sat in the queue while the phone was offline
+            if (System.currentTimeMillis() - queuedAt > MAX_QUEUE_AGE_MS) return@execute
             val activeUrl = postToDesktop(payload)
             if (activeUrl != null) {
                 // Keep listening for Reply / Mark-as-read / Dismiss commands for 2 minutes
@@ -246,6 +372,12 @@ class PhoneNotificationListener : NotificationListenerService() {
 
     companion object {
         private const val KEY_MIRROR_ENABLED = "mirror_notifications_enabled"
+        private const val KEY_SEEN_EVENT_HASHES = "seen_notif_event_hashes_v1"
+        private const val SEEN_EVENT_TTL_MS = 24L * 60L * 60L * 1000L
+        private const val MAX_SEEN_EVENT_HASHES = 200
+        private const val MAX_POST_AGE_MS = 90_000L
+        private const val MAX_SILENT_UPDATE_AGE_MS = 3L * 60L * 1000L
+        private const val MAX_QUEUE_AGE_MS = 45_000L
         private val OTP_CONTEXT = Pattern.compile(
             "(code|otp|tan|pin|passcode|token|verifizier|bestätig|sicherheit|login|anmeld|einmal|2fa|auth)",
             Pattern.CASE_INSENSITIVE,
