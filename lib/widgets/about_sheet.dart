@@ -134,7 +134,7 @@ class _AboutSheetState extends State<AboutSheet> {
                 if (api != null && api.hostname.isNotEmpty) _row('Desktop', api.hostname),
                 if (pinShort.isNotEmpty) _row('TLS SHA-256', pinShort, mono: true),
                 _row('Device', _deviceLabel),
-                _row('License', 'GPL-3.0-or-later · FLOSS'),
+                _row('License', 'GPL-3.0-or-later'),
                 _row('Author', 'Raphael Matjeschk', last: true),
               ]),
             ),
