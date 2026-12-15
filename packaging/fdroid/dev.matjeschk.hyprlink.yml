@@ -74,8 +74,28 @@ Builds:
       - $$flutter$$/bin/flutter build apk --release --no-pub
       - popd
 
+  - versionName: 2.1.1
+    versionCode: 6
+    commit: v2.1.1
+    subdir: android/app
+    output: ../../build/app/outputs/flutter-apk/app-release.apk
+    srclibs:
+      - flutter@3.41.6
+    rm:
+      - assets/screenshots
+      - scripts
+    prebuild:
+      - pushd ../..
+      - $$flutter$$/bin/flutter config --no-analytics
+      - $$flutter$$/bin/flutter pub get
+      - popd
+    build:
+      - pushd ../..
+      - $$flutter$$/bin/flutter build apk --release --no-pub
+      - popd
+
 AutoUpdateMode: Version v%v
 UpdateCheckMode: Tags
 UpdateCheckData: pubspec.yaml|version:\s.+\+(\d+)|.|version:\s(.+)\+
-CurrentVersion: 2.0.1
-CurrentVersionCode: 3
+CurrentVersion: 2.1.1
+CurrentVersionCode: 6

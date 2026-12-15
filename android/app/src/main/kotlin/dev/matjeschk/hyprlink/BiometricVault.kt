@@ -187,12 +187,14 @@ class BiometricVault(private val activity: Activity) : MethodChannel.MethodCallH
 
     /** Signs a device-auth challenge with the non-biometric Device Key. */
     private fun signDevice(nonceB64: String, result: MethodChannel.Result) {
+        if (nonceB64.isBlank()) return result.error("INVALID", "Empty challenge", null)
         val key = privateKey(DEVICE_KEY_ALIAS) ?: return result.error("NOT_PAIRED", "No device key paired", null)
         val nonce = try {
             Base64.decode(nonceB64, Base64.DEFAULT)
         } catch (_: Exception) {
             return result.error("INVALID", "Invalid challenge", null)
         }
+        if (nonce.size !in 16..128) return result.error("INVALID", "Invalid challenge length", null)
         try {
             val sig = Signature.getInstance("SHA256withECDSA").apply {
                 initSign(key)
@@ -207,12 +209,14 @@ class BiometricVault(private val activity: Activity) : MethodChannel.MethodCallH
     /** Signs a Vault challenge with the biometric-bound Vault Key after BiometricPrompt succeeds. */
     private fun signVault(nonceB64: String, result: MethodChannel.Result) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return result.error("UNAVAILABLE", "Android 11+ required", null)
+        if (nonceB64.isBlank()) return result.error("INVALID", "Empty challenge", null)
         val key = privateKey(VAULT_KEY_ALIAS) ?: return result.error("NOT_PAIRED", "No Vault key paired", null)
         val nonce = try {
             Base64.decode(nonceB64, Base64.DEFAULT)
         } catch (_: Exception) {
             return result.error("INVALID", "Invalid challenge", null)
         }
+        if (nonce.size !in 16..128) return result.error("INVALID", "Invalid challenge length", null)
         val signature = try {
             Signature.getInstance("SHA256withECDSA").apply { initSign(key) }
         } catch (_: KeyPermanentlyInvalidatedException) {

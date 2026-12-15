@@ -54,8 +54,8 @@ class PcTabState extends State<PcTab> {
 
   void _onState() {
     if (s.vaultOpen && !_vaultWasOpen) refresh();
-    if (!s.vaultOpen && _live) _toggleLive(false);
-    if (s.vaultOpen != _vaultWasOpen && mounted) setState(() {}); // live view is vault-gated
+    if (s.moduleVaultLocked('screen') && _live) _toggleLive(false);
+    if (s.vaultOpen != _vaultWasOpen && mounted) setState(() {});
     _vaultWasOpen = s.vaultOpen;
   }
 
@@ -72,7 +72,7 @@ class PcTabState extends State<PcTab> {
   Future<void> refresh() async {
     unawaited(_loadNotifStatus());
     try {
-      if (s.moduleEnabled('windows') && !s.strictLocked) {
+      if (s.moduleEnabled('windows') && !s.moduleVaultLocked('windows')) {
         final sys = await s.api.fetchSystem();
         if (!mounted) return;
         setState(() {
@@ -81,12 +81,16 @@ class PcTabState extends State<PcTab> {
           _procs = _list(sys['processes']);
         });
       }
-      if (s.vaultOpen && s.moduleEnabled('terminal')) {
-        final st = await s.api.shellState();
-        if (st['unlocked'] == true) {
-          s.terminal.connect();
+      if (s.moduleEnabled('terminal') && !s.moduleVaultLocked('terminal')) {
+        if (s.vaultOpen) {
+          final st = await s.api.shellState();
+          if (st['unlocked'] == true) {
+            s.terminal.connect();
+          } else {
+            s.setVault(false);
+          }
         } else {
-          s.setVault(false);
+          s.terminal.connect();
         }
       }
     } catch (_) {}
@@ -96,7 +100,7 @@ class PcTabState extends State<PcTab> {
   Future<void> run(String command) async {
     final c = command.trim();
     if (c.isEmpty) return;
-    if (!s.vaultOpen) return toast(context, 'Unlock vault first');
+    if (s.moduleVaultLocked('terminal')) return toast(context, 'Unlock vault first');
     await s.terminal.runCommand(c);
   }
 
@@ -167,19 +171,35 @@ class PcTabState extends State<PcTab> {
               tint: HyprTheme.warning,
               title: 'Quick Actions',
               child: ActionGrid(tiles: [
-                for (final a in const [
-                  ('Vol -', 'volume_down', Icons.volume_down_rounded),
-                  ('Mute', 'volume_mute', Icons.volume_off_rounded),
-                  ('Vol +', 'volume_up', Icons.volume_up_rounded),
-                  ('Play/Pause', 'media_play_pause', Icons.play_arrow_rounded),
-                  ('Next', 'media_next', Icons.skip_next_rounded),
+                if (s.moduleEnabled('media') && !s.moduleVaultLocked('media'))
+                  for (final a in const [
+                    ('Vol -', 'volume_down', Icons.volume_down_rounded),
+                    ('Mute', 'volume_mute', Icons.volume_off_rounded),
+                    ('Vol +', 'volume_up', Icons.volume_up_rounded),
+                    ('Play/Pause', 'media_play_pause', Icons.play_arrow_rounded),
+                    ('Next', 'media_next', Icons.skip_next_rounded),
+                  ])
+                    ActionTile(
+                      icon: a.$3,
+                      label: a.$1,
+                      onTap: () async {
+                        HapticFeedback.selectionClick();
+                        try {
+                          final res = await s.api.desktopAction(a.$2);
+                          if (context.mounted && res['ok'] != true) toast(context, 'Failed');
+                        } catch (_) {
+                          if (context.mounted) toast(context, 'Failed');
+                        }
+                      },
+                    ),
+                for (final a in [
                   ('Lock', 'lock_screen', Icons.lock_rounded),
-                  ('Monitors', 'monitors_on', Icons.monitor_rounded),
-                  ('Theme', 'toggle_theme', Icons.contrast_rounded),
-                  ('Reload Bar', 'reload_bar', Icons.restart_alt_rounded),
-                  ('AI Bar', 'toggle_ai', Icons.auto_awesome_rounded),
-                  ('Calendar', 'toggle_calendar', Icons.calendar_month_rounded),
+                  ('Wake', 'monitors_on', Icons.monitor_rounded),
+                  ('Sleep', 'monitors_off', Icons.bedtime_outlined),
                   ('Fullscreen', 'fullscreen', Icons.fullscreen_rounded),
+                  ('Float', 'toggle_floating', Icons.picture_in_picture_alt_rounded),
+                  ('Close Win', 'close_window', Icons.close_rounded),
+                  if (s.hasThemeToggle) ('Theme', 'toggle_theme', Icons.contrast_rounded),
                 ])
                   ActionTile(
                     icon: a.$3,
@@ -187,8 +207,12 @@ class PcTabState extends State<PcTab> {
                     tint: a.$2 == 'lock_screen' ? HyprTheme.danger : null,
                     onTap: () async {
                       HapticFeedback.selectionClick();
-                      final res = await s.api.desktopAction(a.$2);
-                      if (context.mounted && res['ok'] != true) toast(context, 'Failed');
+                      try {
+                        final res = await s.api.desktopAction(a.$2);
+                        if (context.mounted && res['ok'] != true) toast(context, 'Failed');
+                      } catch (_) {
+                        if (context.mounted) toast(context, 'Failed');
+                      }
                     },
                   ),
               ]),
@@ -317,7 +341,7 @@ class PcTabState extends State<PcTab> {
 
 
   Widget _liveView() {
-    if (!s.vaultOpen) {
+    if (s.moduleVaultLocked('screen')) {
       return Section(
         icon: Icons.monitor_rounded,
         tint: HyprTheme.accentCyan,

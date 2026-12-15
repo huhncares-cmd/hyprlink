@@ -20,6 +20,7 @@ class HyprApiClient {
   StoredSession session;
   String shellToken = '';
   String lastFingerprint = '';
+  Uint8List lastCertDer = Uint8List(0);
   late HttpClient _http = _client();
 
   HyprApiClient(this.session);
@@ -47,7 +48,11 @@ class HyprApiClient {
       final fp = sha256Fingerprint(cert.der);
       lastFingerprint = fp;
       // Strictly reject any unpinned or mismatched TLS certificate.
-      return session.certPin.isNotEmpty && fp == session.certPin;
+      final matched = session.certPin.isNotEmpty && fp == session.certPin;
+      if (matched) {
+        lastCertDer = Uint8List.fromList(cert.der);
+      }
+      return matched;
     };
     return client;
   }
@@ -75,6 +80,15 @@ class HyprApiClient {
         deepScan: deepScan,
       );
 
+  void _requirePinnedHttps(Uri uri) {
+    if (uri.scheme != 'https') {
+      throw const HttpException('Refusing non-HTTPS HyprLink connection');
+    }
+    if (session.certPin.trim().isEmpty) {
+      throw const CertificateMismatch('');
+    }
+  }
+
   Future<Map<String, dynamic>> request(
     String method,
     String path, {
@@ -85,9 +99,11 @@ class HyprApiClient {
   }) async {
     var uri = Uri.parse('${session.baseUrl}$path');
     if (query != null) uri = uri.replace(queryParameters: query);
+    _requirePinnedHttps(uri);
     for (var attempt = 0; attempt < 2; attempt++) {
       try {
         final req = await _http.openUrl(method, uri).timeout(timeout);
+        req.followRedirects = false;
         _headers(req, extraHeaders);
         if (body != null) {
           final bytes = utf8.encode(jsonEncode(body));
@@ -96,6 +112,10 @@ class HyprApiClient {
           req.add(bytes);
         }
         final resp = await req.close().timeout(timeout);
+        if (resp.statusCode >= 300 && resp.statusCode < 400) {
+          await resp.drain<void>();
+          return {'ok': false, '_status': resp.statusCode, 'error': 'Unexpected HTTP redirect blocked'};
+        }
         final text = await resp.transform(utf8.decoder).join().timeout(timeout);
         final decoded = text.trim().isEmpty ? <String, dynamic>{} : jsonDecode(text);
         final map = decoded is Map ? Map<String, dynamic>.from(decoded) : <String, dynamic>{};
@@ -141,7 +161,9 @@ class HyprApiClient {
     var uri = Uri.parse('${session.baseUrl}$path');
     if (query != null) uri = uri.replace(queryParameters: query);
     try {
+      _requirePinnedHttps(uri);
       final req = await _http.getUrl(uri).timeout(timeout);
+      req.followRedirects = false;
       _headers(req);
       final resp = await req.close().timeout(timeout);
       if (resp.statusCode != 200) {
@@ -153,6 +175,10 @@ class HyprApiClient {
         builder.add(chunk);
       }
       return builder.takeBytes();
+    } on CertificateMismatch {
+      return null;
+    } on HttpException {
+      return null;
     } on HandshakeException {
       return null;
     } on SocketException {
@@ -185,11 +211,14 @@ class HyprApiClient {
 
   /// Manually switches to a new IP/URL while staying signed in (verifies the pinned TLS cert).
   Future<Map<String, dynamic>> switchEndpoint(String rawUrl) async {
+    if (session.certPin.trim().isEmpty) {
+      return {'ok': false, 'error': 'Missing pinned TLS certificate. Please pair again.'};
+    }
     final norm = normalizeBaseUrl(rawUrl);
     if (norm.isEmpty) return {'ok': false, 'error': 'Invalid address.'};
     final host = await probe(norm, timeout: const Duration(seconds: 3));
     if (host == null) return {'ok': false, 'error': 'Desktop unreachable at $norm.'};
-    if (session.certPin.isNotEmpty && host.fingerprint != session.certPin) {
+    if (host.fingerprint != session.certPin) {
       return {
         'ok': false,
         'error': 'Different TLS certificate — this is another desktop. Sign out to connect to a different machine.',
@@ -243,6 +272,7 @@ class HyprApiClient {
       );
       resetHttpClient(force: true);
       try {
+        lastCertDer = Uint8List(0);
         final res = await request(
           'POST',
           '/api/v1/pair/complete',
@@ -256,6 +286,23 @@ class HyprApiClient {
             'vault_key_hw': vaultKeyHw,
           },
         );
+        if (res['ok'] == true) {
+          if (lastCertDer.isEmpty || sha256Fingerprint(lastCertDer) != qr.fingerprint) {
+            return {'ok': false, 'error': 'Desktop TLS certificate could not be verified for pairing transcript.'};
+          }
+          final localCode = computePairingSas(
+            pairToken: qr.pairToken,
+            devicePublicKeyDer: base64Decode(devicePublicKey),
+            vaultPublicKeyDer: base64Decode(vaultPublicKey),
+            certDer: lastCertDer,
+          );
+          final remoteCode = (res['code'] ?? '').toString().trim();
+          if (remoteCode.isNotEmpty && remoteCode != localCode) {
+            return {'ok': false, 'error': 'Pairing verification code mismatch — possible MITM attack.'};
+          }
+          res['code'] = localCode;
+          res['verified_locally'] = true;
+        }
         return res;
       } on CertificateMismatch {
         return {'ok': false, 'error': 'Desktop TLS certificate does not match QR code — possible MITM.'};
@@ -310,7 +357,7 @@ class HyprApiClient {
   Future<void> logout({bool everywhere = false}) async {
     if (session.token.isNotEmpty) {
       try {
-        await request('POST', '/api/v1/auth/logout', body: {});
+        await request('POST', '/api/v1/auth/logout', body: {'everywhere': everywhere});
       } catch (_) {}
     }
     shellToken = '';
@@ -354,6 +401,7 @@ class HyprApiClient {
     double dx = 0,
     double dy = 0,
     double scrollY = 0,
+    double scrollX = 0,
     String button = '',
     String action = 'click',
     double? normX,
@@ -365,6 +413,7 @@ class HyprApiClient {
         if (dx != 0) 'dx': dx,
         if (dy != 0) 'dy': dy,
         if (scrollY != 0) 'scroll_y': scrollY,
+        if (scrollX != 0) 'scroll_x': scrollX,
         if (button.isNotEmpty) ...{'button': button, 'action': action},
         'norm_x': ?normX,
         'norm_y': ?normY,
@@ -404,7 +453,7 @@ class HyprApiClient {
     String? subject,
     String? filename,
     Uint8List? bytes,
-    bool open = true,
+    bool open = false,
   }) =>
       request('POST', '/api/v1/share', timeout: const Duration(seconds: 90), body: {
         'open_on_desktop': open,
@@ -491,7 +540,9 @@ class HyprApiClient {
         if (output != null && output.isNotEmpty) 'output': output,
       };
       final uri = Uri.parse('${session.baseUrl}/api/v1/screen/stream').replace(queryParameters: query);
+      _requirePinnedHttps(uri);
       final req = await client.getUrl(uri).timeout(const Duration(seconds: 6));
+      req.followRedirects = false;
       _headers(req);
       final resp = await req.close().timeout(const Duration(seconds: 6));
       if (resp.statusCode != 200) {
@@ -547,9 +598,10 @@ class HyprApiClient {
   Stream<Map<String, dynamic>> terminalStream(String id, int offset) async* {
     final client = _client();
     try {
-      final req = await client.getUrl(
-        Uri.parse('${session.baseUrl}/api/v1/term/stream').replace(queryParameters: {'id': id, 'offset': '$offset'}),
-      );
+      final uri = Uri.parse('${session.baseUrl}/api/v1/term/stream').replace(queryParameters: {'id': id, 'offset': '$offset'});
+      _requirePinnedHttps(uri);
+      final req = await client.getUrl(uri);
+      req.followRedirects = false;
       _headers(req);
       final resp = await req.close();
       if (resp.statusCode != 200) {

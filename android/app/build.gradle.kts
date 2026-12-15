@@ -36,7 +36,7 @@ android {
 
     defaultConfig {
         applicationId = "dev.matjeschk.hyprlink"
-        minSdk = 26
+        minSdk = 30
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
@@ -65,9 +65,11 @@ flutter {
 }
 
 dependencies {
-    // 100% FLOSS (Apache-2.0) camera + QR decoding — zero Google Play Services / MLKit blobs.
+    // Camera + QR decoding (Apache-2.0) — no Google Play Services / MLKit.
     implementation("androidx.camera:camera-camera2:1.4.1")
     implementation("androidx.camera:camera-lifecycle:1.4.1")
     implementation("androidx.camera:camera-view:1.4.1")
     implementation("com.google.zxing:core:3.5.3")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }

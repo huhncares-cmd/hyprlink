@@ -88,7 +88,7 @@ class DesktopMediaService : Service() {
         val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val base = prefs.getString(KEY_BASE_URL, "").orEmpty()
         val token = readToken(this)
-        val pin = prefs.getString(KEY_PIN, "").orEmpty()
+        val pin = readPin(this)
         val savedKnown = prefs.getString(KEY_KNOWN_URLS, "").orEmpty()
             .split("\n").map { it.trim() }.filter { it.isNotEmpty() }
         hostLabel = prefs.getString(KEY_HOST, "").orEmpty().ifEmpty { "Desktop" }
@@ -101,7 +101,7 @@ class DesktopMediaService : Service() {
         currentToken = token
         currentPin = pin
         knownUrls = (listOf(base) + savedKnown).distinct()
-        http = BridgeHttp(base, token, pin)
+        http = BridgeHttp(base, token, pin, activeVaultToken)
         val idle = idleNotification()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(NOTIFICATION_ID, idle, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
@@ -153,7 +153,8 @@ class DesktopMediaService : Service() {
         var backoffMs = 3000L
         while (running) {
             try {
-                val client = http ?: break
+                val client = BridgeHttp(currentBaseUrl, currentToken, currentPin, activeVaultToken)
+                http = client
                 val state = client.getJson(
                     "/api/v1/media/wait?since=$since&clip_seq=$clipSeq&timeout=25${batteryQuerySuffix()}",
                     readTimeoutMs = 40000,
@@ -204,7 +205,8 @@ class DesktopMediaService : Service() {
                     return
                 }
                 if (e.code == 403) {
-                    // Vault locked (Strict Vault) or module disabled on desktop — back off quietly.
+                    // Vault locked (Strict Vault) or module disabled on desktop — clear stale in-memory Vault token and back off quietly.
+                    activeVaultToken = ""
                     main.post { render(null) }
                     sleepQuietly(15000L)
                     continue
@@ -234,11 +236,12 @@ class DesktopMediaService : Service() {
         for (url in candidates) {
             if (!running) return false
             try {
-                val probeClient = BridgeHttp(url, currentToken, currentPin)
-                val health = probeClient.getJson("/api/v1/health", readTimeoutMs = 2500)
+                // Probe /api/v1/health without transmitting the Bearer token before verifying pin & service
+                val probeClient = BridgeHttp(url, "", currentPin)
+                val health = probeClient.getJson("/api/v1/health", readTimeoutMs = 2500, maxBytes = 16 * 1024)
                 if (health.optString("service") == "quickshell-ai-mobile-bridge") {
                     currentBaseUrl = url
-                    http = probeClient
+                    http = BridgeHttp(url, currentToken, currentPin, activeVaultToken)
                     knownUrls = (listOf(url) + knownUrls).distinct().take(12)
                     getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                         .putString(KEY_BASE_URL, url)
@@ -265,19 +268,25 @@ class DesktopMediaService : Service() {
             sock.send(DatagramPacket(req, req.size, InetAddress.getByName("255.255.255.255"), 8766))
             val buf = ByteArray(1024)
             val deadline = System.currentTimeMillis() + 500
-            while (System.currentTimeMillis() < deadline && running) {
+            while (System.currentTimeMillis() < deadline && running && out.size < 16) {
                 val pkt = DatagramPacket(buf, buf.size)
                 try {
                     sock.receive(pkt)
                     val obj = JSONObject(String(pkt.data, 0, pkt.length, Charsets.UTF_8))
                     if (obj.optString("service") != "quickshell-ai-mobile-bridge") continue
                     val port = obj.optInt("port", 8765)
-                    pkt.address?.hostAddress?.let { out.add("https://$it:$port") }
+                    if (port !in 1..65535) continue
+                    pkt.address?.hostAddress?.let { ip ->
+                        val clean = ip.trim().substringBefore('%')
+                        if (isAllowedLanIp(clean) && out.size < 16) out.add(formatHostUrl(clean, port))
+                    }
                     val ips = obj.optJSONArray("ips")
                     if (ips != null) {
-                        for (i in 0 until ips.length()) {
-                            val ip = ips.optString(i).trim()
-                            if (ip.isNotEmpty()) out.add("https://$ip:$port")
+                        val cap = minOf(ips.length(), 8)
+                        for (i in 0 until cap) {
+                            if (out.size >= 16) break
+                            val clean = ips.optString(i).trim().substringBefore('%')
+                            if (clean.isNotEmpty() && isAllowedLanIp(clean)) out.add(formatHostUrl(clean, port))
                         }
                     }
                 } catch (_: Exception) {
@@ -429,6 +438,12 @@ class DesktopMediaService : Service() {
         const val KEY_AUTO_CLIP_MEDIA_SYNC = "auto_clip_media_sync"
         @Volatile var lastBackgroundClip: String = ""
         @Volatile var lastBackgroundMediaId: String = ""
+        // Strictly in-memory Vault token (never persisted to disk/SharedPreferences).
+        @Volatile var activeVaultToken: String = ""
+
+        fun setVaultToken(token: String) {
+            activeVaultToken = token.trim()
+        }
 
         fun writeSystemClipboardMedia(ctx: Context, filename: String, bytes: ByteArray): Boolean =
             ClipboardBridge.writeMedia(ctx, filename, bytes)
@@ -454,16 +469,52 @@ class DesktopMediaService : Service() {
                 .getBoolean(KEY_AUTO_CLIP_MEDIA_SYNC, false)
 
         private const val SECURE_KEY_TOKEN = "media_service_token"
+        private const val SECURE_KEY_PIN = "media_service_pin"
+
+        private val IPV4_REGEX = Regex("^(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})$")
+
+        /** Allows only local/private LAN IP literals (RFC1918, CGNAT, link-local, IPv6 ULA/link-local). */
+        fun isAllowedLanIp(raw: String): Boolean {
+            val ip = raw.trim().substringBefore('%')
+            if (ip.isEmpty() || ip.length > 64) return false
+            val m = IPV4_REGEX.matchEntire(ip)
+            if (m != null) {
+                val a = m.groupValues[1].toIntOrNull() ?: return false
+                val b = m.groupValues[2].toIntOrNull() ?: return false
+                val c = m.groupValues[3].toIntOrNull() ?: return false
+                val d = m.groupValues[4].toIntOrNull() ?: return false
+                if (a !in 0..255 || b !in 0..255 || c !in 0..255 || d !in 0..255) return false
+                return a == 10 ||
+                    (a == 172 && b in 16..31) ||
+                    (a == 192 && b == 168) ||
+                    (a == 100 && b in 64..127) ||
+                    (a == 169 && b == 254)
+            }
+            if (ip.contains(':')) {
+                val lower = ip.lowercase()
+                if (!lower.all { it in '0'..'9' || it in 'a'..'f' || it == ':' }) return false
+                val first = lower.substringBefore(':')
+                if (first.length in 1..4) {
+                    val v = first.toIntOrNull(16) ?: return false
+                    // IPv6 ULA fc00::/7 or Link-Local fe80::/10
+                    return (v and 0xFE00) == 0xFC00 || (v and 0xFFC0) == 0xFE80
+                }
+            }
+            return false
+        }
+
+        internal fun formatHostUrl(ip: String, port: Int): String {
+            val clean = ip.trim().substringBefore('%')
+            return if (clean.contains(':')) "https://[$clean]:$port" else "https://$clean:$port"
+        }
 
         fun readToken(ctx: Context): String {
             val encrypted = SecureStore.get(ctx, SECURE_KEY_TOKEN).orEmpty()
             if (encrypted.isNotEmpty()) {
-                // Ensure any legacy plaintext token is purged
                 val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 if (prefs.contains(KEY_TOKEN)) prefs.edit().remove(KEY_TOKEN).apply()
                 return encrypted
             }
-            // One-time migration from legacy plaintext SharedPreferences to AES-GCM SecureStore
             val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val legacy = prefs.getString(KEY_TOKEN, "").orEmpty()
             if (legacy.isNotEmpty()) {
@@ -474,11 +525,35 @@ class DesktopMediaService : Service() {
             return ""
         }
 
+        fun readPin(ctx: Context): String {
+            val encrypted = SecureStore.get(ctx, SECURE_KEY_PIN).orEmpty()
+            if (encrypted.isNotEmpty()) {
+                val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                if (prefs.contains(KEY_PIN)) prefs.edit().remove(KEY_PIN).apply()
+                return encrypted
+            }
+            val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val legacy = prefs.getString(KEY_PIN, "").orEmpty()
+            if (legacy.isNotEmpty()) {
+                SecureStore.set(ctx, SECURE_KEY_PIN, legacy)
+                prefs.edit().remove(KEY_PIN).apply()
+                return legacy
+            }
+            return ""
+        }
+
         fun hasToken(ctx: Context): Boolean = readToken(ctx).isNotEmpty()
 
         fun clearToken(ctx: Context) {
+            activeVaultToken = ""
+            PhoneNotificationListener.clearSensitiveState()
+            FileStorageHelper.clearPrivateCaches(ctx)
             SecureStore.set(ctx, SECURE_KEY_TOKEN, null)
-            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_TOKEN).apply()
+            SecureStore.set(ctx, SECURE_KEY_PIN, null)
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .remove(KEY_TOKEN)
+                .remove(KEY_PIN)
+                .apply()
         }
 
         fun configure(
@@ -490,12 +565,13 @@ class DesktopMediaService : Service() {
             knownUrls: List<String> = emptyList(),
         ) {
             val merged = (listOf(baseUrl) + knownUrls).map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(12)
-            // Store Bearer token ONLY in AES-256-GCM Keystore-backed SecureStore, never plaintext SharedPreferences
+            // Store Bearer token and TLS pin ONLY in AES-256-GCM Keystore-backed SecureStore
             SecureStore.set(ctx, SECURE_KEY_TOKEN, token.ifEmpty { null })
+            SecureStore.set(ctx, SECURE_KEY_PIN, pin.ifEmpty { null })
             ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .remove(KEY_TOKEN)
+                .remove(KEY_PIN)
                 .putString(KEY_BASE_URL, baseUrl)
-                .putString(KEY_PIN, pin)
                 .putString(KEY_HOST, host)
                 .putString(KEY_KNOWN_URLS, merged.joinToString("\n"))
                 .apply()
@@ -529,7 +605,9 @@ class BootReceiver : android.content.BroadcastReceiver() {
         if (prefs.getBoolean(DesktopMediaService.KEY_ENABLED, true) &&
             DesktopMediaService.hasToken(context)
         ) {
-            DesktopMediaService.start(context)
+            // Android 12–15 may restrict connectedDevice FGS launch from BOOT_COMPLETED;
+            // catch cleanly so reboot never triggers a crash dialog.
+            runCatching { DesktopMediaService.start(context) }
         }
     }
 }

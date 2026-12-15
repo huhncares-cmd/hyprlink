@@ -43,10 +43,42 @@ class _LiveScreenState extends State<LiveScreen> {
   Offset? _tapIndicator;
   Offset? _lastTapLocal;
   Size? _lastTapSize;
+  double _scrollY = 0;
+  bool _scrollFlushing = false;
+
+  Future<void> _flushScroll() async {
+    if (_scrollFlushing || !_running || !mounted) return;
+    _scrollFlushing = true;
+    try {
+      while (_running && mounted && _scrollY.abs() >= 0.8) {
+        final sc = _scrollY;
+        _scrollY = 0;
+        await widget.state.api.sendMouse(scrollY: sc);
+      }
+    } finally {
+      _scrollFlushing = false;
+    }
+  }
+
+  void _onAppStateChanged() {
+    if (!mounted || !_running) return;
+    if (widget.state.moduleVaultLocked('screen') || !widget.state.moduleEnabled('screen')) {
+      _running = false;
+      _streamEpoch++;
+      _streamSub?.cancel();
+      if (_audioOn) {
+        Native.stopDesktopAudio();
+        _audioOn = false;
+      }
+      setState(() => _frame = null);
+      Navigator.of(context).popUntil((route) => route.isFirst);
+    }
+  }
 
   @override
   void initState() {
     super.initState();
+    widget.state.addListener(_onAppStateChanged);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     SystemChrome.setPreferredOrientations(const [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
     _startStream();
@@ -55,6 +87,7 @@ class _LiveScreenState extends State<LiveScreen> {
 
   @override
   void dispose() {
+    widget.state.removeListener(_onAppStateChanged);
     _running = false;
     _streamEpoch++;
     _streamSub?.cancel();
@@ -337,6 +370,36 @@ class _LiveScreenState extends State<LiveScreen> {
             ),
           ),
         ),
+        // Right-edge scroll strip: smooth vertical scrolling without interfering with pinch-to-zoom.
+        if (_controls)
+          Positioned(
+            right: 6,
+            top: 64,
+            bottom: 24,
+            width: 38,
+            child: Listener(
+              behavior: HitTestBehavior.opaque,
+              onPointerDown: (_) => _scheduleHide(),
+              onPointerMove: (e) {
+                _scheduleHide();
+                _scrollY += -e.delta.dy * 0.55;
+                _flushScroll();
+              },
+              child: Container(
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.38),
+                  borderRadius: BorderRadius.circular(19),
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+                ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.unfold_more_rounded, size: 20, color: Colors.white.withValues(alpha: 0.72)),
+                  ],
+                ),
+              ),
+            ),
+          ),
         // Small handle to bring the controls back without clicking on the desktop.
         if (!_controls)
           Positioned(

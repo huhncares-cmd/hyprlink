@@ -4,12 +4,20 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../theme/hypr_theme.dart';
+import 'desktop_media.dart';
 import 'device_key.dart';
 import 'hypr_api_client.dart';
 import 'native.dart';
 import 'remote_terminal.dart';
 
 enum ConnectionStatus { connecting, connected, reconnecting, offline }
+
+class SavedFileNotice {
+  final String name;
+  final String? savedPath;
+  final Uint8List bytes;
+  const SavedFileNotice({required this.name, required this.savedPath, required this.bytes});
+}
 
 /// Shared state of the signed-in app: assistant, media, vault, connection health, and live poll.
 class AppState extends ChangeNotifier {
@@ -33,7 +41,7 @@ class AppState extends ChangeNotifier {
   List<Map<String, dynamic>> macros = const [];
   bool autoClipboardSync = true;
   bool autoClipboardMediaSync = false;
-  int _lastRemoteClipSeq = 0;
+  int _lastRemoteClipSeq = -1;
   String _lastSyncedClip = '';
   bool vaultOpen = false;
   ConnectionStatus connection = ConnectionStatus.connecting;
@@ -43,11 +51,21 @@ class AppState extends ChangeNotifier {
   DateTime? _lastFastScan;
   DateTime? _lastDeepScan;
   final _messages = StreamController<String>.broadcast();
+  final _savedFiles = StreamController<SavedFileNotice>.broadcast();
   Timer? _timer;
   bool _polling = false;
+  bool _disposed = false;
+
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
 
   /// Short user-facing notices (desktop pushes etc.).
   Stream<String> get messages => _messages.stream;
+
+  /// Desktop-pushed files saved to Downloads; user chooses explicitly whether to open.
+  Stream<SavedFileNotice> get savedFiles => _savedFiles.stream;
 
   bool get busy => sending || ai.busy;
   bool get isOnline => connection == ConnectionStatus.connected;
@@ -225,9 +243,11 @@ class AppState extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     terminal.dispose();
     _timer?.cancel();
     _messages.close();
+    _savedFiles.close();
     super.dispose();
   }
 
@@ -246,6 +266,13 @@ class AppState extends ChangeNotifier {
 
   /// Controlled by the desktop (`capabilities.strict_vault`). When true, ALL features require Vault unlock.
   bool strictVault = false;
+
+  /// True when the desktop reports an installed theme toggle script (`capabilities.has_theme_toggle`).
+  bool hasThemeToggle = false;
+
+  /// Controlled by desktop Settings (`capabilities.allow_local_only_notifications`, default false).
+  bool allowLocalOnlyNotifications = false;
+  bool _allowLocalOnlySynced = false;
 
   /// Granular per-module Vault policy controlled from hyprlink-desktop Settings.
   Map<String, bool> vaultModules = const {};
@@ -289,6 +316,15 @@ class AppState extends ChangeNotifier {
       final caps = Map<String, dynamic>.from(res['capabilities'] as Map);
       if (caps['ai'] is bool) aiEnabled = caps['ai'] == true;
       if (caps['strict_vault'] is bool) strictVault = caps['strict_vault'] == true;
+      if (caps['has_theme_toggle'] is bool) hasThemeToggle = caps['has_theme_toggle'] == true;
+      if (caps['allow_local_only_notifications'] is bool) {
+        final allowLocal = caps['allow_local_only_notifications'] == true;
+        if (!_allowLocalOnlySynced || allowLocal != allowLocalOnlyNotifications) {
+          _allowLocalOnlySynced = true;
+          allowLocalOnlyNotifications = allowLocal;
+          unawaited(Native.setAllowLocalOnlyNotifications(allowLocal));
+        }
+      }
       if (caps['modules'] is Map) {
         final raw = Map<String, dynamic>.from(caps['modules'] as Map);
         modules = raw.map((k, v) => MapEntry(k, v == true));
@@ -303,6 +339,10 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// Exposed for unit testing capability parsing.
+  @visibleForTesting
+  void applyCapabilitiesForTest(Map<String, dynamic> res) => _applyCapabilities(res);
+
   /// The desktop shell (PTY); shared by the PC tab and the fullscreen terminal.
   late final RemoteTerminal terminal = RemoteTerminal(api, onVaultLost: () => setVault(false));
   double terminalFontSize = 10;
@@ -311,7 +351,9 @@ class AppState extends ChangeNotifier {
     if (!open) {
       api.shellToken = '';
       terminal.disconnect();
+      unawaited(Native.clearCaches());
     }
+    unawaited(DesktopMediaNotification.syncVaultToken(open ? api.shellToken : ''));
     final changed = vaultOpen != open;
     vaultOpen = open;
     notifyListeners();
@@ -449,6 +491,9 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  @visibleForTesting
+  void handleRemoteClipboardForTest(Map<String, dynamic> cb) => _handleRemoteClipboard(cb);
+
   void _handleRemoteClipboard(Map<String, dynamic> cb) {
     final seq = (cb['seq'] as num?)?.toInt() ?? 0;
     final kind = (cb['kind'] ?? 'text').toString();
@@ -456,8 +501,9 @@ class AppState extends ChangeNotifier {
     final mediaId = (cb['media_id'] ?? '').toString();
     final filename = (cb['filename'] ?? 'clipboard.png').toString();
     final source = (cb['source'] ?? 'desktop').toString();
-    if (_lastRemoteClipSeq == 0) {
-      // Baseline on first poll so startup never overwrites the phone's existing clipboard.
+    if (_lastRemoteClipSeq < 0) {
+      // Baseline on first poll so startup never overwrites the phone's existing clipboard,
+      // while ensuring the desktop's very first copy (seq == 1) is never dropped.
       _lastRemoteClipSeq = seq;
       return;
     }
@@ -539,8 +585,10 @@ class AppState extends ChangeNotifier {
       final bytes = await api.downloadPushedFile((file['id'] ?? '').toString());
       if (bytes != null) {
         final saved = await Native.saveToDownloads(name, bytes);
-        final opened = await Native.openFileOnPhone(name, bytes);
-        notice(opened ? 'Opened & saved: ${saved ?? name}' : 'Saved: ${saved ?? name}');
+        // Never auto-launch pushed files (e.g. APKs) — let user tap Open explicitly.
+        if (!_disposed) {
+          _savedFiles.add(SavedFileNotice(name: name, savedPath: saved, bytes: bytes));
+        }
       }
     }
     if (push['pending_reply'] is Map) {

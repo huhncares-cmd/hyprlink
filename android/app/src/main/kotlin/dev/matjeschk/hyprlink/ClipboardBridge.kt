@@ -1,8 +1,10 @@
 package dev.matjeschk.hyprlink
 
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.Build
 import androidx.core.content.FileProvider
 import java.io.File
 import java.io.FileOutputStream
@@ -10,22 +12,34 @@ import java.io.FileOutputStream
 /** Shared Android system clipboard reader/writer for text, images, and files. */
 object ClipboardBridge {
     private const val MAX_MEDIA_BYTES = 16 * 1024 * 1024
+    private const val EXTRA_IS_SENSITIVE_COMPAT = "android.content.extra.IS_SENSITIVE"
+
+    private fun isSensitive(desc: ClipDescription?): Boolean {
+        val extras = desc?.extras ?: return false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (extras.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE, false)) return true
+        }
+        return extras.getBoolean(EXTRA_IS_SENSITIVE_COMPAT, false)
+    }
 
     fun readItem(ctx: Context, includeMedia: Boolean = true): Map<String, Any?> {
         return try {
             val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return mapOf("kind" to "empty")
             val clip = cm.primaryClip ?: return mapOf("kind" to "empty")
+            if (isSensitive(clip.description)) return mapOf("kind" to "empty")
             if (clip.itemCount <= 0) return mapOf("kind" to "empty")
             val item = clip.getItemAt(0)
             val uri = item.uri
             if (uri != null) {
                 if (!includeMedia) return mapOf("kind" to "empty")
+                if (!FileStorageHelper.isAllowedShareUri(uri.scheme, uri.authority, ctx.packageName)) {
+                    return mapOf("kind" to "empty")
+                }
                 val mime = ctx.contentResolver.getType(uri) ?: "application/octet-stream"
                 val name = FileStorageHelper.resolveDisplayName(ctx, uri)
                     ?: if (mime.startsWith("image/")) "clipboard.png" else "clipboard.bin"
                 val bytes = ctx.contentResolver.openInputStream(uri)?.use { stream ->
-                    val data = stream.readBytes()
-                    if (data.size <= MAX_MEDIA_BYTES) data else null
+                    FileStorageHelper.readBounded(stream, MAX_MEDIA_BYTES)
                 }
                 if (bytes != null && bytes.isNotEmpty()) {
                     val kind = if (mime.startsWith("image/")) "image" else "file"

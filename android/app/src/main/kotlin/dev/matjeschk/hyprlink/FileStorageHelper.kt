@@ -10,13 +10,52 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.io.InputStream
 import java.net.URLConnection
 
 /** Shared helpers for filename sanitization, MediaStore downloads, FileProvider previews, and share intents. */
 object FileStorageHelper {
+    const val MAX_SHARE_BYTES = 32 * 1024 * 1024
     private val UNSAFE_CHARS = Regex("[\\x00-\\x1F\\x7F/\\\\:*?\"<>|]")
+
+    fun readBounded(stream: InputStream, maxBytes: Int): ByteArray? {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(16384)
+        var total = 0
+        while (true) {
+            val n = stream.read(buf)
+            if (n <= 0) break
+            total += n
+            if (total > maxBytes) return null
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
+    }
+
+    fun isAllowedShareUri(scheme: String?, authority: String?, packageName: String): Boolean {
+        if (!scheme.equals("content", ignoreCase = true)) return false
+        val auth = authority?.trim().orEmpty()
+        if (auth.isEmpty()) return false
+        if (auth.equals("$packageName.fileprovider", ignoreCase = true)) return false
+        if (auth.equals(packageName, ignoreCase = true) || auth.startsWith("$packageName.", ignoreCase = true)) {
+            return false
+        }
+        return true
+    }
+
+    fun clearPrivateCaches(ctx: Context) {
+        for (sub in listOf("hyprlink_open", "hyprlink_clip")) {
+            runCatching {
+                val dir = File(ctx.cacheDir, sub)
+                if (dir.exists()) {
+                    dir.listFiles()?.forEach { it.delete() }
+                }
+            }
+        }
+    }
 
     private val EXTRA_MIME_TYPES = mapOf(
         "md" to "text/markdown",
@@ -106,9 +145,9 @@ object FileStorageHelper {
                 list?.firstOrNull()
             }
 
-            if (streamUri != null) {
+            if (streamUri != null && isAllowedShareUri(streamUri.scheme, streamUri.authority, ctx.packageName)) {
                 filename = resolveDisplayName(ctx, streamUri) ?: "shared_file"
-                fileBytes = ctx.contentResolver.openInputStream(streamUri)?.use { it.readBytes() }
+                fileBytes = ctx.contentResolver.openInputStream(streamUri)?.use { readBounded(it, MAX_SHARE_BYTES) }
             }
         } catch (_: Exception) {
         }

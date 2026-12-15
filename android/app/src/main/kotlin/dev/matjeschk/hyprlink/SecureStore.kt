@@ -7,6 +7,7 @@ import android.util.Base64
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.security.KeyStore
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -32,15 +33,32 @@ class SecureStore(private val context: Context) : MethodChannel.MethodCallHandle
         const val CHANNEL = "dev.matjeschk.hyprlink/store"
         private const val PREFS_NAME = "hyprlink_secure"
         private const val ALIAS = "hyprlink_store_key"
+        private const val VERSION_AAD_PREFIX = "v2:"
         private val lock = Any()
 
         fun get(context: Context, key: String): String? = synchronized(lock) {
             val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val stored = prefs.getString(key, null) ?: return null
             return try {
-                decrypt(stored)
-            } catch (_: Exception) {
+                if (stored.startsWith(VERSION_AAD_PREFIX)) {
+                    decrypt(stored.removePrefix(VERSION_AAD_PREFIX), aad = key)
+                } else {
+                    // Seamless one-time upgrade from legacy un-bound ciphertext to AAD-bound v2
+                    val plain = decrypt(stored, aad = null)
+                    runCatching { prefs.edit().putString(key, encrypt(plain, aad = key)).apply() }
+                    plain
+                }
+            } catch (_: AEADBadTagException) {
                 prefs.edit().remove(key).apply()
+                null
+            } catch (_: IllegalArgumentException) {
+                prefs.edit().remove(key).apply()
+                null
+            } catch (_: IndexOutOfBoundsException) {
+                prefs.edit().remove(key).apply()
+                null
+            } catch (_: Exception) {
+                // Transient Keystore/provider errors must never wipe stored credentials
                 null
             }
         }
@@ -51,9 +69,9 @@ class SecureStore(private val context: Context) : MethodChannel.MethodCallHandle
                 prefs.edit().remove(key).apply()
             } else {
                 try {
-                    prefs.edit().putString(key, encrypt(value)).apply()
+                    prefs.edit().putString(key, encrypt(value, aad = key)).apply()
                 } catch (_: Exception) {
-                    prefs.edit().remove(key).apply()
+                    // Keep prior stored value intact on transient Keystore failures
                 }
             }
         }
@@ -73,16 +91,25 @@ class SecureStore(private val context: Context) : MethodChannel.MethodCallHandle
             }
         }
 
-        private fun encrypt(plain: String): String {
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, secretKey()) }
+        private fun encrypt(plain: String, aad: String): String {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply {
+                init(Cipher.ENCRYPT_MODE, secretKey())
+                updateAAD(aad.toByteArray(Charsets.UTF_8))
+            }
             val ct = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
-            return Base64.encodeToString(cipher.iv, Base64.NO_WRAP) + ":" + Base64.encodeToString(ct, Base64.NO_WRAP)
+            return VERSION_AAD_PREFIX +
+                Base64.encodeToString(cipher.iv, Base64.NO_WRAP) +
+                ":" +
+                Base64.encodeToString(ct, Base64.NO_WRAP)
         }
 
-        private fun decrypt(stored: String): String {
-            val (iv, ct) = stored.split(":", limit = 2)
+        private fun decrypt(stored: String, aad: String?): String {
+            val parts = stored.split(":", limit = 2)
+            if (parts.size != 2) throw IllegalArgumentException("Malformed ciphertext")
+            val (iv, ct) = parts
             val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply {
                 init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)))
+                if (aad != null) updateAAD(aad.toByteArray(Charsets.UTF_8))
             }
             return String(cipher.doFinal(Base64.decode(ct, Base64.NO_WRAP)), Charsets.UTF_8)
         }

@@ -45,8 +45,8 @@ class _AboutSheetState extends State<AboutSheet> {
     });
   }
 
-  String get _versionName => (_info['version_name'] ?? '2.0.0').toString();
-  String get _versionCode => (_info['version_code'] ?? '2').toString();
+  String get _versionName => (_info['version_name'] ?? '2.1.1').toString();
+  String get _versionCode => (_info['version_code'] ?? '6').toString();
   String get _packageName => (_info['package_name'] ?? 'dev.matjeschk.hyprlink').toString();
   String get _deviceLabel {
     final model = (_info['device_model'] ?? 'Android').toString();
@@ -134,7 +134,7 @@ class _AboutSheetState extends State<AboutSheet> {
                 if (api != null && api.hostname.isNotEmpty) _row('Desktop', api.hostname),
                 if (pinShort.isNotEmpty) _row('TLS SHA-256', pinShort, mono: true),
                 _row('Device', _deviceLabel),
-                _row('License', 'GPL-3.0-or-later · FLOSS'),
+                _row('License', 'GPL-3.0-or-later'),
                 _row('Author', 'Raphael Matjeschk', last: true),
               ]),
             ),

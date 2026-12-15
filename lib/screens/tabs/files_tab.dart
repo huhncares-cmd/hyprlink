@@ -41,10 +41,10 @@ class FilesTabState extends State<FilesTab> {
   }
 
   void _onState() {
-    if (s.vaultOpen && s.moduleEnabled('files') && !_loadedOnce) {
+    if (s.moduleEnabled('files') && !s.moduleVaultLocked('files') && !_loadedOnce) {
       _loadedOnce = true;
       openDir(_dir);
-    } else if (!s.vaultOpen) {
+    } else if (s.moduleVaultLocked('files')) {
       _loadedOnce = false;
     }
   }
@@ -62,7 +62,9 @@ class FilesTabState extends State<FilesTab> {
   Future<void> openDir(String dir) async {
     final res = await s.api.listFiles(dir);
     if (!mounted) return;
-    if (res['requires_2fa'] == true) return s.setVault(false);
+    if (res['requires_vault'] == true || res['requires_2fa'] == true || res['_status'] == 401) {
+      return s.setVault(false);
+    }
     setState(() {
       _dir = (res['dir'] ?? '').toString();
       _parent = (res['parent'] ?? '').toString();
@@ -154,8 +156,8 @@ class FilesTabState extends State<FilesTab> {
         ];
         return RefreshIndicator(
           onRefresh: () async {
-            if (s.moduleEnabled('clipboard')) await _clipboardKey.currentState?.reload();
-            if (s.vaultOpen && s.moduleEnabled('files')) await openDir(_dir);
+            if (s.moduleEnabled('clipboard') && !s.moduleVaultLocked('clipboard')) await _clipboardKey.currentState?.reload();
+            if (s.moduleEnabled('files') && !s.moduleVaultLocked('files')) await openDir(_dir);
           },
           child: ListView.separated(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),

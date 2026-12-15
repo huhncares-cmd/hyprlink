@@ -1,0 +1,5 @@
+Security hardening & stability fixes:
+- Hardened URL normalization (IPv6, case-insensitive schemes, strict QR URL validation) and MJPEG header bounds
+- Fixed BootReceiver export, off-main-thread desktop audio startup, and Live Screen Vault-lock cutoff
+- Ensured local-only notification preference always syncs on startup and cleaned up MethodChannel handlers on dispose
+- Polished trackpad two-finger scroll tap rejection and expanded automated unit tests

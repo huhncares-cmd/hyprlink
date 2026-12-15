@@ -1,0 +1,4 @@
+- Independently derive and verify the 6-digit QR pairing code on Android before approval
+- Support Vault-protected notification mirroring using in-memory Vault tokens with coalesced retry upon unlock
+- Fix "Sign out all sessions" to invalidate all active sessions across devices without unpairing device identities
+- Expand automated unit and widget test suite
