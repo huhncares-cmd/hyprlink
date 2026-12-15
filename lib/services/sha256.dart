@@ -1,7 +1,8 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
-/// Minimal SHA-256 (FIPS 180-4) used to fingerprint the desktop's TLS certificate.
-String sha256Fingerprint(List<int> data) {
+/// Minimal SHA-256 (FIPS 180-4) returning the 32 raw digest bytes.
+Uint8List sha256Bytes(List<int> data) {
   const k = <int>[
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
     0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
@@ -58,8 +59,36 @@ String sha256Fingerprint(List<int> data) {
       h[i] = (h[i] + add[i]) & 0xffffffff;
     }
   }
-  return h
-      .expand((v) => [v >> 24, (v >> 16) & 0xff, (v >> 8) & 0xff, v & 0xff])
-      .map((b) => b.toRadixString(16).padLeft(2, '0').toUpperCase())
-      .join(':');
+  final out = Uint8List(32);
+  for (var i = 0; i < 8; i++) {
+    out[i * 4] = (h[i] >> 24) & 0xff;
+    out[i * 4 + 1] = (h[i] >> 16) & 0xff;
+    out[i * 4 + 2] = (h[i] >> 8) & 0xff;
+    out[i * 4 + 3] = h[i] & 0xff;
+  }
+  return out;
+}
+
+/// Colon-separated uppercase SHA-256 fingerprint (used for TLS certificate pinning).
+String sha256Fingerprint(List<int> data) =>
+    sha256Bytes(data).map((b) => b.toRadixString(16).padLeft(2, '0').toUpperCase()).join(':');
+
+/// Independently derives the deterministic 6-digit pairing verification code (SAS)
+/// from the cryptographic pairing transcript — matching `hyprlink_desktop.security.compute_pairing_sas`.
+String computePairingSas({
+  required String pairToken,
+  required Uint8List devicePublicKeyDer,
+  required Uint8List vaultPublicKeyDer,
+  required Uint8List certDer,
+}) {
+  final transcript = BytesBuilder(copy: false)
+    ..add(utf8.encode('hyprlink-pair-v2:'))
+    ..add(utf8.encode(pairToken))
+    ..add(devicePublicKeyDer)
+    ..add(vaultPublicKeyDer)
+    ..add(certDer);
+  final digest = sha256Bytes(transcript.takeBytes());
+  final num = ((digest[0] << 24) | (digest[1] << 16) | (digest[2] << 8) | digest[3]) % 1000000;
+  final raw = num.toString().padLeft(6, '0');
+  return '${raw.substring(0, 3)} ${raw.substring(3)}';
 }

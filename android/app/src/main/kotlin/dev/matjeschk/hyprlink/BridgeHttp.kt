@@ -12,7 +12,12 @@ import javax.net.ssl.SSLContext
 import javax.net.ssl.X509TrustManager
 
 /** Strictly TLS-pinned HTTP client for native Android background services talking to hyprlink-desktop. */
-class BridgeHttp(private val baseUrl: String, private val token: String, private val pinSha256: String) {
+class BridgeHttp(
+    private val baseUrl: String,
+    private val token: String,
+    private val pinSha256: String,
+    private val vaultToken: String = "",
+) {
     class HttpError(val code: Int) : Exception("HTTP $code")
 
     private val sslFactory by lazy {
@@ -47,6 +52,10 @@ class BridgeHttp(private val baseUrl: String, private val token: String, private
         conn.readTimeout = readTimeoutMs
         if (token.isNotEmpty()) {
             conn.setRequestProperty("Authorization", "Bearer $token")
+        }
+        if (vaultToken.isNotEmpty()) {
+            conn.setRequestProperty("X-Vault-Token", vaultToken)
+            conn.setRequestProperty("X-Shell-Token", vaultToken)
         }
         conn.setRequestProperty("Accept", "application/json")
         for ((k, v) in extraHeaders) {

@@ -39,6 +39,18 @@ class DesktopMediaNotification {
     }
   }
 
+  /// Forwards the active, time-limited Vault token strictly in memory to native background
+  /// services (media & notification listener) and clears it immediately when Vault locks.
+  static Future<void> syncVaultToken(String vaultToken) async {
+    try {
+      await _channel.invokeMethod<void>('setVaultToken', {'vault_token': vaultToken});
+    } on PlatformException {
+      // ignore
+    } on MissingPluginException {
+      // ignore
+    }
+  }
+
   /// Called when the user taps the media notification while the app runs; also returns
   /// whether the app was cold-started from that notification.
   static Future<bool> listenForOpen(void Function() onOpen) async {

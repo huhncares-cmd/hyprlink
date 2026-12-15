@@ -105,12 +105,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   void _sessionLost() {
     if (!mounted) return;
+    DesktopMediaNotification.syncVaultToken('');
     DesktopMediaNotification.stop(forgetToken: true);
     widget.api.logout();
     widget.onLogout();
   }
 
   Future<void> _logout({bool everywhere = false}) async {
+    await DesktopMediaNotification.syncVaultToken('');
     await DesktopMediaNotification.stop(forgetToken: true);
     await widget.api.logout(everywhere: everywhere);
     widget.onLogout();
@@ -259,7 +261,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     _menuItem('about', Icons.info_outline_rounded, 'About HyprLink'),
                     const PopupMenuDivider(),
                     _menuItem('logout', Icons.logout_rounded, 'Sign out'),
-                    _menuItem('logout_all', Icons.devices_other_rounded, 'Sign out all devices', danger: true),
+                    _menuItem('logout_all', Icons.devices_other_rounded, 'Sign out all sessions', danger: true),
                   ],
                 ),
                 const SizedBox(width: 4),

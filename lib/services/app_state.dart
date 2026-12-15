@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../theme/hypr_theme.dart';
+import 'desktop_media.dart';
 import 'device_key.dart';
 import 'hypr_api_client.dart';
 import 'native.dart';
@@ -45,6 +46,12 @@ class AppState extends ChangeNotifier {
   final _messages = StreamController<String>.broadcast();
   Timer? _timer;
   bool _polling = false;
+  bool _disposed = false;
+
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
 
   /// Short user-facing notices (desktop pushes etc.).
   Stream<String> get messages => _messages.stream;
@@ -225,6 +232,7 @@ class AppState extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     terminal.dispose();
     _timer?.cancel();
     _messages.close();
@@ -312,6 +320,7 @@ class AppState extends ChangeNotifier {
       api.shellToken = '';
       terminal.disconnect();
     }
+    unawaited(DesktopMediaNotification.syncVaultToken(open ? api.shellToken : ''));
     final changed = vaultOpen != open;
     vaultOpen = open;
     notifyListeners();

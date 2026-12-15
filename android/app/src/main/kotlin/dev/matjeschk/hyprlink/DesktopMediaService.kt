@@ -101,7 +101,7 @@ class DesktopMediaService : Service() {
         currentToken = token
         currentPin = pin
         knownUrls = (listOf(base) + savedKnown).distinct()
-        http = BridgeHttp(base, token, pin)
+        http = BridgeHttp(base, token, pin, activeVaultToken)
         val idle = idleNotification()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(NOTIFICATION_ID, idle, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
@@ -153,7 +153,8 @@ class DesktopMediaService : Service() {
         var backoffMs = 3000L
         while (running) {
             try {
-                val client = http ?: break
+                val client = BridgeHttp(currentBaseUrl, currentToken, currentPin, activeVaultToken)
+                http = client
                 val state = client.getJson(
                     "/api/v1/media/wait?since=$since&clip_seq=$clipSeq&timeout=25${batteryQuerySuffix()}",
                     readTimeoutMs = 40000,
@@ -204,7 +205,8 @@ class DesktopMediaService : Service() {
                     return
                 }
                 if (e.code == 403) {
-                    // Vault locked (Strict Vault) or module disabled on desktop — back off quietly.
+                    // Vault locked (Strict Vault) or module disabled on desktop — clear stale in-memory Vault token and back off quietly.
+                    activeVaultToken = ""
                     main.post { render(null) }
                     sleepQuietly(15000L)
                     continue
@@ -429,6 +431,12 @@ class DesktopMediaService : Service() {
         const val KEY_AUTO_CLIP_MEDIA_SYNC = "auto_clip_media_sync"
         @Volatile var lastBackgroundClip: String = ""
         @Volatile var lastBackgroundMediaId: String = ""
+        // Strictly in-memory Vault token (never persisted to disk/SharedPreferences).
+        @Volatile var activeVaultToken: String = ""
+
+        fun setVaultToken(token: String) {
+            activeVaultToken = token.trim()
+        }
 
         fun writeSystemClipboardMedia(ctx: Context, filename: String, bytes: ByteArray): Boolean =
             ClipboardBridge.writeMedia(ctx, filename, bytes)
@@ -477,6 +485,7 @@ class DesktopMediaService : Service() {
         fun hasToken(ctx: Context): Boolean = readToken(ctx).isNotEmpty()
 
         fun clearToken(ctx: Context) {
+            activeVaultToken = ""
             SecureStore.set(ctx, SECURE_KEY_TOKEN, null)
             ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_TOKEN).apply()
         }

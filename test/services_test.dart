@@ -1,18 +1,87 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hyprlink/models/hypr_models.dart';
+import 'package:hyprlink/services/app_state.dart';
+import 'package:hyprlink/services/device_key.dart';
 import 'package:hyprlink/services/host_discovery.dart';
+import 'package:hyprlink/services/hypr_api_client.dart';
 import 'package:hyprlink/services/mjpeg_parser.dart';
+import 'package:hyprlink/services/session_store.dart';
+import 'package:hyprlink/services/sha256.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   group('HostDiscovery.normalizeBaseUrl', () {
     test('normalizes bare IPs, http URLs, trailing slashes, and api paths', () {
       expect(HostDiscovery.normalizeBaseUrl('192.168.1.20'), 'https://192.168.1.20:8765');
       expect(HostDiscovery.normalizeBaseUrl('http://10.0.0.5:9000/'), 'https://10.0.0.5:9000');
       expect(HostDiscovery.normalizeBaseUrl('https://host.local:8765/api/v1'), 'https://host.local:8765');
       expect(HostDiscovery.normalizeBaseUrl('   '), '');
+    });
+  });
+
+  group('SHA-256 & independent pairing SAS derivation', () {
+    test('matches FIPS 180-4 known answer vectors', () {
+      expect(
+        sha256Fingerprint(utf8.encode('abc')).replaceAll(':', '').toLowerCase(),
+        'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+      );
+      expect(
+        sha256Fingerprint(const []).replaceAll(':', '').toLowerCase(),
+        'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+      );
+    });
+
+    test('derives exact cross-platform 6-digit SAS matching Python desktop', () {
+      // Mirrors test_pairing_sas_deterministic_vector in hyprlink-desktop/tests/test_security_regression.py
+      final sas = computePairingSas(
+        pairToken: 'test-pair-token-v2',
+        devicePublicKeyDer: Uint8List.fromList([0x01, 0x02, 0x03, 0x04]),
+        vaultPublicKeyDer: Uint8List.fromList([0x05, 0x06, 0x07, 0x08]),
+        certDer: Uint8List.fromList([0x09, 0x0a, 0x0b, 0x0c]),
+      );
+      expect(sas, '855 056');
+
+      // Any single-byte modification in token, device key, vault key, or cert MUST alter the SAS
+      expect(
+        computePairingSas(
+          pairToken: 'test-pair-token-v3',
+          devicePublicKeyDer: Uint8List.fromList([0x01, 0x02, 0x03, 0x04]),
+          vaultPublicKeyDer: Uint8List.fromList([0x05, 0x06, 0x07, 0x08]),
+          certDer: Uint8List.fromList([0x09, 0x0a, 0x0b, 0x0c]),
+        ),
+        isNot(sas),
+      );
+      expect(
+        computePairingSas(
+          pairToken: 'test-pair-token-v2',
+          devicePublicKeyDer: Uint8List.fromList([0x01, 0x02, 0x03, 0x05]),
+          vaultPublicKeyDer: Uint8List.fromList([0x05, 0x06, 0x07, 0x08]),
+          certDer: Uint8List.fromList([0x09, 0x0a, 0x0b, 0x0c]),
+        ),
+        isNot(sas),
+      );
+      expect(
+        computePairingSas(
+          pairToken: 'test-pair-token-v2',
+          devicePublicKeyDer: Uint8List.fromList([0x01, 0x02, 0x03, 0x04]),
+          vaultPublicKeyDer: Uint8List.fromList([0x05, 0x06, 0x07, 0x09]),
+          certDer: Uint8List.fromList([0x09, 0x0a, 0x0b, 0x0c]),
+        ),
+        isNot(sas),
+      );
+      expect(
+        computePairingSas(
+          pairToken: 'test-pair-token-v2',
+          devicePublicKeyDer: Uint8List.fromList([0x01, 0x02, 0x03, 0x04]),
+          vaultPublicKeyDer: Uint8List.fromList([0x05, 0x06, 0x07, 0x08]),
+          certDer: Uint8List.fromList([0x09, 0x0a, 0x0b, 0x0d]),
+        ),
+        isNot(sas),
+      );
     });
   });
 
@@ -28,7 +97,6 @@ void main() {
         ..add(ascii.encode('\r\n'));
 
       final bytes = payload.takeBytes();
-      // Feed in tiny 7-byte slices to stress header + body reassembly across chunk boundaries.
       final chunks = <List<int>>[];
       for (var i = 0; i < bytes.length; i += 7) {
         chunks.add(bytes.sublist(i, (i + 7).clamp(0, bytes.length)));
@@ -42,7 +110,7 @@ void main() {
   });
 
   group('HyprAiState models', () {
-    test('parses config, history, steps, and sessions safely', () {
+    test('parses config, history, steps, and sessions safely with conservative defaults', () {
       final state = HyprAiState.fromJson({
         'busy': true,
         'config': {'provider': 'gemini', 'model': 'gemini-2.5-pro', 'screen_context': false},
@@ -66,6 +134,8 @@ void main() {
       expect(state.provider, 'gemini');
       expect(state.model, 'gemini-2.5-pro');
       expect(state.screenContext, isFalse);
+      expect(state.attachScreenshot, isFalse);
+      expect(state.systemActions, isFalse);
       expect(state.memoryWrites, isFalse);
       expect(state.sessions, hasLength(1));
       expect(state.history.single.isUser, isTrue);
@@ -102,6 +172,261 @@ void main() {
       expect(p, isNotNull);
       expect(p!.command, 'uname -a');
       expect(PendingCommandConfirmation.fromJson({'id': 'only-id'}), isNull);
+      expect(PendingCommandConfirmation.fromJson(null), isNull);
+    });
+  });
+
+  group('DeviceKeyStatus hardware detection labels', () {
+    test('maps Keystore hardware security levels accurately', () {
+      expect(const DeviceKeyStatus(vaultKeyHw: 'strongbox').securityBadge, 'StrongBox Hardware Key');
+      expect(const DeviceKeyStatus(vaultKeyHw: 'trusted_environment').securityBadge, 'TEE Hardware Key');
+      expect(const DeviceKeyStatus(vaultKeyHw: 'tee').securityBadge, 'TEE Hardware Key');
+      expect(const DeviceKeyStatus(vaultKeyHw: 'software').securityBadge, 'Software Keystore');
+      expect(const DeviceKeyStatus(vaultKeyHw: 'unknown').securityBadge, '');
+    });
+  });
+
+  group('StoredSession URL roaming & clearing', () {
+    test('deduplicates active and known URLs and clears credentials cleanly', () {
+      const s = StoredSession(
+        baseUrl: 'https://192.168.1.10:8765',
+        knownUrls: ['https://10.0.0.2:8765', 'https://192.168.1.10:8765'],
+        token: 'hl_dev_secret',
+        certPin: 'AA:BB:CC',
+        hostname: 'archbox',
+      );
+      expect(s.allKnownUrls, ['https://192.168.1.10:8765', 'https://10.0.0.2:8765']);
+
+      final roamed = s.withActiveUrl('https://100.64.0.5:8765', extraUrls: ['https://10.0.0.2:8765']);
+      expect(roamed.baseUrl, 'https://100.64.0.5:8765');
+      expect(roamed.allKnownUrls.first, 'https://100.64.0.5:8765');
+      expect(roamed.allKnownUrls, contains('https://192.168.1.10:8765'));
+
+      final cleared = roamed.copyWith(token: '', certPin: '');
+      expect(cleared.token, isEmpty);
+      expect(cleared.certPin, isEmpty);
+      expect(cleared.hostname, 'archbox');
+    });
+  });
+
+  group('AppState granular Vault, Strict Vault & module visibility', () {
+    test('enforces granular Vault modules and global Strict Vault override', () {
+      final api = HyprApiClient(const StoredSession(baseUrl: 'https://127.0.0.1:8765', token: 'hl_dev_x', certPin: 'AA'));
+      final state = AppState(api, onSessionLost: () {});
+      addTearDown(state.dispose);
+
+      state.modules = {'trackpad': true, 'clipboard': true, 'files': true, 'terminal': true, 'media': false};
+      state.vaultModules = {'clipboard': true, 'files': true, 'trackpad': false};
+      state.strictVault = false;
+      state.vaultOpen = false;
+
+      expect(state.moduleEnabled('media'), isFalse);
+      expect(state.moduleVaultLocked('trackpad'), isFalse);
+      expect(state.moduleVaultLocked('clipboard'), isTrue);
+      expect(state.moduleVaultLocked('media'), isFalse); // disabled module isn't merely Vault-locked
+
+      // Strict Vault overrides ALL individual module settings
+      state.strictVault = true;
+      expect(state.strictLocked, isTrue);
+      expect(state.moduleRequiresVault('trackpad'), isTrue);
+      expect(state.moduleVaultLocked('trackpad'), isTrue);
+
+      // Unlocking Vault clears module locks; locking clears api.shellToken
+      api.shellToken = 'hl_vlt_test';
+      state.setVault(true);
+      expect(state.vaultOpen, isTrue);
+      expect(state.strictLocked, isFalse);
+      expect(state.moduleVaultLocked('trackpad'), isFalse);
+
+      state.setVault(false);
+      expect(state.vaultOpen, isFalse);
+      expect(api.shellToken, isEmpty);
+      expect(state.moduleVaultLocked('trackpad'), isTrue);
+    });
+
+    test('hides tabs automatically when all of their modules are disabled on desktop', () {
+      final api = HyprApiClient(const StoredSession());
+      final state = AppState(api, onSessionLost: () {});
+      addTearDown(state.dispose);
+
+      state.modules = {
+        'trackpad': false,
+        'keyboard': false,
+        'macropad': false,
+        'workspaces': false,
+        'media': false,
+        'clipboard': false,
+        'files': false,
+        'terminal': false,
+        'quick_actions': false,
+        'scrcpy': false,
+        'notifications': false,
+        'screen': false,
+        'windows': false,
+      };
+      state.aiEnabled = false;
+
+      expect(state.showControlTab, isFalse);
+      expect(state.showFilesTab, isFalse);
+      expect(state.showPcTab, isFalse);
+
+      state.modules = {...state.modules, 'clipboard': true};
+      expect(state.showFilesTab, isTrue);
+      expect(state.showControlTab, isFalse);
+    });
+  });
+
+  group('HyprApiClient logout everywhere & TLS-pinned pairing', () {
+    HttpOverrides? prevOverrides;
+    setUp(() {
+      prevOverrides = HttpOverrides.current;
+      HttpOverrides.global = null;
+    });
+    tearDown(() {
+      HttpOverrides.global = prevOverrides;
+    });
+
+    test('logout forwards everywhere flag accurately and wipes local tokens', () async {
+      final captured = <Map<String, dynamic>>[];
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(server.close);
+      server.listen((req) async {
+        final raw = await utf8.decoder.bind(req).join();
+        captured.add({
+          'path': req.uri.path,
+          'auth': req.headers.value(HttpHeaders.authorizationHeader),
+          'body': jsonDecode(raw),
+        });
+        req.response
+          ..statusCode = 200
+          ..headers.contentType = ContentType.json
+          ..write(jsonEncode({'ok': true}))
+          ..close();
+      });
+
+      final baseUrl = 'http://127.0.0.1:${server.port}';
+      final api = HyprApiClient(StoredSession(baseUrl: baseUrl, token: 'hl_dev_abc', certPin: 'AA:BB'));
+      api.shellToken = 'hl_vlt_xyz';
+
+      await api.logout(everywhere: true);
+      expect(captured, hasLength(1));
+      expect(captured.single['path'], '/api/v1/auth/logout');
+      expect(captured.single['auth'], 'Bearer hl_dev_abc');
+      expect((captured.single['body'] as Map)['everywhere'], isTrue);
+      expect(api.token, isEmpty);
+      expect(api.shellToken, isEmpty);
+      expect(api.session.certPin, isEmpty);
+    });
+
+    test('submitQrPairing verifies cert pin & independent SAS and rejects tampered server code', () async {
+      // Generate an ephemeral self-signed EC P-256 cert via openssl for local HTTPS test server
+      final tmp = await Directory.systemTemp.createTemp('hyprlink_dart_tls_');
+      addTearDown(() => tmp.delete(recursive: true));
+      final certFile = '${tmp.path}/cert.pem';
+      final keyFile = '${tmp.path}/key.pem';
+      final gen = await Process.run('openssl', [
+        'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1',
+        '-nodes', '-days', '1', '-subj', '/CN=localhost',
+        '-keyout', keyFile, '-out', certFile,
+      ]);
+      expect(gen.exitCode, 0);
+      final derRes = await Process.run('openssl', ['x509', '-in', certFile, '-outform', 'DER'], stdoutEncoding: null);
+      expect(derRes.exitCode, 0);
+      final certDer = Uint8List.fromList(derRes.stdout as List<int>);
+      final certFp = sha256Fingerprint(certDer);
+
+      final ctx = SecurityContext()
+        ..useCertificateChain(certFile)
+        ..usePrivateKey(keyFile);
+
+      var tamperCode = false;
+      final server = await HttpServer.bindSecure(InternetAddress.loopbackIPv4, 0, ctx);
+      addTearDown(server.close);
+      server.listen((req) async {
+        final raw = await utf8.decoder.bind(req).join();
+        final body = jsonDecode(raw) as Map<String, dynamic>;
+        final expectedCode = computePairingSas(
+          pairToken: body['pair_token'].toString(),
+          devicePublicKeyDer: base64Decode(body['device_public_key'].toString()),
+          vaultPublicKeyDer: base64Decode(body['vault_public_key'].toString()),
+          certDer: certDer,
+        );
+        req.response
+          ..statusCode = 200
+          ..headers.contentType = ContentType.json
+          ..write(jsonEncode({
+            'ok': true,
+            'request_id': 'req1',
+            'poll_secret': 'sec1',
+            'code': tamperCode ? '000 000' : expectedCode,
+          }))
+          ..close();
+      });
+
+      final qr = QrPairingPayload(
+        version: 2,
+        pairToken: 'abcdefghijklmnopqrstuvwxyz1234',
+        fingerprint: certFp,
+        hostname: 'testbox',
+        urls: ['https://127.0.0.1:${server.port}'],
+      );
+      final devPub = base64Encode([1, 2, 3, 4]);
+      final vltPub = base64Encode([5, 6, 7, 8]);
+
+      // 1. Valid pinned cert + matching locally-derived SAS succeeds
+      final api = HyprApiClient(const StoredSession());
+      final okRes = await api.submitQrPairing(
+        qr: qr,
+        deviceName: 'Pixel Test',
+        devicePublicKey: devPub,
+        vaultPublicKey: vltPub,
+        deviceKeyHw: 'strongbox',
+        vaultKeyHw: 'strongbox',
+      );
+      expect(okRes['ok'], isTrue);
+      expect(okRes['verified_locally'], isTrue);
+      expect(
+        okRes['code'],
+        computePairingSas(
+          pairToken: qr.pairToken,
+          devicePublicKeyDer: Uint8List.fromList([1, 2, 3, 4]),
+          vaultPublicKeyDer: Uint8List.fromList([5, 6, 7, 8]),
+          certDer: certDer,
+        ),
+      );
+
+      // 2. Tampered server SAS code MUST abort pairing
+      tamperCode = true;
+      final badCodeRes = await api.submitQrPairing(
+        qr: qr,
+        deviceName: 'Pixel Test',
+        devicePublicKey: devPub,
+        vaultPublicKey: vltPub,
+        deviceKeyHw: 'strongbox',
+        vaultKeyHw: 'strongbox',
+      );
+      expect(badCodeRes['ok'], isFalse);
+      expect(badCodeRes['error'].toString().toLowerCase(), contains('mismatch'));
+
+      // 3. Mismatched TLS certificate pin MUST abort pairing
+      tamperCode = false;
+      final wrongQr = QrPairingPayload(
+        version: 2,
+        pairToken: qr.pairToken,
+        fingerprint: List.filled(32, 'FF').join(':'),
+        hostname: 'testbox',
+        urls: ['https://127.0.0.1:${server.port}'],
+      );
+      final badPinRes = await api.submitQrPairing(
+        qr: wrongQr,
+        deviceName: 'Pixel Test',
+        devicePublicKey: devPub,
+        vaultPublicKey: vltPub,
+        deviceKeyHw: 'strongbox',
+        vaultKeyHw: 'strongbox',
+      );
+      expect(badPinRes['ok'], isFalse);
+      expect(badPinRes['error'].toString().toLowerCase(), contains('certificate'));
     });
   });
 }

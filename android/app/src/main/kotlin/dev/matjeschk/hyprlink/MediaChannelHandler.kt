@@ -40,7 +40,15 @@ class MediaChannelHandler(
                 result.success(null)
             }
             "stop" -> {
+                DesktopMediaService.setVaultToken("")
+                PhoneNotificationListener.setVaultToken(activity, "")
                 DesktopMediaService.stop(activity, call.argument<Boolean>("forget") == true)
+                result.success(null)
+            }
+            "setVaultToken" -> {
+                val vtok = call.argument<String>("vault_token").orEmpty().trim()
+                DesktopMediaService.setVaultToken(vtok)
+                PhoneNotificationListener.setVaultToken(activity, vtok)
                 result.success(null)
             }
             "setEnabled" -> {

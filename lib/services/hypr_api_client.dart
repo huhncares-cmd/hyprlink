@@ -20,6 +20,7 @@ class HyprApiClient {
   StoredSession session;
   String shellToken = '';
   String lastFingerprint = '';
+  Uint8List lastCertDer = Uint8List(0);
   late HttpClient _http = _client();
 
   HyprApiClient(this.session);
@@ -47,7 +48,11 @@ class HyprApiClient {
       final fp = sha256Fingerprint(cert.der);
       lastFingerprint = fp;
       // Strictly reject any unpinned or mismatched TLS certificate.
-      return session.certPin.isNotEmpty && fp == session.certPin;
+      final matched = session.certPin.isNotEmpty && fp == session.certPin;
+      if (matched) {
+        lastCertDer = Uint8List.fromList(cert.der);
+      }
+      return matched;
     };
     return client;
   }
@@ -243,6 +248,7 @@ class HyprApiClient {
       );
       resetHttpClient(force: true);
       try {
+        lastCertDer = Uint8List(0);
         final res = await request(
           'POST',
           '/api/v1/pair/complete',
@@ -256,6 +262,23 @@ class HyprApiClient {
             'vault_key_hw': vaultKeyHw,
           },
         );
+        if (res['ok'] == true) {
+          if (lastCertDer.isEmpty || sha256Fingerprint(lastCertDer) != qr.fingerprint) {
+            return {'ok': false, 'error': 'Desktop TLS certificate could not be verified for pairing transcript.'};
+          }
+          final localCode = computePairingSas(
+            pairToken: qr.pairToken,
+            devicePublicKeyDer: base64Decode(devicePublicKey),
+            vaultPublicKeyDer: base64Decode(vaultPublicKey),
+            certDer: lastCertDer,
+          );
+          final remoteCode = (res['code'] ?? '').toString().trim();
+          if (remoteCode.isNotEmpty && remoteCode != localCode) {
+            return {'ok': false, 'error': 'Pairing verification code mismatch — possible MITM attack.'};
+          }
+          res['code'] = localCode;
+          res['verified_locally'] = true;
+        }
         return res;
       } on CertificateMismatch {
         return {'ok': false, 'error': 'Desktop TLS certificate does not match QR code — possible MITM.'};
@@ -310,7 +333,7 @@ class HyprApiClient {
   Future<void> logout({bool everywhere = false}) async {
     if (session.token.isNotEmpty) {
       try {
-        await request('POST', '/api/v1/auth/logout', body: {});
+        await request('POST', '/api/v1/auth/logout', body: {'everywhere': everywhere});
       } catch (_) {}
     }
     shellToken = '';
