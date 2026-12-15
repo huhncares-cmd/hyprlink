@@ -91,8 +91,11 @@ jobs:
             --key-pass env:ANDROID_KEY_PASS \
             "${OUT_DIR}/${APK_NAME}"
 
-          "$APKSIGNER" verify --verbose --print-certs "${OUT_DIR}/${APK_NAME}" | tee "${RUNNER_TEMP}/verify.txt"
-          CERT_SHA256="$(grep -m1 'Signer #1 certificate SHA-256 digest:' "${RUNNER_TEMP}/verify.txt" | awk '{print $NF}')"
+          "$APKSIGNER" verify --verbose --print-certs "${OUT_DIR}/${APK_NAME}" 2>&1 | tee "${RUNNER_TEMP}/verify.txt"
+          CERT_SHA256="$(grep -im1 'certificate SHA-256 digest:' "${RUNNER_TEMP}/verify.txt" | awk '{print $NF}' || true)"
+          if [ -z "$CERT_SHA256" ]; then
+            CERT_SHA256="$(keytool -printcert -jarfile "${OUT_DIR}/${APK_NAME}" 2>/dev/null | grep -im1 'SHA256:' | awk '{print $NF}' | tr -d ':' | tr '[:upper:]' '[:lower:]' || true)"
+          fi
 
           (cd "$OUT_DIR" && sha256sum "$APK_NAME" > "${APK_NAME}.sha256")
           APK_SHA256="$(awk '{print $1}' "${OUT_DIR}/${APK_NAME}.sha256")"
@@ -125,8 +128,9 @@ jobs:
             fi
             echo "### Verification"
             echo "- **APK SHA-256:** \`${{ steps.sign.outputs.apk_sha256 }}\`"
-            echo "- **Signing Certificate SHA-256:** \`${{ steps.sign.outputs.cert_sha256 }}\`"
-            echo "- **FLOSS:** 100% Free & Open Source (GPL-3.0-or-later, zero GMS/MLKit/Firebase)"
+            if [ -n "${{ steps.sign.outputs.cert_sha256 }}" ]; then
+              echo "- **Signing Certificate SHA-256:** \`${{ steps.sign.outputs.cert_sha256 }}\`"
+            fi
           } > "$NOTES_FILE"
 
           if gh release view "$TAG" >/dev/null 2>&1; then
