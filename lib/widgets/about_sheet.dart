@@ -26,6 +26,7 @@ class AboutSheet extends StatefulWidget {
 class _AboutSheetState extends State<AboutSheet> {
   Map<String, dynamic> _info = const {};
   DeviceKeyStatus _keyStatus = const DeviceKeyStatus();
+  bool _allowScreenshots = Native.allowScreenshots;
 
   @override
   void initState() {
@@ -60,6 +61,11 @@ class _AboutSheetState extends State<AboutSheet> {
     if (!_keyStatus.paired) return 'Not paired';
     final badge = _keyStatus.securityBadge;
     return badge.isNotEmpty ? badge : 'Android Keystore';
+  }
+
+  Future<void> _setAllowScreenshots(bool allow) async {
+    setState(() => _allowScreenshots = allow);
+    await Native.setAllowScreenshots(allow);
   }
 
   Future<void> _copyDiagnostics() async {
@@ -138,7 +144,22 @@ class _AboutSheetState extends State<AboutSheet> {
                 _row('Author', 'Raphael Matjeschk', last: true),
               ]),
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 10),
+            SwitchListTile(
+              key: const Key('about-allow-screenshots'),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+              dense: true,
+              title: Text('Allow screenshots', style: TextStyle(fontSize: 13.5, color: HyprTheme.textPrimary)),
+              subtitle: Text(
+                _allowScreenshots
+                    ? 'Vault, terminal & live view can be captured by screenshots and screen recordings'
+                    : 'Vault, terminal & live view are hidden from screenshots and recents',
+                style: TextStyle(fontSize: 12, color: HyprTheme.textMuted),
+              ),
+              value: _allowScreenshots,
+              onChanged: _setAllowScreenshots,
+            ),
+            const SizedBox(height: 8),
             Row(children: [
               Expanded(
                 child: OutlinedButton.icon(
