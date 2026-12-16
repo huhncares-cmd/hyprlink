@@ -321,7 +321,8 @@ class HyprApiClient {
             certDer: lastCertDer,
           );
           final remoteCode = (res['code'] ?? '').toString().trim();
-          if (remoteCode.isNotEmpty && remoteCode != localCode) {
+          // Fail closed: a desktop that omits the code is treated like a mismatch.
+          if (remoteCode != localCode) {
             return {'ok': false, 'error': 'Pairing verification code mismatch — possible MITM attack.'};
           }
           res['code'] = localCode;

@@ -368,6 +368,9 @@ class AppState extends ChangeNotifier {
     final effectiveOpen = open && api.shellToken.isNotEmpty;
     if (!effectiveOpen) {
       api.shellToken = '';
+      // Drop Vault-protected assistant data from RAM right away instead of waiting for refresh().
+      ai = const HyprAiState();
+      pendingConfirmation = null;
       terminal.disconnect(clearScreen: true);
       unawaited(Native.stopDesktopAudio());
       unawaited(Native.clearCaches());

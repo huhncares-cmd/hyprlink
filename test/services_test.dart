@@ -470,6 +470,7 @@ void main() {
         ..usePrivateKey(keyFile);
 
       var tamperCode = false;
+      var omitCode = false;
       final server = await HttpServer.bindSecure(InternetAddress.loopbackIPv4, 0, ctx);
       addTearDown(server.close);
       server.listen((req) async {
@@ -488,7 +489,7 @@ void main() {
             'ok': true,
             'request_id': 'req1',
             'poll_secret': 'sec1',
-            'code': tamperCode ? '000 000' : expectedCode,
+            if (!omitCode) 'code': tamperCode ? '000 000' : expectedCode,
           }))
           ..close();
       });
@@ -537,6 +538,21 @@ void main() {
       );
       expect(badCodeRes['ok'], isFalse);
       expect(badCodeRes['error'].toString().toLowerCase(), contains('mismatch'));
+
+      // 2b. A server that omits the SAS code MUST abort pairing too (fail closed)
+      tamperCode = false;
+      omitCode = true;
+      final noCodeRes = await api.submitQrPairing(
+        qr: qr,
+        deviceName: 'Test Phone',
+        devicePublicKey: devPub,
+        vaultPublicKey: vltPub,
+        deviceKeyHw: 'strongbox',
+        vaultKeyHw: 'strongbox',
+      );
+      expect(noCodeRes['ok'], isFalse);
+      expect(noCodeRes['error'].toString().toLowerCase(), contains('mismatch'));
+      omitCode = false;
 
       // 3. Mismatched TLS certificate pin MUST abort pairing
       tamperCode = false;
