@@ -10,7 +10,6 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyInfo
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
-import android.util.Base64
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.security.KeyFactory
@@ -174,8 +173,8 @@ class BiometricVault(private val activity: Activity) : MethodChannel.MethodCallH
             val vltPair = generateEcKey(VAULT_KEY_ALIAS, requireBiometric = true)
             result.success(
                 mapOf(
-                    "device_public_key" to Base64.encodeToString(devPair.public.encoded, Base64.NO_WRAP),
-                    "vault_public_key" to Base64.encodeToString(vltPair.public.encoded, Base64.NO_WRAP),
+                    "device_public_key" to VaultChallenge.encode(devPair.public.encoded),
+                    "vault_public_key" to VaultChallenge.encode(vltPair.public.encoded),
                     "device_key_hw" to inspectSecurityLevel(devPair.private),
                     "vault_key_hw" to inspectSecurityLevel(vltPair.private),
                 ),
@@ -187,20 +186,11 @@ class BiometricVault(private val activity: Activity) : MethodChannel.MethodCallH
 
     /** Signs a device-auth challenge with the non-biometric Device Key. */
     private fun signDevice(nonceB64: String, result: MethodChannel.Result) {
-        if (nonceB64.isBlank()) return result.error("INVALID", "Empty challenge", null)
+        VaultChallenge.problem(nonceB64)?.let { return result.error("INVALID", it, null) }
         val key = privateKey(DEVICE_KEY_ALIAS) ?: return result.error("NOT_PAIRED", "No device key paired", null)
-        val nonce = try {
-            Base64.decode(nonceB64, Base64.DEFAULT)
-        } catch (_: Exception) {
-            return result.error("INVALID", "Invalid challenge", null)
-        }
-        if (nonce.size !in 16..128) return result.error("INVALID", "Invalid challenge length", null)
+        val nonce = VaultChallenge.decode(nonceB64) ?: return result.error("INVALID", "Invalid challenge", null)
         try {
-            val sig = Signature.getInstance("SHA256withECDSA").apply {
-                initSign(key)
-                update(nonce)
-            }.sign()
-            result.success(Base64.encodeToString(sig, Base64.NO_WRAP))
+            result.success(VaultChallenge.encode(VaultChallenge.sign(key, nonce)))
         } catch (e: Exception) {
             result.error("CRYPTO", e.message, null)
         }
@@ -209,14 +199,9 @@ class BiometricVault(private val activity: Activity) : MethodChannel.MethodCallH
     /** Signs a Vault challenge with the biometric-bound Vault Key after BiometricPrompt succeeds. */
     private fun signVault(nonceB64: String, result: MethodChannel.Result) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return result.error("UNAVAILABLE", "Android 11+ required", null)
-        if (nonceB64.isBlank()) return result.error("INVALID", "Empty challenge", null)
+        VaultChallenge.problem(nonceB64)?.let { return result.error("INVALID", it, null) }
         val key = privateKey(VAULT_KEY_ALIAS) ?: return result.error("NOT_PAIRED", "No Vault key paired", null)
-        val nonce = try {
-            Base64.decode(nonceB64, Base64.DEFAULT)
-        } catch (_: Exception) {
-            return result.error("INVALID", "Invalid challenge", null)
-        }
-        if (nonce.size !in 16..128) return result.error("INVALID", "Invalid challenge length", null)
+        val nonce = VaultChallenge.decode(nonceB64) ?: return result.error("INVALID", "Invalid challenge", null)
         val signature = try {
             Signature.getInstance("SHA256withECDSA").apply { initSign(key) }
         } catch (_: KeyPermanentlyInvalidatedException) {
@@ -248,7 +233,7 @@ class BiometricVault(private val activity: Activity) : MethodChannel.MethodCallH
                         try {
                             val s = authResult.cryptoObject?.signature ?: signature
                             s.update(nonce)
-                            result.success(Base64.encodeToString(s.sign(), Base64.NO_WRAP))
+                            result.success(VaultChallenge.encode(s.sign()))
                         } catch (e: Exception) {
                             result.error("CRYPTO", e.message, null)
                         }
@@ -276,5 +261,38 @@ class BiometricVault(private val activity: Activity) : MethodChannel.MethodCallH
         private const val KEY_DEVICE_ID = "device_id"
         private const val AUTHENTICATORS =
             BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+    }
+}
+
+/** Pure challenge handling shared by the Device and Vault key flows (JVM unit-testable). */
+internal object VaultChallenge {
+    const val MIN_BYTES = 16
+    const val MAX_BYTES = 128
+
+    /** Human-readable reason a challenge is rejected, or null if it is acceptable. */
+    fun problem(nonceB64: String): String? {
+        if (nonceB64.isBlank()) return "Empty challenge"
+        val bytes = decodeRaw(nonceB64) ?: return "Invalid challenge"
+        if (bytes.size !in MIN_BYTES..MAX_BYTES) return "Invalid challenge length"
+        return null
+    }
+
+    /** Decoded nonce if it is valid base64 of an acceptable length, else null. */
+    fun decode(nonceB64: String): ByteArray? =
+        decodeRaw(nonceB64)?.takeIf { nonceB64.isNotBlank() && it.size in MIN_BYTES..MAX_BYTES }
+
+    fun sign(key: PrivateKey, nonce: ByteArray): ByteArray =
+        Signature.getInstance("SHA256withECDSA").apply {
+            initSign(key)
+            update(nonce)
+        }.sign()
+
+    fun encode(bytes: ByteArray): String = java.util.Base64.getEncoder().encodeToString(bytes)
+
+    // Lenient on whitespace/line breaks like android.util.Base64.DEFAULT, strict on everything else.
+    private fun decodeRaw(nonceB64: String): ByteArray? = try {
+        java.util.Base64.getDecoder().decode(nonceB64.filterNot { it.isWhitespace() })
+    } catch (_: IllegalArgumentException) {
+        null
     }
 }

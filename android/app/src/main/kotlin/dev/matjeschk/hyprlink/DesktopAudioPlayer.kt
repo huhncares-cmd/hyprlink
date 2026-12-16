@@ -57,7 +57,7 @@ object DesktopAudioPlayer {
         val prev = currentSession.getAndSet(session)
         prev?.cancel()
 
-        val sampleRate = rate.coerceIn(16000, 48000)
+        val sampleRate = clampSampleRate(rate)
         val readyLatch = CountDownLatch(1)
         val connected = AtomicBoolean(false)
 
@@ -104,22 +104,9 @@ object DesktopAudioPlayer {
                 track = builder.build()
                 track.play()
 
-                // 16-bit stereo = 4 bytes per PCM frame; preserve unaligned tail bytes across TCP reads.
-                val buf = ByteArray(3844)
-                var carry = 0
-                val input = conn.inputStream
-                while (session.active.get()) {
-                    val n = input.read(buf, carry, buf.size - carry)
-                    if (n <= 0) break
-                    val total = carry + n
-                    val aligned = total and 3.inv()
-                    if (aligned > 0) {
-                        track.write(buf, 0, aligned, AudioTrack.WRITE_BLOCKING)
-                    }
-                    carry = total - aligned
-                    if (carry > 0) {
-                        System.arraycopy(buf, aligned, buf, 0, carry)
-                    }
+                val out = track
+                pumpFrames(conn.inputStream, { session.active.get() }) { b, len ->
+                    out.write(b, 0, len, AudioTrack.WRITE_BLOCKING)
                 }
             } catch (_: Exception) {
                 readyLatch.countDown()
@@ -158,5 +145,30 @@ object DesktopAudioPlayer {
 
     fun stop() {
         currentSession.getAndSet(null)?.cancel()
+    }
+
+    internal fun clampSampleRate(rate: Int): Int = rate.coerceIn(16000, 48000)
+
+    /**
+     * Copies PCM from [input] to [write] in whole 16-bit stereo frames (4 bytes). TCP reads can end
+     * mid-frame; the unaligned tail is carried into the next read so channels never swap or click.
+     */
+    internal fun pumpFrames(
+        input: java.io.InputStream,
+        active: () -> Boolean,
+        bufSize: Int = 3844,
+        write: (ByteArray, Int) -> Unit,
+    ) {
+        val buf = ByteArray(bufSize)
+        var carry = 0
+        while (active()) {
+            val n = input.read(buf, carry, buf.size - carry)
+            if (n <= 0) break
+            val total = carry + n
+            val aligned = total and 3.inv()
+            if (aligned > 0) write(buf, aligned)
+            carry = total - aligned
+            if (carry > 0) System.arraycopy(buf, aligned, buf, 0, carry)
+        }
     }
 }

@@ -1,0 +1,5 @@
+- New opt-in "Allow screenshots" switch in About (sensitive screens stay protected by default)
+- Pairing fails closed if the verification code is missing; locking the Vault clears assistant chats and pending commands
+- A disabled desktop module no longer logs you out of the Vault; network hiccups no longer wipe the device key
+- Readable selected Macro Pad profile chips, clear message when memory edits need the Vault
+- Many more tests (TLS pinning, encrypted storage, terminal, tabs)

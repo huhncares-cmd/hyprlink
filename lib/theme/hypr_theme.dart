@@ -133,6 +133,9 @@ class HyprTheme {
         onPrimary: pal.bgBase,
         onPrimaryContainer: pal.textPrimary,
         onSecondary: pal.bgBase,
+        // Without this ColorScheme.dark falls back to onSecondary (bgBase): selected chips
+        // (secondaryContainer = bgElevated) rendered dark text on a dark background.
+        onSecondaryContainer: pal.textPrimary,
         onSurface: pal.textPrimary,
         onError: pal.bgBase,
         outline: pal.borderSubtle,
@@ -174,6 +177,14 @@ class HyprTheme {
           backgroundColor: pal.bgElevated,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         ),
+      ),
+      chipTheme: ChipThemeData(
+        color: WidgetStateProperty.resolveWith(
+          (st) => st.contains(WidgetState.selected) ? Color.alphaBlend(pal.accent.withValues(alpha: 0.32), pal.bgElevated) : pal.bgElevated,
+        ),
+        checkmarkColor: pal.textPrimary,
+        side: BorderSide(color: pal.borderSubtle),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       ),
       listTileTheme: ListTileThemeData(
         iconColor: pal.textSecondary,

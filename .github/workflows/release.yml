@@ -20,9 +20,15 @@ jobs:
       - name: Resolve release tag
         id: meta
         shell: bash
+        env:
+          # Untrusted workflow input: only ever passed to the shell via the environment.
+          RAW_TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
-          TAG="${{ github.event.inputs.tag || github.ref_name }}"
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          if ! printf '%s' "$RAW_TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Release tag must look like v1.2.3"
+            exit 1
+          fi
+          echo "tag=${RAW_TAG}" >> "$GITHUB_OUTPUT"
 
       - name: Verify signing secrets are configured
         env:
@@ -36,10 +42,11 @@ jobs:
             exit 1
           fi
 
-      - name: Checkout tag ${{ steps.meta.outputs.tag }}
+      - name: Checkout release tag
         uses: actions/checkout@v4
         with:
           ref: ${{ steps.meta.outputs.tag }}
+          persist-credentials: false
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -61,6 +68,12 @@ jobs:
           flutter analyze --no-pub
           flutter test
 
+      - name: Android unit tests
+        run: |
+          # Generates android/local.properties and the (git-ignored) Gradle wrapper.
+          flutter build apk --config-only --no-pub
+          (cd android && ./gradlew testDebugUnitTest --no-daemon)
+
       - name: Build unsigned release APK (F-Droid compatible)
         run: flutter build apk --release --no-pub
 
@@ -71,8 +84,8 @@ jobs:
           ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+          TAG: ${{ steps.meta.outputs.tag }}
         run: |
-          TAG="${{ steps.meta.outputs.tag }}"
           KEYSTORE="${RUNNER_TEMP}/hyprlink-release.jks"
           APK_NAME="hyprlink-${TAG}.apk"
           OUT_DIR="${RUNNER_TEMP}/release"
@@ -113,8 +126,12 @@ jobs:
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          APK_PATH: ${{ steps.sign.outputs.apk_path }}
+          SHA_PATH: ${{ steps.sign.outputs.sha_path }}
+          APK_SHA256: ${{ steps.sign.outputs.apk_sha256 }}
+          CERT_SHA256: ${{ steps.sign.outputs.cert_sha256 }}
         run: |
-          TAG="${{ steps.meta.outputs.tag }}"
           VER_CODE="$(sed -nE 's/^version:[[:space:]]*.+\+([0-9]+).*/\1/p' pubspec.yaml | head -n 1)"
           CL_FILE="fastlane/metadata/android/en-US/changelogs/${VER_CODE}.txt"
           NOTES_FILE="${RUNNER_TEMP}/notes.md"
@@ -127,19 +144,19 @@ jobs:
               echo ""
             fi
             echo "### Verification"
-            echo "- **APK SHA-256:** \`${{ steps.sign.outputs.apk_sha256 }}\`"
-            if [ -n "${{ steps.sign.outputs.cert_sha256 }}" ]; then
-              echo "- **Signing Certificate SHA-256:** \`${{ steps.sign.outputs.cert_sha256 }}\`"
+            echo "- **APK SHA-256:** \`${APK_SHA256}\`"
+            if [ -n "$CERT_SHA256" ]; then
+              echo "- **Signing Certificate SHA-256:** \`${CERT_SHA256}\`"
             fi
           } > "$NOTES_FILE"
 
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "${{ steps.sign.outputs.apk_path }}" "${{ steps.sign.outputs.sha_path }}" --clobber
+            gh release upload "$TAG" "$APK_PATH" "$SHA_PATH" --clobber
             gh release edit "$TAG" --notes-file "$NOTES_FILE"
           else
             gh release create "$TAG" \
-              "${{ steps.sign.outputs.apk_path }}" \
-              "${{ steps.sign.outputs.sha_path }}" \
+              "$APK_PATH" \
+              "$SHA_PATH" \
               --title "HyprLink ${TAG}" \
               --notes-file "$NOTES_FILE"
           fi

@@ -274,9 +274,24 @@ class _MemorySheetState extends State<MemorySheet> {
     if (mounted) setState(() => _memories = list);
   }
 
+  /// Returns true on success; otherwise explains why (e.g. locked Vault) in a toast.
+  bool _accepted(Map<String, dynamic> res) {
+    if (res['ok'] == true) return true;
+    if (mounted) {
+      toast(
+        context,
+        res['requires_vault'] == true
+            ? 'Unlock the Vault to edit memory notes'
+            : (res['error'] ?? 'Memory update failed').toString(),
+      );
+    }
+    return false;
+  }
+
   Future<void> _save() async {
     if (_title.text.trim().isEmpty || _body.text.trim().isEmpty) return;
-    await _s.api.saveMemory(_title.text.trim(), _body.text.trim());
+    final res = await _s.api.saveMemory(_title.text.trim(), _body.text.trim());
+    if (!_accepted(res)) return;
     _title.clear();
     _body.clear();
     await _load();
@@ -305,8 +320,7 @@ class _MemorySheetState extends State<MemorySheet> {
                     style: TextStyle(fontSize: 12, color: HyprTheme.textMuted),
                   ),
                   trailing: SmallIconButton(Icons.delete_outline_rounded, onPressed: () async {
-                    await _s.api.deleteMemory((m['filename'] ?? '').toString());
-                    await _load();
+                    if (_accepted(await _s.api.deleteMemory((m['filename'] ?? '').toString()))) await _load();
                   }),
                 ),
             ]),

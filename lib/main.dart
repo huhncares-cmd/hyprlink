@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'screens/home_screen.dart';
 import 'screens/login_screen.dart';
 import 'services/hypr_api_client.dart';
+import 'services/native.dart';
 import 'services/session_store.dart';
 import 'theme/hypr_theme.dart';
 
@@ -32,6 +33,7 @@ class _HyprLinkAppState extends State<HyprLinkApp> {
   @override
   void initState() {
     super.initState();
+    Native.loadAllowScreenshots();
     SessionStore.load().then((session) {
       if (!mounted) return;
       setState(() {

@@ -1,4 +1,5 @@
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 
 /// Thin wrappers around the Android side (MainActivity).
@@ -232,11 +233,38 @@ class Native {
 
   static bool _vaultSecure = false;
   static int _secureOverlays = 0;
+  static bool _allowScreenshots = false;
+
+  static const _allowScreenshotsKey = 'allow_screenshots';
+
+  /// Whether FLAG_SECURE should currently be set on the activity window.
+  ///
+  /// Sensitive screens (unlocked Vault, terminal, live desktop view) are protected unless the
+  /// user explicitly opted in to screenshots/screen recording in the About sheet.
+  @visibleForTesting
+  static bool get secureWindowWanted => !_allowScreenshots && (_vaultSecure || _secureOverlays > 0);
+
+  /// User opt-in: allow screenshots & screen recording even on sensitive screens.
+  static bool get allowScreenshots => _allowScreenshots;
 
   static Future<void> _applySecureWindow() async {
     try {
-      await files.invokeMethod<void>('setSecureWindow', {'enabled': _vaultSecure || _secureOverlays > 0});
+      await files.invokeMethod<void>('setSecureWindow', {'enabled': secureWindowWanted});
     } catch (_) {}
+  }
+
+  /// Restores the persisted screenshot opt-in (default: protected).
+  static Future<bool> loadAllowScreenshots() async {
+    _allowScreenshots = await secureGet(_allowScreenshotsKey) == '1';
+    await _applySecureWindow();
+    return _allowScreenshots;
+  }
+
+  /// Persists the screenshot opt-in and applies it to the window immediately.
+  static Future<void> setAllowScreenshots(bool allow) async {
+    _allowScreenshots = allow;
+    await _applySecureWindow();
+    await secureSet(_allowScreenshotsKey, allow ? '1' : '0');
   }
 
   /// Dynamically toggles Android FLAG_SECURE when Vault is unlocked or sensitive overlays are open.
@@ -259,6 +287,13 @@ class Native {
     _vaultSecure = false;
     _secureOverlays = 0;
     return _applySecureWindow();
+  }
+
+  @visibleForTesting
+  static void resetSecureWindowForTest() {
+    _vaultSecure = false;
+    _secureOverlays = 0;
+    _allowScreenshots = false;
   }
 
   /// Values encrypted with a key from the Android keystore.
