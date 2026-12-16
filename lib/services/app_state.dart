@@ -19,6 +19,18 @@ class SavedFileNotice {
   const SavedFileNotice({required this.name, required this.savedPath, required this.bytes});
 }
 
+/// Outcome of a silent device re-authentication after a 401.
+enum DeviceReauthResult {
+  /// New device session issued.
+  success,
+
+  /// The desktop explicitly rejected this device (revoked, unknown, key invalid).
+  rejected,
+
+  /// Network/timeout/rate-limit/server error: keep the pairing and retry later.
+  transient,
+}
+
 /// Shared state of the signed-in app: assistant, media, vault, connection health, and live poll.
 class AppState extends ChangeNotifier {
   final HyprApiClient api;
@@ -31,7 +43,12 @@ class AppState extends ChangeNotifier {
   String liveStatus = '';
   PendingCommandConfirmation? pendingConfirmation;
   bool sending = false;
-  Future<bool>? _reauthFlight;
+  Future<DeviceReauthResult>? _reauthFlight;
+  DateTime? _reauthRetryAfter;
+
+  /// Pause between silent re-auth attempts after a transient failure (avoids hammering the desktop).
+  @visibleForTesting
+  static Duration reauthRetryDelay = const Duration(seconds: 5);
   Map<String, dynamic> media = const {};
   DateTime mediaAt = DateTime.now();
   Uint8List? mediaArt;
@@ -363,7 +380,7 @@ class AppState extends ChangeNotifier {
     if (changed && triggerRefresh) refresh(); // load (or drop) the assistant's chats
   }
 
-  Future<bool> _trySilentDeviceReauth() {
+  Future<DeviceReauthResult> _trySilentDeviceReauth() {
     final existing = _reauthFlight;
     if (existing != null) return existing;
     final flight = _performSilentDeviceReauth();
@@ -374,22 +391,38 @@ class AppState extends ChangeNotifier {
     return flight;
   }
 
-  Future<bool> _performSilentDeviceReauth() async {
+  /// Maps a failed challenge/verify response to "the desktop rejected this device" vs. a
+  /// transient condition (rate limit, server error, connectivity) that must not wipe keys.
+  @visibleForTesting
+  static DeviceReauthResult classifyReauthFailure(Map<String, dynamic> res) {
+    if (res['device_unknown'] == true) return DeviceReauthResult.rejected;
+    // 401 from /auth/challenge or /auth/device is an explicit server-side reject
+    // (unknown device or a signature the desktop no longer accepts).
+    if (res['_status'] == 401) return DeviceReauthResult.rejected;
+    return DeviceReauthResult.transient;
+  }
+
+  Future<DeviceReauthResult> _performSilentDeviceReauth() async {
     try {
       final devId = await DeviceKey.deviceId();
-      if (devId.isEmpty) return false;
+      if (devId.isEmpty) return DeviceReauthResult.rejected; // nothing left to re-authenticate with
       final ch = await api.authDeviceChallenge(devId);
-      if (ch['ok'] != true) return false;
+      if (ch['ok'] != true) return classifyReauthFailure(ch);
       final sig = await DeviceKey.signDevice(ch['nonce'].toString());
-      if (sig.isEmpty) return false;
+      if (sig.isEmpty) return DeviceReauthResult.transient;
       final res = await api.verifyDeviceChallenge(devId, ch['challenge_id'].toString(), sig);
       if (res['ok'] == true && api.token.isNotEmpty) {
         onEndpointChanged?.call(api.baseUrl, api.session.allKnownUrls);
-        return true;
+        return DeviceReauthResult.success;
       }
-      return false;
+      if (res['ok'] == true) return DeviceReauthResult.transient;
+      return classifyReauthFailure(res);
+    } on DeviceKeyException catch (e) {
+      // Keystore key invalidated / pairing removed: re-pairing is the only way back.
+      return e.invalidated ? DeviceReauthResult.rejected : DeviceReauthResult.transient;
     } catch (_) {
-      return false;
+      // Wi-Fi drop, timeout, TLS/socket errors: keep the pairing and retry later.
+      return DeviceReauthResult.transient;
     }
   }
 
@@ -407,13 +440,26 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _handle401() async {
-    if (await _trySilentDeviceReauth()) {
-      await refresh();
-      return;
+    final now = DateTime.now();
+    final retryAfter = _reauthRetryAfter;
+    if (retryAfter != null && now.isBefore(retryAfter)) return;
+    switch (await _trySilentDeviceReauth()) {
+      case DeviceReauthResult.success:
+        _reauthRetryAfter = null;
+        await refresh();
+      case DeviceReauthResult.rejected:
+        // Only an explicit desktop reject (revoked / unknown device) ends the pairing.
+        await DeviceKey.clear();
+        onSessionLost();
+      case DeviceReauthResult.transient:
+        _reauthRetryAfter = DateTime.now().add(reauthRetryDelay);
+        _handleNetworkFailure();
     }
-    await DeviceKey.clear();
-    onSessionLost();
   }
+
+  /// Exposed for unit testing the 401 handling.
+  @visibleForTesting
+  Future<void> handle401ForTest() => _handle401();
 
   Future<void> _syncVaultStateFromBootstrap() async {
     try {
