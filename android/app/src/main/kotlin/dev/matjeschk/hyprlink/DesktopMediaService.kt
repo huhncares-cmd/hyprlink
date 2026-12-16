@@ -207,8 +207,9 @@ class DesktopMediaService : Service() {
                     return
                 }
                 if (e.code == 403) {
-                    // Vault locked (Strict Vault) or module disabled on desktop — clear stale in-memory Vault token and back off quietly.
-                    activeVaultToken = ""
+                    // Only a locked Vault invalidates the in-memory Vault token; a module that is
+                    // disabled on desktop (feature_disabled) must not log the user out of the Vault.
+                    if (e.requiresVault) activeVaultToken = ""
                     main.post { render(null) }
                     sleepQuietly(15000L)
                     continue
@@ -243,7 +244,7 @@ class DesktopMediaService : Service() {
                 val health = probeClient.getJson("/api/v1/health", readTimeoutMs = 2500, maxBytes = 16 * 1024)
                 if (health.optString("service") == "quickshell-ai-mobile-bridge") {
                     currentBaseUrl = url
-                    http = BridgeHttp(url, currentToken, currentPin, activeVaultToken)
+                    http = BridgeHttp(url, currentToken, currentPin, vaultTokenProvider = { activeVaultToken })
                     knownUrls = (listOf(url) + knownUrls).distinct().take(12)
                     getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                         .putString(KEY_BASE_URL, url)

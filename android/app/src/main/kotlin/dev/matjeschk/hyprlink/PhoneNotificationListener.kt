@@ -310,14 +310,25 @@ class PhoneNotificationListener : NotificationListenerService() {
                     return null
                 }
                 if (e.code == 403) {
-                    // Vault is locked (or notifications module disabled) on desktop:
-                    // clear any stale in-memory Vault token and coalesce recent notifications
-                    // in memory so unlocking the Vault delivers them cleanly without bypassing auth.
-                    if (vtok.isNotEmpty() && activeVaultToken == vtok) {
-                        activeVaultToken = ""
-                    }
-                    if (deferOn403 && key.isNotEmpty()) {
-                        bufferDeferredForVault(key, payload)
+                    when (forbiddenAction(e)) {
+                        ForbiddenAction.VAULT_LOCKED -> {
+                            // Vault is locked on desktop: drop the stale in-memory Vault token and
+                            // coalesce recent notifications in memory so unlocking delivers them.
+                            if (vtok.isNotEmpty() && activeVaultToken == vtok) {
+                                activeVaultToken = ""
+                            }
+                            if (deferOn403 && key.isNotEmpty()) {
+                                bufferDeferredForVault(key, payload)
+                            }
+                        }
+                        ForbiddenAction.FEATURE_DISABLED -> {
+                            // Notifications are switched off on desktop: keep the Vault token and
+                            // never hold on to notification content that will not be delivered.
+                            pendingVaultPayloads.clear()
+                        }
+                        ForbiddenAction.OTHER -> {
+                            if (key.isNotEmpty()) pendingVaultPayloads.remove(key)
+                        }
                     }
                     return null
                 }
@@ -391,7 +402,9 @@ class PhoneNotificationListener : NotificationListenerService() {
                                 break
                             }
                             if (e.code == 403) {
-                                if (vtok.isNotEmpty() && activeVaultToken == vtok) {
+                                if (forbiddenAction(e) == ForbiddenAction.VAULT_LOCKED &&
+                                    vtok.isNotEmpty() && activeVaultToken == vtok
+                                ) {
                                     activeVaultToken = ""
                                 }
                                 authStopped = true
@@ -477,6 +490,15 @@ class PhoneNotificationListener : NotificationListenerService() {
          * Physically blocks ongoing, foreground-service, group-summary, and (by default)
          * FLAG_LOCAL_ONLY notifications unless explicitly opted in from desktop settings.
          */
+        enum class ForbiddenAction { VAULT_LOCKED, FEATURE_DISABLED, OTHER }
+
+        /** Classifies a desktop 403 so only a locked Vault clears the token / buffers content. */
+        fun forbiddenAction(e: BridgeHttp.HttpError): ForbiddenAction = when {
+            e.featureDisabled -> ForbiddenAction.FEATURE_DISABLED
+            e.requiresVault -> ForbiddenAction.VAULT_LOCKED
+            else -> ForbiddenAction.OTHER
+        }
+
         fun shouldMirrorFlags(isOngoing: Boolean, flags: Int, allowLocalOnly: Boolean): Boolean {
             if (isOngoing) return false
             if ((flags and Notification.FLAG_ONGOING_EVENT) != 0) return false

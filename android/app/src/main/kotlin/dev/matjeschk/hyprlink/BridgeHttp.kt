@@ -19,7 +19,15 @@ class BridgeHttp(
     private val vaultToken: String = "",
     private val vaultTokenProvider: (() -> String)? = null,
 ) {
-    class HttpError(val code: Int) : Exception("HTTP $code")
+    /**
+     * Non-200 response. [body] is the desktop's JSON error payload (if any), which tells a
+     * locked Vault (`requires_vault`) apart from a module switched off on the desktop
+     * (`feature_disabled`); both arrive as HTTP 403.
+     */
+    class HttpError(val code: Int, val body: JSONObject? = null) : Exception("HTTP $code") {
+        val requiresVault: Boolean get() = body?.opt("requires_vault") == true
+        val featureDisabled: Boolean get() = body?.opt("feature_disabled") == true
+    }
 
     private val sslFactory by lazy {
         val trustPinned = object : X509TrustManager {
@@ -71,8 +79,9 @@ class BridgeHttp(
         val conn = open(path, readTimeoutMs, extraHeaders)
         val code = conn.responseCode
         if (code != 200) {
+            val err = httpError(conn, code)
             conn.disconnect()
-            throw HttpError(code)
+            throw err
         }
         return conn
     }
@@ -81,7 +90,7 @@ class BridgeHttp(
         val conn = open(path, readTimeoutMs)
         try {
             val code = conn.responseCode
-            if (code != 200) throw HttpError(code)
+            if (code != 200) throw httpError(conn, code)
             return conn.inputStream.use { input ->
                 val out = ByteArrayOutputStream()
                 val buf = ByteArray(16384)
@@ -111,7 +120,7 @@ class BridgeHttp(
             conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
             conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             val code = conn.responseCode
-            if (code != 200) throw HttpError(code)
+            if (code != 200) throw httpError(conn, code)
             val bytes = conn.inputStream.use { input ->
                 val out = ByteArrayOutputStream()
                 val buf = ByteArray(16384)
@@ -131,9 +140,29 @@ class BridgeHttp(
         }
     }
 
+    private fun httpError(conn: HttpURLConnection, code: Int): HttpError {
+        val raw = try {
+            conn.errorStream?.use { FileStorageHelper.readBounded(it, MAX_ERROR_BYTES) }
+        } catch (_: Exception) {
+            null
+        }
+        return errorFromBody(code, raw)
+    }
+
     companion object {
         private const val MAX_RESPONSE_BYTES = 48 * 1024 * 1024
         private const val MAX_JSON_BYTES = 4 * 1024 * 1024
+        private const val MAX_ERROR_BYTES = 16 * 1024
+
+        /** Builds an [HttpError] from a (possibly missing, oversized or non-JSON) error body. */
+        fun errorFromBody(code: Int, raw: ByteArray?): HttpError {
+            val body = try {
+                if (raw == null || raw.isEmpty()) null else JSONObject(String(raw, Charsets.UTF_8))
+            } catch (_: Exception) {
+                null
+            }
+            return HttpError(code, body)
+        }
 
         fun isValidPinnedHttpsUrl(baseUrl: String, pinSha256: String): Boolean {
             val trimmedUrl = baseUrl.trim()
