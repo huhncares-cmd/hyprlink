@@ -12,14 +12,22 @@ import java.io.FileOutputStream
 /** Shared Android system clipboard reader/writer for text, images, and files. */
 object ClipboardBridge {
     private const val MAX_MEDIA_BYTES = 16 * 1024 * 1024
-    private const val EXTRA_IS_SENSITIVE_COMPAT = "android.content.extra.IS_SENSITIVE"
+    internal const val EXTRA_IS_SENSITIVE_COMPAT = "android.content.extra.IS_SENSITIVE"
+    // Value of ClipDescription.EXTRA_IS_SENSITIVE (kept literal so it is usable below API 33).
+    internal const val EXTRA_IS_SENSITIVE_API33 = "android.content.extra.IS_SENSITIVE"
 
     private fun isSensitive(desc: ClipDescription?): Boolean {
         val extras = desc?.extras ?: return false
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (extras.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE, false)) return true
-        }
-        return extras.getBoolean(EXTRA_IS_SENSITIVE_COMPAT, false)
+        return isSensitiveFlag(Build.VERSION.SDK_INT) { name -> extras.getBoolean(name, false) }
+    }
+
+    /**
+     * Password managers mark secrets with `EXTRA_IS_SENSITIVE` (API 33+) or the identical string
+     * key used by older releases and AndroidX. Either flag hides the clip from HyprLink sync.
+     */
+    internal fun isSensitiveFlag(sdkInt: Int, flag: (String) -> Boolean): Boolean {
+        if (sdkInt >= Build.VERSION_CODES.TIRAMISU && flag(EXTRA_IS_SENSITIVE_API33)) return true
+        return flag(EXTRA_IS_SENSITIVE_COMPAT)
     }
 
     fun readItem(ctx: Context, includeMedia: Boolean = true): Map<String, Any?> {

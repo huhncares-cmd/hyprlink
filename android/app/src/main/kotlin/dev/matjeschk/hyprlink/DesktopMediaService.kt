@@ -200,19 +200,23 @@ class DesktopMediaService : Service() {
                 }
                 main.post { render(state) }
             } catch (e: BridgeHttp.HttpError) {
-                if (e.code == 401) {
-                    // Device revoked or session invalidated on desktop — immediately wipe stored credential.
-                    clearToken(this)
-                    main.post { stopSelf() }
-                    return
-                }
-                if (e.code == 403) {
-                    // Only a locked Vault invalidates the in-memory Vault token; a module that is
-                    // disabled on desktop (feature_disabled) must not log the user out of the Vault.
-                    if (e.requiresVault) activeVaultToken = ""
-                    main.post { render(null) }
-                    sleepQuietly(15000L)
-                    continue
+                val action = pollErrorAction(e)
+                when (action) {
+                    PollErrorAction.WIPE_CREDENTIALS -> {
+                        // Device revoked or session invalidated on desktop — immediately wipe stored credential.
+                        clearToken(this)
+                        main.post { stopSelf() }
+                        return
+                    }
+                    PollErrorAction.FORGET_VAULT_AND_WAIT, PollErrorAction.WAIT -> {
+                        // Only a locked Vault invalidates the in-memory Vault token; a module that is
+                        // disabled on desktop (feature_disabled) must not log the user out of the Vault.
+                        if (action == PollErrorAction.FORGET_VAULT_AND_WAIT) activeVaultToken = ""
+                        main.post { render(null) }
+                        sleepQuietly(15000L)
+                        continue
+                    }
+                    PollErrorAction.BACKOFF -> Unit
                 }
                 sleepQuietly(backoffMs)
                 backoffMs = (backoffMs * 2).coerceAtMost(30000L)
@@ -275,22 +279,10 @@ class DesktopMediaService : Service() {
                 val pkt = DatagramPacket(buf, buf.size)
                 try {
                     sock.receive(pkt)
-                    val obj = JSONObject(String(pkt.data, 0, pkt.length, Charsets.UTF_8))
-                    if (obj.optString("service") != "quickshell-ai-mobile-bridge") continue
-                    val port = obj.optInt("port", 8765)
-                    if (port !in 1..65535) continue
-                    pkt.address?.hostAddress?.let { ip ->
-                        val clean = ip.trim().substringBefore('%')
-                        if (isAllowedLanIp(clean) && out.size < 16) out.add(formatHostUrl(clean, port))
-                    }
-                    val ips = obj.optJSONArray("ips")
-                    if (ips != null) {
-                        val cap = minOf(ips.length(), 8)
-                        for (i in 0 until cap) {
-                            if (out.size >= 16) break
-                            val clean = ips.optString(i).trim().substringBefore('%')
-                            if (clean.isNotEmpty() && isAllowedLanIp(clean)) out.add(formatHostUrl(clean, port))
-                        }
+                    val reply = String(pkt.data, 0, pkt.length, Charsets.UTF_8)
+                    for (url in parseDiscoveryReply(reply, pkt.address?.hostAddress)) {
+                        if (out.size >= 16) break
+                        out.add(url)
                     }
                 } catch (_: Exception) {
                     break
@@ -443,6 +435,43 @@ class DesktopMediaService : Service() {
         @Volatile var lastBackgroundMediaId: String = ""
         // Strictly in-memory Vault token (never persisted to disk/SharedPreferences).
         @Volatile var activeVaultToken: String = ""
+
+        internal enum class PollErrorAction { WIPE_CREDENTIALS, FORGET_VAULT_AND_WAIT, WAIT, BACKOFF }
+
+        /** 401 = device revoked/session gone; 403 splits into locked Vault vs. disabled module. */
+        internal fun pollErrorAction(e: BridgeHttp.HttpError): PollErrorAction = when {
+            e.code == 401 -> PollErrorAction.WIPE_CREDENTIALS
+            e.code == 403 && e.requiresVault -> PollErrorAction.FORGET_VAULT_AND_WAIT
+            e.code == 403 -> PollErrorAction.WAIT
+            else -> PollErrorAction.BACKOFF
+        }
+
+        /**
+         * Turns one UDP discovery reply into candidate base URLs. Only HyprLink replies are used,
+         * and only private/LAN addresses (sender + up to 8 advertised IPs) are accepted, so a
+         * spoofed reply cannot steer the phone to a public host. The TLS pin is still checked
+         * before any token is sent.
+         */
+        internal fun parseDiscoveryReply(reply: String, senderIp: String?): List<String> {
+            val obj = try {
+                JSONObject(reply)
+            } catch (_: Exception) {
+                return emptyList()
+            }
+            if (obj.optString("service") != "quickshell-ai-mobile-bridge") return emptyList()
+            val port = obj.optInt("port", 8765)
+            if (port !in 1..65535) return emptyList()
+            val out = LinkedHashSet<String>()
+            senderIp?.trim()?.substringBefore('%')?.let { if (isAllowedLanIp(it)) out.add(formatHostUrl(it, port)) }
+            val ips = obj.optJSONArray("ips")
+            if (ips != null) {
+                for (i in 0 until minOf(ips.length(), 8)) {
+                    val clean = ips.optString(i).trim().substringBefore('%')
+                    if (clean.isNotEmpty() && isAllowedLanIp(clean)) out.add(formatHostUrl(clean, port))
+                }
+            }
+            return out.toList()
+        }
 
         fun setVaultToken(token: String) {
             activeVaultToken = token.trim()
