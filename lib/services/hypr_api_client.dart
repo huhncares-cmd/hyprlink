@@ -417,10 +417,12 @@ class HyprApiClient {
 
   Future<List<Map<String, dynamic>>> fetchMemories() async => jsonMaps((await request('GET', '/api/v1/memory'))['memories']);
 
-  Future<void> saveMemory(String title, String content) =>
+  /// Manual memory edits always require an unlocked Vault on the desktop (403 `requires_vault`).
+  Future<Map<String, dynamic>> saveMemory(String title, String content) =>
       request('POST', '/api/v1/memory', body: {'title': title, 'content': content});
 
-  Future<void> deleteMemory(String filename) => request('POST', '/api/v1/memory/delete', body: {'filename': filename});
+  Future<Map<String, dynamic>> deleteMemory(String filename) =>
+      request('POST', '/api/v1/memory/delete', body: {'filename': filename});
 
   // ---------------------------------------------------------------- input
   Future<void> sendMouse({
