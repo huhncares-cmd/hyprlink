@@ -25,6 +25,9 @@ class FilesTabState extends State<FilesTab> {
   List<Map<String, dynamic>> _files = const [];
   bool _uploading = false;
   bool _loadedOnce = false;
+  bool _showHidden = false;
+
+  static const _showHiddenKey = 'files_show_hidden';
 
   AppState get s => widget.state;
 
@@ -32,6 +35,17 @@ class FilesTabState extends State<FilesTab> {
   void initState() {
     super.initState();
     s.addListener(_onState);
+    Native.secureGet(_showHiddenKey).then((v) {
+      if (!mounted || v != '1') return;
+      setState(() => _showHidden = true);
+      if (_loadedOnce) openDir(_dir);
+    });
+  }
+
+  Future<void> _toggleHidden() async {
+    setState(() => _showHidden = !_showHidden);
+    await Native.secureSet(_showHiddenKey, _showHidden ? '1' : '0');
+    await openDir(_dir);
   }
 
   @override
@@ -60,7 +74,7 @@ class FilesTabState extends State<FilesTab> {
   }
 
   Future<void> openDir(String dir) async {
-    final res = await s.api.listFiles(dir);
+    final res = await s.api.listFiles(dir, _showHidden);
     if (!mounted) return;
     if (res['requires_vault'] == true || res['requires_2fa'] == true || res['_status'] == 401) {
       return s.setVault(false);
@@ -180,6 +194,12 @@ class FilesTabState extends State<FilesTab> {
       subtitle: '${_dirs.length} folders · ${_files.length} files',
       actions: [
         SmallIconButton(Icons.arrow_upward_rounded, tooltip: 'Parent folder', onPressed: _parent.isEmpty ? null : () => openDir(_parent)),
+        SmallIconButton(
+          _showHidden ? Icons.visibility_rounded : Icons.visibility_off_rounded,
+          tooltip: _showHidden ? 'Hide hidden files' : 'Show hidden files',
+          color: _showHidden ? HyprTheme.accent : null,
+          onPressed: _toggleHidden,
+        ),
         SmallIconButton(Icons.lock_outline_rounded, tooltip: 'Lock', onPressed: () async {
           await s.api.lockVault();
           s.setVault(false);
