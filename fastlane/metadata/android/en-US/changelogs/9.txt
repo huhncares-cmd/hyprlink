@@ -1,0 +1,3 @@
+- Desktop file browser: new eye button to show hidden files (the desktop now serves your whole home folder; HyprLink's own keys stay protected)
+- With several paired phones, each phone only sees and answers its own mirrored notifications and 2FA codes
+- Release APKs are now signed so F-Droid can verify and ship them as reproducible builds

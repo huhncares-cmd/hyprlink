@@ -258,7 +258,7 @@ class MainActivity : FlutterActivity() {
             pi.versionCode.toLong()
         }
         mapOf(
-            "version_name" to (pi.versionName ?: "2.2.0"),
+            "version_name" to (pi.versionName ?: "2.3.0"),
             "version_code" to code,
             "package_name" to packageName,
             "android_release" to (Build.VERSION.RELEASE ?: ""),
@@ -267,8 +267,8 @@ class MainActivity : FlutterActivity() {
         )
     } catch (_: Exception) {
         mapOf(
-            "version_name" to "2.2.0",
-            "version_code" to 8L,
+            "version_name" to "2.3.0",
+            "version_code" to 9L,
             "package_name" to packageName,
             "android_release" to (Build.VERSION.RELEASE ?: ""),
             "android_sdk" to Build.VERSION.SDK_INT,

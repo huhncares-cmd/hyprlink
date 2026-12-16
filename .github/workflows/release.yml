@@ -144,7 +144,12 @@ jobs:
           APKSIGNER="$(ls -1 "${ANDROID_HOME}/build-tools"/*/apksigner | sort -V | tail -n 1)"
           cp "$UNSIGNED" "${OUT_DIR}/${APK_NAME}"
 
+          # --alignment-preserved and no v1 (JAR) signature keep the ZIP bytes of the unsigned
+          # build intact, so F-Droid can copy this signature onto its own reproducible build
+          # (apksigcopier) and ship the APK under the developer key. minSdk 30 needs no v1.
           "$APKSIGNER" sign \
+            --alignment-preserved \
+            --v1-signing-enabled false \
             --ks "$KEYSTORE" \
             --ks-key-alias "$ANDROID_KEY_ALIAS" \
             --ks-pass env:ANDROID_KEYSTORE_PASS \
