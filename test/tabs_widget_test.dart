@@ -81,6 +81,29 @@ void main() {
       expect(find.textContaining('notes.md'), findsWidgets);
     });
 
+    testWidgets('the eye toggle asks the desktop for hidden files and remembers it', (tester) async {
+      final stored = <String, String>{};
+      messenger.setMockMethodCallHandler(const MethodChannel('dev.matjeschk.hyprlink/store'), (call) async {
+        final args = Map<String, dynamic>.from(call.arguments as Map);
+        if (call.method == 'set') stored[args['key'] as String] = args['value'] as String;
+        return call.method == 'get' ? stored[args['key']] : null;
+      });
+      state.modules = {'clipboard': false, 'files': true};
+      api.responses['/api/v1/files'] = {'ok': true, 'dir': '/home/u', 'parent': '/home', 'directories': [], 'files': []};
+      await tester.pumpWidget(_wrap(FilesTab(state: state)));
+      state.notifyListeners();
+      await tester.pumpAndSettle();
+      expect(api.to('/api/v1/files').last.query?['hidden'], isNull);
+
+      await tester.tap(find.byTooltip('Show hidden files'));
+      await tester.pumpAndSettle();
+
+      expect(api.to('/api/v1/files').last.query?['hidden'], '1');
+      expect(api.to('/api/v1/files').last.query?['dir'], '/home/u');
+      expect(stored['files_show_hidden'], '1');
+      expect(find.byTooltip('Hide hidden files'), findsOneWidget);
+    });
+
     testWidgets('a Vault loss reported by the desktop locks the tab again', (tester) async {
       state.modules = {'clipboard': false, 'files': true};
       state.vaultModules = {'files': true};

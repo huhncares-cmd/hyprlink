@@ -463,8 +463,10 @@ class HyprApiClient {
   }
 
   // ---------------------------------------------------- files & clipboard
-  Future<Map<String, dynamic>> listFiles([String? dir]) =>
-      request('GET', '/api/v1/files', query: (dir != null && dir.isNotEmpty) ? {'dir': dir} : null);
+  Future<Map<String, dynamic>> listFiles([String? dir, bool showHidden = false]) => request('GET', '/api/v1/files', query: {
+        if (dir != null && dir.isNotEmpty) 'dir': dir,
+        if (showHidden) 'hidden': '1',
+      });
 
   Future<Map<String, dynamic>> uploadFile(String name, Uint8List bytes, {bool open = false}) => request(
       'POST', '/api/v1/files/upload',

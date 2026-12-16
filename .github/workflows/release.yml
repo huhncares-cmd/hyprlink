@@ -11,11 +11,18 @@ on:
         required: true
 
 permissions:
-  contents: write
+  contents: read
 
+# Supply-chain layout: the third-party Flutter action and every build tool run in `build`,
+# which never sees the signing secrets and has a read-only token. `sign-and-publish` only
+# runs GitHub's own actions and apksigner from the runner image. Every action is pinned to a
+# full commit SHA, so a moved or hijacked tag cannot change what runs.
 jobs:
-  release-apk:
+  build:
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      apk_sha256: ${{ steps.unsigned.outputs.apk_sha256 }}
     steps:
       - name: Resolve release tag
         id: meta
@@ -30,36 +37,25 @@ jobs:
           fi
           echo "tag=${RAW_TAG}" >> "$GITHUB_OUTPUT"
 
-      - name: Verify signing secrets are configured
-        env:
-          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
-          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
-        run: |
-          if [ -z "$ANDROID_KEYSTORE_B64" ] || [ -z "$ANDROID_KEYSTORE_PASS" ] || [ -z "$ANDROID_KEY_ALIAS" ] || [ -z "$ANDROID_KEY_PASS" ]; then
-            echo "::error::Missing Android release signing secrets. Configure ANDROID_KEYSTORE_B64, ANDROID_KEYSTORE_PASS, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASS in Settings -> Secrets and variables -> Actions."
-            exit 1
-          fi
-
       - name: Checkout release tag
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ steps.meta.outputs.tag }}
           persist-credentials: false
 
       - name: Set up Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           distribution: temurin
           java-version: '17'
 
       - name: Set up Flutter 3.41.6
-        uses: subosito/flutter-action@v2
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: '3.41.6'
           channel: 'stable'
-          cache: true
+          # No cache for releases: a poisoned cache from another run must not reach the APK.
+          cache: false
 
       - name: Fetch dependencies, analyze & test
         run: |
@@ -75,7 +71,54 @@ jobs:
           (cd android && ./gradlew testDebugUnitTest --no-daemon)
 
       - name: Build unsigned release APK (F-Droid compatible)
-        run: flutter build apk --release --no-pub
+        id: unsigned
+        run: |
+          flutter build apk --release --no-pub
+          echo "apk_sha256=$(sha256sum build/app/outputs/flutter-apk/app-release.apk | awk '{print $1}')" >> "$GITHUB_OUTPUT"
+
+      - name: Upload unsigned APK
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: unsigned-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 1
+
+  sign-and-publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Verify signing secrets are configured
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_B64" ] || [ -z "$ANDROID_KEYSTORE_PASS" ] || [ -z "$ANDROID_KEY_ALIAS" ] || [ -z "$ANDROID_KEY_PASS" ]; then
+            echo "::error::Missing Android release signing secrets. Configure ANDROID_KEYSTORE_B64, ANDROID_KEYSTORE_PASS, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASS in Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+
+      - name: Checkout release tag (changelog only)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.build.outputs.tag }}
+          persist-credentials: false
+
+      - name: Set up Java 17 (apksigner)
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Download unsigned APK
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: unsigned-apk
+          path: ${{ runner.temp }}/unsigned
 
       - name: Sign & verify release APK
         id: sign
@@ -84,8 +127,12 @@ jobs:
           ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
-          TAG: ${{ steps.meta.outputs.tag }}
+          TAG: ${{ needs.build.outputs.tag }}
+          EXPECTED_UNSIGNED_SHA256: ${{ needs.build.outputs.apk_sha256 }}
         run: |
+          UNSIGNED="${RUNNER_TEMP}/unsigned/app-release.apk"
+          echo "${EXPECTED_UNSIGNED_SHA256}  ${UNSIGNED}" | sha256sum -c -
+
           KEYSTORE="${RUNNER_TEMP}/hyprlink-release.jks"
           APK_NAME="hyprlink-${TAG}.apk"
           OUT_DIR="${RUNNER_TEMP}/release"
@@ -95,7 +142,7 @@ jobs:
           chmod 600 "$KEYSTORE"
 
           APKSIGNER="$(ls -1 "${ANDROID_HOME}/build-tools"/*/apksigner | sort -V | tail -n 1)"
-          cp build/app/outputs/flutter-apk/app-release.apk "${OUT_DIR}/${APK_NAME}"
+          cp "$UNSIGNED" "${OUT_DIR}/${APK_NAME}"
 
           "$APKSIGNER" sign \
             --ks "$KEYSTORE" \
@@ -126,7 +173,8 @@ jobs:
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.meta.outputs.tag }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.build.outputs.tag }}
           APK_PATH: ${{ steps.sign.outputs.apk_path }}
           SHA_PATH: ${{ steps.sign.outputs.sha_path }}
           APK_SHA256: ${{ steps.sign.outputs.apk_sha256 }}
