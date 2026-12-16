@@ -50,6 +50,13 @@ class PhoneNotificationListener : NotificationListenerService() {
         super.onListenerDisconnected()
     }
 
+    override fun onDestroy() {
+        if (instance === this) instance = null
+        pollUntilMs.set(0L)
+        sender.shutdownNow()
+        super.onDestroy()
+    }
+
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         sbn?.key?.let {
             replyActions.remove(it)
@@ -501,8 +508,11 @@ class PhoneNotificationListener : NotificationListenerService() {
 
         fun hasPermission(ctx: Context): Boolean {
             val flat = Settings.Secure.getString(ctx.contentResolver, "enabled_notification_listeners").orEmpty()
-            val expected = ComponentName(ctx, PhoneNotificationListener::class.java).flattenToString()
-            return flat.split(':').any { it.equals(expected, ignoreCase = true) || it.contains(ctx.packageName) }
+            val expected = ComponentName(ctx, PhoneNotificationListener::class.java)
+            return flat.split(':').any { raw ->
+                val cn = ComponentName.unflattenFromString(raw.trim())
+                cn != null && cn == expected
+            }
         }
 
         fun isMirroringEnabled(ctx: Context): Boolean =

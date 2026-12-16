@@ -78,6 +78,7 @@ class _LiveScreenState extends State<LiveScreen> {
   @override
   void initState() {
     super.initState();
+    Native.pushSecureOverlay();
     widget.state.addListener(_onAppStateChanged);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     SystemChrome.setPreferredOrientations(const [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
@@ -88,6 +89,7 @@ class _LiveScreenState extends State<LiveScreen> {
   @override
   void dispose() {
     widget.state.removeListener(_onAppStateChanged);
+    Native.popSecureOverlay();
     _running = false;
     _streamEpoch++;
     _streamSub?.cancel();

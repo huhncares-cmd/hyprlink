@@ -116,6 +116,8 @@ class SessionStore {
 
   static Future<void> save(StoredSession session) => Native.secureSet(_key, jsonEncode(session.toJson()));
 
+  static Future<void> clear() => Native.secureSet(_key, null);
+
   /// Older versions kept the session as plain JSON files; they are read for host/user and deleted.
   static Future<StoredSession> _migrateLegacy() async {
     var merged = <String, dynamic>{};

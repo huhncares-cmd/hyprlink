@@ -120,23 +120,31 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  void _sessionLost() {
+  Future<void> _sessionLost() async {
     if (!mounted) return;
-    DesktopMediaNotification.syncVaultToken('');
-    DesktopMediaNotification.stop(forgetToken: true);
-    Native.clearCaches();
-    DeviceKey.clear();
-    widget.api.logout();
-    widget.onLogout();
+    Navigator.of(context).popUntil((r) => r.isFirst);
+    _state.terminal.disconnect(clearScreen: true);
+    await Native.stopDesktopAudio();
+    await Native.clearSecureWindow();
+    await DesktopMediaNotification.syncVaultToken('');
+    await DesktopMediaNotification.stop(forgetToken: true);
+    await Native.clearCaches();
+    await DeviceKey.clear();
+    await widget.api.logout(skipRemote: true);
+    if (mounted) widget.onLogout();
   }
 
   Future<void> _logout({bool everywhere = false}) async {
+    if (mounted) Navigator.of(context).popUntil((r) => r.isFirst);
+    _state.terminal.disconnect(clearScreen: true);
+    await Native.stopDesktopAudio();
+    await Native.clearSecureWindow();
     await DesktopMediaNotification.syncVaultToken('');
     await DesktopMediaNotification.stop(forgetToken: true);
     await Native.clearCaches();
     await widget.api.logout(everywhere: everywhere);
     await DeviceKey.clear();
-    widget.onLogout();
+    if (mounted) widget.onLogout();
   }
 
   void _runInShell(String command) {

@@ -230,6 +230,37 @@ class Native {
     }
   }
 
+  static bool _vaultSecure = false;
+  static int _secureOverlays = 0;
+
+  static Future<void> _applySecureWindow() async {
+    try {
+      await files.invokeMethod<void>('setSecureWindow', {'enabled': _vaultSecure || _secureOverlays > 0});
+    } catch (_) {}
+  }
+
+  /// Dynamically toggles Android FLAG_SECURE when Vault is unlocked or sensitive overlays are open.
+  static Future<void> setVaultSecure(bool open) {
+    _vaultSecure = open;
+    return _applySecureWindow();
+  }
+
+  static Future<void> pushSecureOverlay() {
+    _secureOverlays++;
+    return _applySecureWindow();
+  }
+
+  static Future<void> popSecureOverlay() {
+    if (_secureOverlays > 0) _secureOverlays--;
+    return _applySecureWindow();
+  }
+
+  static Future<void> clearSecureWindow() {
+    _vaultSecure = false;
+    _secureOverlays = 0;
+    return _applySecureWindow();
+  }
+
   /// Values encrypted with a key from the Android keystore.
   static Future<String?> secureGet(String key) async {
     try {

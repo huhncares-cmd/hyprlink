@@ -9,6 +9,8 @@ import java.net.HttpURLConnection
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.max
 
 /**
@@ -16,13 +18,31 @@ import kotlin.math.max
  * straight into a low-latency Android AudioTrack over the TLS-pinned HTTPS connection.
  */
 object DesktopAudioPlayer {
-    private val running = AtomicBoolean(false)
-    @Volatile private var activeConn: HttpURLConnection? = null
-    @Volatile private var worker: Thread? = null
+    private class AudioSession(val id: Long) {
+        val active = AtomicBoolean(true)
+        @Volatile var conn: HttpURLConnection? = null
+        @Volatile var thread: Thread? = null
 
-    fun isPlaying(): Boolean = running.get()
+        fun cancel() {
+            active.set(false)
+            val c = conn
+            conn = null
+            try {
+                c?.disconnect()
+            } catch (_: Exception) {}
+            thread?.interrupt()
+        }
+    }
 
-    @Synchronized
+    private val seq = AtomicLong(0L)
+    private val currentSession = AtomicReference<AudioSession?>(null)
+
+    fun isPlaying(): Boolean = currentSession.get()?.active?.get() == true
+
+    /**
+     * Starts a new desktop audio stream without holding a global monitor across network I/O,
+     * so [stop] on the main UI thread never blocks waiting for connection setup.
+     */
     fun start(
         baseUrl: String,
         token: String,
@@ -32,29 +52,34 @@ object DesktopAudioPlayer {
     ): Boolean {
         stop()
         if (!BridgeHttp.isValidPinnedHttpsUrl(baseUrl, pinSha256) || token.isBlank()) return false
-        running.set(true)
+
+        val session = AudioSession(seq.incrementAndGet())
+        val prev = currentSession.getAndSet(session)
+        prev?.cancel()
+
         val sampleRate = rate.coerceIn(16000, 48000)
         val readyLatch = CountDownLatch(1)
         val connected = AtomicBoolean(false)
+
         val thread = Thread({
             Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
             var track: AudioTrack? = null
             var conn: HttpURLConnection? = null
             try {
-                // Forward Vault token via both X-Vault-Token and X-Shell-Token (empty when audio is non-Vault)
+                if (!session.active.get()) return@Thread
                 val http = BridgeHttp(baseUrl, token, pinSha256, vaultToken = shellToken)
                 conn = http.openStream(
                     path = "/api/v1/audio/stream?rate=$sampleRate&channels=2",
                     readTimeoutMs = 15000,
                 )
-                activeConn = conn
+                session.conn = conn
+                if (!session.active.get()) return@Thread
                 connected.set(true)
                 readyLatch.countDown()
 
                 val channelMask = AudioFormat.CHANNEL_OUT_STEREO
                 val encoding = AudioFormat.ENCODING_PCM_16BIT
                 val minBuf = AudioTrack.getMinBufferSize(sampleRate, channelMask, encoding)
-                // ~40 ms buffer for crisp low-latency playback without underruns
                 val bufSize = max(minBuf, (sampleRate * 4) / 25)
 
                 val builder = AudioTrack.Builder()
@@ -79,20 +104,29 @@ object DesktopAudioPlayer {
                 track = builder.build()
                 track.play()
 
-                val buf = ByteArray(3840) // 20 ms at 48 kHz stereo s16le
+                // 16-bit stereo = 4 bytes per PCM frame; preserve unaligned tail bytes across TCP reads.
+                val buf = ByteArray(3844)
+                var carry = 0
                 val input = conn.inputStream
-                while (running.get()) {
-                    val n = input.read(buf)
+                while (session.active.get()) {
+                    val n = input.read(buf, carry, buf.size - carry)
                     if (n <= 0) break
-                    track.write(buf, 0, n, AudioTrack.WRITE_BLOCKING)
+                    val total = carry + n
+                    val aligned = total and 3.inv()
+                    if (aligned > 0) {
+                        track.write(buf, 0, aligned, AudioTrack.WRITE_BLOCKING)
+                    }
+                    carry = total - aligned
+                    if (carry > 0) {
+                        System.arraycopy(buf, aligned, buf, 0, carry)
+                    }
                 }
             } catch (_: Exception) {
-                // Stream closed, network dropped, auth denied, or stopped by user
                 readyLatch.countDown()
             } finally {
                 readyLatch.countDown()
-                running.set(false)
-                activeConn = null
+                session.active.set(false)
+                currentSession.compareAndSet(session, null)
                 try {
                     conn?.disconnect()
                 } catch (_: Exception) {}
@@ -103,32 +137,26 @@ object DesktopAudioPlayer {
                     track?.release()
                 } catch (_: Exception) {}
             }
-        }, "HyprLink-DesktopAudio").apply {
+        }, "HyprLink-DesktopAudio-${session.id}").apply {
             isDaemon = true
-            start()
         }
-        worker = thread
+        session.thread = thread
+        thread.start()
+
         val signaled = try {
             readyLatch.await(3000, TimeUnit.MILLISECONDS)
         } catch (_: InterruptedException) {
             false
         }
-        if (!signaled || !connected.get()) {
-            stop()
+        if (!signaled || !connected.get() || !session.active.get()) {
+            session.cancel()
+            currentSession.compareAndSet(session, null)
             return false
         }
         return true
     }
 
-    @Synchronized
     fun stop() {
-        running.set(false)
-        val conn = activeConn
-        activeConn = null
-        try {
-            conn?.disconnect()
-        } catch (_: Exception) {}
-        worker?.interrupt()
-        worker = null
+        currentSession.getAndSet(null)?.cancel()
     }
 }

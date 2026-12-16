@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:xterm/xterm.dart';
 
 import '../services/app_state.dart';
+import '../services/native.dart';
 import '../services/remote_terminal.dart';
 import '../theme/hypr_theme.dart';
 import 'ui.dart';
@@ -136,7 +137,7 @@ class TerminalKeyBar extends StatelessWidget {
   }
 }
 
-/// Small status dot + text, e.g. "Verbunden · live".
+/// Small status dot + text, e.g. "Connected · live".
 class TerminalStatus extends StatelessWidget {
   final RemoteTerminal term;
   const TerminalStatus({super.key, required this.term});
@@ -173,15 +174,29 @@ class TerminalScreen extends StatefulWidget {
 class _TerminalScreenState extends State<TerminalScreen> {
   AppState get s => widget.state;
   bool _landscape = false;
+  bool _popped = false;
+
+  void _onAppStateChanged() {
+    if (!mounted || _popped) return;
+    if (s.moduleVaultLocked('terminal') || !s.moduleEnabled('terminal')) {
+      _popped = true;
+      s.terminal.disconnect(clearScreen: true);
+      Navigator.of(context).popUntil((route) => route.isFirst);
+    }
+  }
 
   @override
   void initState() {
     super.initState();
+    Native.pushSecureOverlay();
+    s.addListener(_onAppStateChanged);
     s.terminal.connect();
   }
 
   @override
   void dispose() {
+    s.removeListener(_onAppStateChanged);
+    Native.popSecureOverlay();
     SystemChrome.setPreferredOrientations(const []);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     super.dispose();

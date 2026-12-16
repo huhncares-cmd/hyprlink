@@ -14,9 +14,13 @@ class SecurityUnitTest {
     @Test
     fun bridgeHttp_enforcesHttpsAndNonEmptyPin() {
         assertTrue(BridgeHttp.isValidPinnedHttpsUrl("https://192.168.1.10:8765", "AA:BB:CC"))
+        assertTrue(BridgeHttp.isValidPinnedHttpsUrl("https://[fd00::1]:8765/", "AA:BB:CC"))
         assertFalse(BridgeHttp.isValidPinnedHttpsUrl("http://192.168.1.10:8765", "AA:BB:CC"))
         assertFalse(BridgeHttp.isValidPinnedHttpsUrl("https://192.168.1.10:8765", ""))
         assertFalse(BridgeHttp.isValidPinnedHttpsUrl("https://192.168.1.10:8765", "   "))
+        assertFalse(BridgeHttp.isValidPinnedHttpsUrl("https://user:pass@192.168.1.10:8765", "AA:BB:CC"))
+        assertFalse(BridgeHttp.isValidPinnedHttpsUrl("https://192.168.1.10:8765/prefix", "AA:BB:CC"))
+        assertFalse(BridgeHttp.isValidPinnedHttpsUrl("https://192.168.1.10:8765?q=1", "AA:BB:CC"))
         assertFalse(BridgeHttp.isValidPinnedHttpsUrl("not-a-url", "AA:BB:CC"))
     }
 

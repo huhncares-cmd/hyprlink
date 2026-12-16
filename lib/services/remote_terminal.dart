@@ -22,7 +22,9 @@ class RemoteTerminal extends ChangeNotifier {
       _rows = rows;
       _resizeTimer?.cancel();
       _resizeTimer = Timer(const Duration(milliseconds: 250), () {
-        if (_id.isNotEmpty && !exited) api.terminalResize(_id, cols, rows);
+        if (_id.isNotEmpty && !exited) {
+          api.terminalResize(_id, cols, rows).catchError((_) => <String, dynamic>{});
+        }
       });
     };
     _bytes.stream.cast<List<int>>().transform(const Utf8Decoder(allowMalformed: true)).listen(terminal.write);
@@ -153,17 +155,27 @@ class RemoteTerminal extends ChangeNotifier {
     _id = '';
     _offset = 0;
     terminal.write('\x1bc');
-    if (old.isNotEmpty) await api.terminalClose(old);
+    if (old.isNotEmpty) {
+      try {
+        await api.terminalClose(old);
+      } catch (_) {}
+    }
     await connect();
   }
 
-  /// Stops streaming (vault locked); the shell itself keeps running on the desktop.
-  void disconnect() {
+  /// Stops streaming (vault locked); clears local scrollback when [clearScreen] is true.
+  void disconnect({bool clearScreen = false}) {
     _wanted = false;
     _retry?.cancel();
     _sub?.cancel();
     connected = false;
     connecting = false;
+    if (clearScreen) {
+      _id = '';
+      _offset = 0;
+      exited = false;
+      terminal.write('\x1bc');
+    }
     notifyListeners();
   }
 

@@ -31,7 +31,7 @@ class AppState extends ChangeNotifier {
   String liveStatus = '';
   PendingCommandConfirmation? pendingConfirmation;
   bool sending = false;
-  bool _reauthing = false;
+  Future<bool>? _reauthFlight;
   Map<String, dynamic> media = const {};
   DateTime mediaAt = DateTime.now();
   Uint8List? mediaArt;
@@ -347,22 +347,34 @@ class AppState extends ChangeNotifier {
   late final RemoteTerminal terminal = RemoteTerminal(api, onVaultLost: () => setVault(false));
   double terminalFontSize = 10;
 
-  void setVault(bool open) {
-    if (!open) {
+  void setVault(bool open, {bool triggerRefresh = true}) {
+    final effectiveOpen = open && api.shellToken.isNotEmpty;
+    if (!effectiveOpen) {
       api.shellToken = '';
-      terminal.disconnect();
+      terminal.disconnect(clearScreen: true);
+      unawaited(Native.stopDesktopAudio());
       unawaited(Native.clearCaches());
     }
-    unawaited(DesktopMediaNotification.syncVaultToken(open ? api.shellToken : ''));
-    final changed = vaultOpen != open;
-    vaultOpen = open;
+    unawaited(Native.setVaultSecure(effectiveOpen));
+    unawaited(DesktopMediaNotification.syncVaultToken(effectiveOpen ? api.shellToken : ''));
+    final changed = vaultOpen != effectiveOpen;
+    vaultOpen = effectiveOpen;
     notifyListeners();
-    if (changed) refresh(); // load (or drop) the assistant's chats
+    if (changed && triggerRefresh) refresh(); // load (or drop) the assistant's chats
   }
 
-  Future<bool> _trySilentDeviceReauth() async {
-    if (_reauthing) return false;
-    _reauthing = true;
+  Future<bool> _trySilentDeviceReauth() {
+    final existing = _reauthFlight;
+    if (existing != null) return existing;
+    final flight = _performSilentDeviceReauth();
+    _reauthFlight = flight;
+    flight.whenComplete(() {
+      if (identical(_reauthFlight, flight)) _reauthFlight = null;
+    });
+    return flight;
+  }
+
+  Future<bool> _performSilentDeviceReauth() async {
     try {
       final devId = await DeviceKey.deviceId();
       if (devId.isEmpty) return false;
@@ -378,8 +390,6 @@ class AppState extends ChangeNotifier {
       return false;
     } catch (_) {
       return false;
-    } finally {
-      _reauthing = false;
     }
   }
 
@@ -411,9 +421,8 @@ class AppState extends ChangeNotifier {
       if (!_check(st)) return;
       _markConnected();
       if (st['strict_vault'] is bool) strictVault = st['strict_vault'] == true;
-      vaultOpen = st['unlocked'] == true;
       _applyCapabilities(st);
-      notifyListeners();
+      setVault(st['unlocked'] == true && api.shellToken.isNotEmpty, triggerRefresh: false);
     } catch (_) {}
   }
 

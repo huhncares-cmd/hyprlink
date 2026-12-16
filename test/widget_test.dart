@@ -78,7 +78,7 @@ void main() {
     const vaultChannel = MethodChannel('dev.matjeschk.hyprlink/vault');
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
       vaultChannel,
-      (call) async => {'available': true, 'paired': true, 'has_device_key': true, 'has_vault_key': true, 'vault_key_hw': 'strongbox'},
+      (call) async => {'available': true, 'paired': true, 'hasDeviceKey': true, 'hasVaultKey': true, 'vaultKeyHw': 'strongbox'},
     );
     addTearDown(
       () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(vaultChannel, null),
@@ -102,6 +102,8 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('PROTECTED_CONTENT'), findsNothing);
+    expect(find.text('Unlock Vault'), findsOneWidget);
+    expect(find.textContaining('StrongBox'), findsOneWidget);
     expect(find.textContaining('Terminal'), findsWidgets);
 
     state.vaultOpen = true;
