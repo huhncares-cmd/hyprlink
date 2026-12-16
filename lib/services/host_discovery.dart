@@ -268,7 +268,13 @@ class HostDiscovery {
       for (final iface in await NetworkInterface.list(type: InternetAddressType.IPv4)) {
         for (final addr in iface.addresses) {
           final parts = addr.address.split('.');
-          if (parts.length == 4 && !addr.isLoopback) {
+          if (parts.length != 4 || addr.isLoopback) continue;
+          final a = int.tryParse(parts[0]) ?? -1;
+          final b = int.tryParse(parts[1]) ?? -1;
+          // Restrict automatic /24 subnet scans strictly to RFC1918 private LAN ranges
+          // (never scan cellular CGNAT 100.64.0.0/10 or public IPv4 space).
+          final isRfc1918 = a == 10 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168);
+          if (isRfc1918) {
             prefixes.add('${parts[0]}.${parts[1]}.${parts[2]}');
           }
         }

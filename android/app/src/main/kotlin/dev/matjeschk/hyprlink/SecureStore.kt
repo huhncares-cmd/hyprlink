@@ -22,8 +22,8 @@ class SecureStore(private val context: Context) : MethodChannel.MethodCallHandle
         when (call.method) {
             "get" -> result.success(get(context, key))
             "set" -> {
-                set(context, key, call.argument<String>("value"))
-                result.success(null)
+                val ok = set(context, key, call.argument<String>("value"))
+                if (ok) result.success(null) else result.error("KEYSTORE", "Failed to store encrypted value", null)
             }
             else -> result.notImplemented()
         }
@@ -63,15 +63,16 @@ class SecureStore(private val context: Context) : MethodChannel.MethodCallHandle
             }
         }
 
-        fun set(context: Context, key: String, value: String?) = synchronized(lock) {
+        fun set(context: Context, key: String, value: String?): Boolean = synchronized(lock) {
             val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             if (value == null) {
-                prefs.edit().remove(key).apply()
+                prefs.edit().remove(key).commit()
             } else {
                 try {
-                    prefs.edit().putString(key, encrypt(value, aad = key)).apply()
+                    prefs.edit().putString(key, encrypt(value, aad = key)).commit()
                 } catch (_: Exception) {
-                    // Keep prior stored value intact on transient Keystore failures
+                    // Keep prior stored value intact on transient Keystore failures, but report failure to caller
+                    false
                 }
             }
         }

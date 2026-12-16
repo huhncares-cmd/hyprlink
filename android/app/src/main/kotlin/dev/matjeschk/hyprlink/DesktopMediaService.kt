@@ -101,7 +101,7 @@ class DesktopMediaService : Service() {
         currentToken = token
         currentPin = pin
         knownUrls = (listOf(base) + savedKnown).distinct()
-        http = BridgeHttp(base, token, pin, activeVaultToken)
+        http = BridgeHttp(base, token, pin, vaultTokenProvider = { activeVaultToken })
         val idle = idleNotification()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(NOTIFICATION_ID, idle, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
@@ -153,10 +153,11 @@ class DesktopMediaService : Service() {
         var backoffMs = 3000L
         while (running) {
             try {
-                val client = BridgeHttp(currentBaseUrl, currentToken, currentPin, activeVaultToken)
+                val client = BridgeHttp(currentBaseUrl, currentToken, currentPin, vaultTokenProvider = { activeVaultToken })
                 http = client
+                val encSince = URLEncoder.encode(since, "UTF-8")
                 val state = client.getJson(
-                    "/api/v1/media/wait?since=$since&clip_seq=$clipSeq&timeout=25${batteryQuerySuffix()}",
+                    "/api/v1/media/wait?since=$encSince&clip_seq=$clipSeq&timeout=25${batteryQuerySuffix()}",
                     readTimeoutMs = 40000,
                 )
                 since = state.optString("sig")
@@ -180,7 +181,8 @@ class DesktopMediaService : Service() {
                             } else if ((kind == "image" || kind == "file") && isAutoClipboardMediaEnabled(this) && mediaId.isNotEmpty() && mediaId != lastBackgroundMediaId) {
                                 lastBackgroundMediaId = mediaId
                                 try {
-                                    val bytes = client.getBytes("/api/v1/clipboard/media?id=$mediaId", readTimeoutMs = 20000)
+                                    val encMediaId = URLEncoder.encode(mediaId, "UTF-8")
+                                    val bytes = client.getBytes("/api/v1/clipboard/media?id=$encMediaId", readTimeoutMs = 20000)
                                     if (bytes.isNotEmpty()) {
                                         main.post { writeSystemClipboardMedia(this, filename, bytes) }
                                     }

@@ -51,6 +51,8 @@ object ClipboardBridge {
                         "sig" to "uri:$name:${bytes.size}",
                     )
                 }
+                // Never fall through to coerceToText() for an unreadable or >16 MB URI (prevents content:// URI leak)
+                return mapOf("kind" to "empty")
             }
             val text = item.coerceToText(ctx)?.toString().orEmpty()
             if (text.isNotEmpty()) {

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hyprlink/services/app_state.dart';
 import 'package:hyprlink/services/device_key.dart';
@@ -304,7 +305,7 @@ void main() {
       expect(state.showControlTab, isFalse);
     });
 
-    test('parses has_theme_toggle & allow_local_only_notifications capabilities and handles first clipboard seq=1', () {
+    test('parses has_theme_toggle & allow_local_only_notifications capabilities and handles first clipboard seq=1', () async {
       final api = HyprApiClient(const StoredSession());
       final state = AppState(api, onSessionLost: () {});
       addTearDown(state.dispose);
@@ -323,11 +324,31 @@ void main() {
       expect(state.hasThemeToggle, isTrue);
       expect(state.allowLocalOnlyNotifications, isTrue);
 
+      final writtenClips = <String>[];
+      const filesChannel = MethodChannel('dev.matjeschk.hyprlink/files');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        filesChannel,
+        (call) async {
+          if (call.method == 'setClipboardText' && call.arguments is Map) {
+            writtenClips.add((call.arguments as Map)['text'].toString());
+            return true;
+          }
+          return true;
+        },
+      );
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(filesChannel, null),
+      );
+
       // Baseline poll at seq=0 must NOT drop the desktop's first copy at seq=1
       state.handleRemoteClipboardForTest({'seq': 0, 'kind': 'text', 'text': '', 'source': 'desktop'});
       state.handleRemoteClipboardForTest({'seq': 1, 'kind': 'text', 'text': 'first copy', 'source': 'desktop'});
-      // Calling again with seq=1 is idempotent (no duplicate crash)
+      await Future<void>.delayed(Duration.zero);
+      expect(writtenClips, ['first copy']);
+      // Calling again with seq=1 is idempotent (must not re-write duplicate)
       state.handleRemoteClipboardForTest({'seq': 1, 'kind': 'text', 'text': 'first copy', 'source': 'desktop'});
+      await Future<void>.delayed(Duration.zero);
+      expect(writtenClips, ['first copy']);
     });
   });
 
@@ -536,6 +557,60 @@ void main() {
       );
       expect(badPinRes['ok'], isFalse);
       expect(badPinRes['error'].toString().toLowerCase(), contains('certificate'));
+    });
+
+    test('v2.1.2 regressions: MJPEG bounds, IPv6 learnServerIps, Vault secure flag & audio stop', () async {
+      // 1. Oversized MJPEG header WITH trailing CRLFCRLF must still throw FormatException
+      final hugeHeader = Uint8List.fromList([...List.filled(70 * 1024, 65), 13, 10, 13, 10]);
+      await expectLater(
+        parseMjpegStream(Stream.value(hugeHeader)).toList(),
+        throwsA(isA<FormatException>()),
+      );
+
+      // 2. Oversized Content-Length frame (>16 MB) must throw FormatException
+      final hugeFrameHdr = utf8.encode('--hyprframe\r\nContent-Length: 20000000\r\n\r\n');
+      await expectLater(
+        parseMjpegStream(Stream.value(hugeFrameHdr)).toList(),
+        throwsA(isA<FormatException>()),
+      );
+
+      // 3. learnServerIps brackets IPv6 cleanly and filters public IPs / invalid ports
+      final api = HyprApiClient(const StoredSession(baseUrl: 'https://192.168.1.10:8765', certPin: 'AA:BB'));
+      final learned = await api.learnServerIps(['fd00::42', '8.8.8.8', '10.0.0.5'], 8765);
+      expect(learned, isTrue);
+      expect(api.session.allKnownUrls, contains('https://[fd00::42]:8765'));
+      expect(api.session.allKnownUrls, contains('https://10.0.0.5:8765'));
+      expect(api.session.allKnownUrls.any((u) => u.contains('8.8.8.8')), isFalse);
+      expect(await api.learnServerIps(['192.168.1.99'], 0), isFalse);
+
+      // 4. AppState.setVault toggles FLAG_SECURE and stops desktop audio when locked
+      final channelCalls = <String, dynamic>{};
+      const filesChannel = MethodChannel('dev.matjeschk.hyprlink/files');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        filesChannel,
+        (call) async {
+          channelCalls[call.method] = call.arguments;
+          return true;
+        },
+      );
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(filesChannel, null),
+      );
+
+      final st = AppState(api, onSessionLost: () {});
+      addTearDown(st.dispose);
+      api.shellToken = 'hl_vlt_test';
+      st.setVault(true, triggerRefresh: false);
+      await Future<void>.delayed(Duration.zero);
+      expect(st.vaultOpen, isTrue);
+      expect((channelCalls['setSecureWindow'] as Map?)?['enabled'], isTrue);
+
+      st.setVault(false, triggerRefresh: false);
+      await Future<void>.delayed(Duration.zero);
+      expect(st.vaultOpen, isFalse);
+      expect(api.shellToken, isEmpty);
+      expect(channelCalls.containsKey('stopDesktopAudio'), isTrue);
+      expect((channelCalls['setSecureWindow'] as Map?)?['enabled'], isFalse);
     });
   });
 }

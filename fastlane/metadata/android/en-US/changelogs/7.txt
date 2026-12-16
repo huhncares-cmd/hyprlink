@@ -1,0 +1,5 @@
+- Fixed concurrent 401 token-refresh race that could wipe paired Android Keystore keys
+- Added dynamic Android FLAG_SECURE protection while the Vault is unlocked or Terminal/Live view is open
+- Ensured TerminalScreen and pushed overlays close immediately on Vault lock or logout (clearing terminal scrollback and stopping desktop audio)
+- Fixed DesktopAudioPlayer stream race, UI-thread stop blocking, and 4-byte PCM stereo frame alignment
+- Hardened MJPEG parser bounds/memory efficiency, IPv6 roaming URL handling, RFC1918-only LAN scanning, off-main-thread file/clipboard reads, and SecureStore logout cleanup

@@ -17,6 +17,7 @@ class BridgeHttp(
     private val token: String,
     private val pinSha256: String,
     private val vaultToken: String = "",
+    private val vaultTokenProvider: (() -> String)? = null,
 ) {
     class HttpError(val code: Int) : Exception("HTTP $code")
 
@@ -53,9 +54,10 @@ class BridgeHttp(
         if (token.isNotEmpty()) {
             conn.setRequestProperty("Authorization", "Bearer $token")
         }
-        if (vaultToken.isNotEmpty()) {
-            conn.setRequestProperty("X-Vault-Token", vaultToken)
-            conn.setRequestProperty("X-Shell-Token", vaultToken)
+        val effectiveVault = (vaultTokenProvider?.invoke() ?: vaultToken).trim()
+        if (effectiveVault.isNotEmpty()) {
+            conn.setRequestProperty("X-Vault-Token", effectiveVault)
+            conn.setRequestProperty("X-Shell-Token", effectiveVault)
         }
         conn.setRequestProperty("Accept", "application/json")
         for ((k, v) in extraHeaders) {
@@ -139,7 +141,12 @@ class BridgeHttp(
             if (pinSha256.trim().isEmpty()) return false
             return try {
                 val u = URL(trimmedUrl)
-                u.protocol.equals("https", ignoreCase = true) && !u.host.isNullOrBlank()
+                val pathOk = u.path.isNullOrEmpty() || u.path == "/"
+                u.protocol.equals("https", ignoreCase = true) &&
+                    !u.host.isNullOrBlank() &&
+                    u.userInfo == null &&
+                    pathOk &&
+                    u.query == null
             } catch (_: Exception) {
                 false
             }

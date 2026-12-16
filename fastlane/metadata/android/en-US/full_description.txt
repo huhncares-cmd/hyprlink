@@ -10,6 +10,6 @@ Features:
 - Phone notification mirroring to Linux with inline replies, quick actions, and 2FA OTP copy
 
 Security:
-- Self-signed EC P-256 TLS with SHA-256 certificate pinning (TOFU)
-- Linux account authentication (PAM) with encrypted token storage
-- Hardware-backed biometric vault (Android Keystore EC P-256) with 6-digit desktop pairing approval
+- Self-signed EC P-256 TLS with out-of-band QR SHA-256 certificate pinning (zero blind TOFU, zero cleartext HTTP)
+- Cryptographic QR device pairing with independent 6-digit SAS verification (zero Linux passwords over the network)
+- Separate hardware-backed Device Key and biometric-bound Vault Key (Android Keystore EC P-256 / StrongBox) with instant per-device revocation

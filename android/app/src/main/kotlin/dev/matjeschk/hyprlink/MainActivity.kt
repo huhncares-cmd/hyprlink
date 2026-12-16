@@ -11,12 +11,17 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.speech.RecognizerIntent
+import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
+    private val ioExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "HyprLink-MainIO").apply { isDaemon = true }
+    }
     private val channelName = "dev.matjeschk.hyprlink/files"
     private val pickFileRequestCode = 9042
     private val voiceRequestCode = 9044
@@ -190,6 +195,17 @@ class MainActivity : FlutterActivity() {
                 result.success(true)
             }
             "isDesktopAudioPlaying" -> result.success(DesktopAudioPlayer.isPlaying())
+            "setSecureWindow" -> {
+                val enabled = call.argument<Boolean>("enabled") == true
+                runOnUiThread {
+                    if (enabled) {
+                        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    } else {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    }
+                }
+                result.success(true)
+            }
             "getClipboardText" -> result.success(ClipboardBridge.readText(this))
             "getClipboardItem" -> result.success(ClipboardBridge.readItem(this))
             "setClipboardText" -> {
@@ -242,7 +258,7 @@ class MainActivity : FlutterActivity() {
             pi.versionCode.toLong()
         }
         mapOf(
-            "version_name" to (pi.versionName ?: "2.1.1"),
+            "version_name" to (pi.versionName ?: "2.1.2"),
             "version_code" to code,
             "package_name" to packageName,
             "android_release" to (Build.VERSION.RELEASE ?: ""),
@@ -251,8 +267,8 @@ class MainActivity : FlutterActivity() {
         )
     } catch (_: Exception) {
         mapOf(
-            "version_name" to "2.1.1",
-            "version_code" to 6L,
+            "version_name" to "2.1.2",
+            "version_code" to 7L,
             "package_name" to packageName,
             "android_release" to (Build.VERSION.RELEASE ?: ""),
             "android_sdk" to Build.VERSION.SDK_INT,
@@ -344,6 +360,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         DesktopAudioPlayer.stop()
+        ioExecutor.shutdownNow()
         super.onDestroy()
     }
 
@@ -351,19 +368,22 @@ class MainActivity : FlutterActivity() {
         val allowText = DesktopMediaService.isAutoClipboardEnabled(this)
         val allowMedia = DesktopMediaService.isAutoClipboardMediaEnabled(this)
         if (!allowText && !allowMedia) return
-        val item = ClipboardBridge.readItem(this, includeMedia = allowMedia)
-        val kind = item["kind"] as? String ?: "empty"
-        val sig = item["sig"] as? String ?: ""
-        if (kind == "empty" || sig.isBlank() || sig == lastObservedClip) return
-        if (kind == "text" && (!allowText || sig == DesktopMediaService.lastBackgroundClip)) return
-        if (kind != "text" && !allowMedia) return
-        lastObservedClip = sig
-        if (kind == "text") DesktopMediaService.lastBackgroundClip = sig
-        runOnUiThread {
-            if (kind == "text") {
-                methodChannel?.invokeMethod("onPhoneClipboardChanged", item["text"])
-            } else {
-                methodChannel?.invokeMethod("onPhoneClipboardMedia", item)
+        val appCtx = applicationContext
+        ioExecutor.execute {
+            val item = ClipboardBridge.readItem(appCtx, includeMedia = allowMedia)
+            val kind = item["kind"] as? String ?: "empty"
+            val sig = item["sig"] as? String ?: ""
+            if (kind == "empty" || sig.isBlank() || sig == lastObservedClip) return@execute
+            if (kind == "text" && (!allowText || sig == DesktopMediaService.lastBackgroundClip)) return@execute
+            if (kind != "text" && !allowMedia) return@execute
+            lastObservedClip = sig
+            if (kind == "text") DesktopMediaService.lastBackgroundClip = sig
+            runOnUiThread {
+                if (kind == "text") {
+                    methodChannel?.invokeMethod("onPhoneClipboardChanged", item["text"])
+                } else {
+                    methodChannel?.invokeMethod("onPhoneClipboardMedia", item)
+                }
             }
         }
     }
@@ -400,18 +420,27 @@ class MainActivity : FlutterActivity() {
                 return
             }
             val uri: Uri = data.data!!
-            try {
-                val filename = FileStorageHelper.resolveDisplayName(this, uri) ?: "shared_file"
-                val bytes = contentResolver.openInputStream(uri)?.use {
-                    FileStorageHelper.readBounded(it, FileStorageHelper.MAX_SHARE_BYTES)
+            if (!FileStorageHelper.isAllowedShareUri(uri.scheme, uri.authority, packageName)) {
+                callback.error("READ_ERROR", "Unsupported file URI", null)
+                return
+            }
+            val appCtx = applicationContext
+            ioExecutor.execute {
+                try {
+                    val filename = FileStorageHelper.resolveDisplayName(appCtx, uri) ?: "shared_file"
+                    val bytes = appCtx.contentResolver.openInputStream(uri)?.use {
+                        FileStorageHelper.readBounded(it, FileStorageHelper.MAX_SHARE_BYTES)
+                    }
+                    runOnUiThread {
+                        if (bytes == null) {
+                            callback.error("READ_ERROR", "File too large (max 32 MB) or unreadable", null)
+                        } else {
+                            callback.success(mapOf("filename" to filename, "bytes" to bytes, "size" to bytes.size))
+                        }
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread { callback.error("READ_ERROR", e.message, null) }
                 }
-                if (bytes == null) {
-                    callback.error("READ_ERROR", "File too large (max 32 MB) or unreadable", null)
-                    return
-                }
-                callback.success(mapOf("filename" to filename, "bytes" to bytes, "size" to bytes.size))
-            } catch (e: Exception) {
-                callback.error("READ_ERROR", e.message, null)
             }
         }
     }

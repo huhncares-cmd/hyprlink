@@ -8,28 +8,32 @@ final _contentLengthRe = RegExp(r'content-length:\s*(\d+)', caseSensitive: false
 
 /// Parses a multipart MJPEG byte stream into individual complete JPEG frames.
 Stream<Uint8List> parseMjpegStream(Stream<List<int>> chunks) async* {
-  final buf = BytesBuilder(copy: false);
-  var data = Uint8List(0);
-  var offset = 0;
+  final pending = BytesBuilder(copy: false);
+  int? expectedFrameLen;
 
   await for (final chunk in chunks) {
-    if (offset == 0 && data.isEmpty) {
-      buf.add(chunk);
-    } else {
-      final rem = data.length - offset;
-      if (rem > 0) buf.add(Uint8List.sublistView(data, offset));
-      buf.add(chunk);
-      offset = 0;
-    }
-    data = buf.takeBytes();
+    if (chunk.isEmpty) continue;
+    pending.add(chunk);
 
-    while (true) {
+    // Avoid O(N^2) re-copying while accumulating a known frame body that is not yet complete.
+    if (expectedFrameLen != null && pending.length < expectedFrameLen) {
+      continue;
+    }
+
+    final data = pending.takeBytes();
+    var offset = 0;
+    expectedFrameLen = null;
+
+    while (offset < data.length) {
       final headerEnd = _indexOfSeq(data, offset, _crlfCrlf);
       if (headerEnd < 0) {
         if (data.length - offset > _maxHeaderBytes) {
           throw const FormatException('MJPEG header exceeds size limit');
         }
         break;
+      }
+      if (headerEnd - offset > _maxHeaderBytes) {
+        throw const FormatException('MJPEG header exceeds size limit');
       }
 
       final headerStr = ascii.decode(Uint8List.sublistView(data, offset, headerEnd), allowInvalid: true);
@@ -41,12 +45,18 @@ Stream<Uint8List> parseMjpegStream(Stream<List<int>> chunks) async* {
 
       final frameLen = int.tryParse(lenMatch.group(1) ?? '') ?? 0;
       final bodyStart = headerEnd + 4;
-      final bodyEnd = bodyStart + frameLen;
-      if (frameLen <= 0 || frameLen > _maxFrameBytes) {
+      if (frameLen > _maxFrameBytes) {
+        throw const FormatException('MJPEG frame exceeds size limit');
+      }
+      if (frameLen <= 0) {
         offset = bodyStart;
         continue;
       }
-      if (bodyEnd > data.length) break;
+      final bodyEnd = bodyStart + frameLen;
+      if (bodyEnd > data.length) {
+        expectedFrameLen = bodyEnd - offset;
+        break;
+      }
 
       yield Uint8List.fromList(Uint8List.sublistView(data, bodyStart, bodyEnd));
       offset = bodyEnd;
@@ -55,9 +65,8 @@ Stream<Uint8List> parseMjpegStream(Stream<List<int>> chunks) async* {
       }
     }
 
-    if (offset >= data.length) {
-      data = Uint8List(0);
-      offset = 0;
+    if (offset < data.length) {
+      pending.add(Uint8List.sublistView(data, offset));
     }
   }
 }

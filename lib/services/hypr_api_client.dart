@@ -17,6 +17,9 @@ export '../models/hypr_models.dart';
 /// The desktop's self-signed EC P-256 certificate SHA-256 fingerprint is obtained out-of-band
 /// from the desktop's pairing QR code — no blind TOFU certificates and no Linux passwords.
 class HyprApiClient {
+  static const int _maxJsonBytes = 8 * 1024 * 1024;
+  static const int _maxDownloadBytes = 64 * 1024 * 1024;
+
   StoredSession session;
   String shellToken = '';
   String lastFingerprint = '';
@@ -101,6 +104,7 @@ class HyprApiClient {
     if (query != null) uri = uri.replace(queryParameters: query);
     _requirePinnedHttps(uri);
     for (var attempt = 0; attempt < 2; attempt++) {
+      lastFingerprint = '';
       try {
         final req = await _http.openUrl(method, uri).timeout(timeout);
         req.followRedirects = false;
@@ -116,7 +120,16 @@ class HyprApiClient {
           await resp.drain<void>();
           return {'ok': false, '_status': resp.statusCode, 'error': 'Unexpected HTTP redirect blocked'};
         }
-        final text = await resp.transform(utf8.decoder).join().timeout(timeout);
+        final builder = BytesBuilder(copy: false);
+        var total = 0;
+        await for (final chunk in resp.timeout(timeout)) {
+          total += chunk.length;
+          if (total > _maxJsonBytes) {
+            throw const HttpException('Response body exceeds size limit');
+          }
+          builder.add(chunk);
+        }
+        final text = utf8.decode(builder.takeBytes(), allowMalformed: true);
         final decoded = text.trim().isEmpty ? <String, dynamic>{} : jsonDecode(text);
         final map = decoded is Map ? Map<String, dynamic>.from(decoded) : <String, dynamic>{};
         map['_status'] = resp.statusCode;
@@ -171,7 +184,10 @@ class HyprApiClient {
         return null;
       }
       final builder = BytesBuilder(copy: false);
+      var total = 0;
       await for (final chunk in resp.timeout(timeout)) {
+        total += chunk.length;
+        if (total > _maxDownloadBytes) return null;
         builder.add(chunk);
       }
       return builder.takeBytes();
@@ -239,8 +255,16 @@ class HyprApiClient {
 
   /// Remembers additional LAN/VPN IPs reported by the desktop so future Wi-Fi switches roam instantly.
   Future<bool> learnServerIps(List<String> ips, int port) async {
-    if (ips.isEmpty) return false;
-    final extra = ips.map((ip) => normalizeBaseUrl('$ip:$port')).where((u) => u.isNotEmpty).toList();
+    if (ips.isEmpty || port < 1 || port > 65535) return false;
+    final extra = <String>[];
+    for (final rawIp in ips) {
+      final ip = rawIp.trim();
+      if (!HostDiscovery.isAllowedLanIp(ip)) continue;
+      final formatted = ip.contains(':') ? '[$ip]:$port' : '$ip:$port';
+      final norm = normalizeBaseUrl(formatted);
+      if (norm.isNotEmpty) extra.add(norm);
+    }
+    if (extra.isEmpty) return false;
     final before = session.allKnownUrls;
     final updated = session.withActiveUrl(session.baseUrl, extraUrls: extra);
     if (updated.allKnownUrls.length == before.length && updated.allKnownUrls.every(before.contains)) {
@@ -354,14 +378,16 @@ class HyprApiClient {
     return res;
   }
 
-  Future<void> logout({bool everywhere = false}) async {
-    if (session.token.isNotEmpty) {
+  Future<void> logout({bool everywhere = false, bool skipRemote = false}) async {
+    if (!skipRemote && session.token.isNotEmpty) {
       try {
         await request('POST', '/api/v1/auth/logout', body: {'everywhere': everywhere});
       } catch (_) {}
     }
     shellToken = '';
     session = session.copyWith(token: '', certPin: '');
+    // Delete the encrypted session key first so a Keystore write failure can never leave a live token on disk.
+    await SessionStore.clear();
     await SessionStore.save(session);
   }
 
