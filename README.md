@@ -89,6 +89,10 @@ sequenceDiagram
 1. **Out-of-Band QR Pairing & Strict TLS Pinning**: No Linux password is ever sent over the network and no certificate is blindly trusted. Scanning the desktop's single-use QR code (100% FLOSS CameraX + Apache-2.0 ZXing) pins the desktop's EC P-256 certificate SHA-256 fingerprint before the first request and verifies a matching 6-digit confirmation code on both screens.
 2. **Two-Key Android Keystore Architecture**: Regular connections authenticate via an independent non-biometric **Device Key**, while Vault-protected features require a separate biometric-bound **Vault Key** (`AUTH_BIOMETRIC_STRONG | AUTH_DEVICE_CREDENTIAL`) with hardware security level detection (`StrongBox` / `TEE`).
 3. **Encrypted Credential Storage & Granular Vault**: Background media and notification services store session tokens encrypted via Android Keystore (`AES-256-GCM`), never in plaintext `SharedPreferences`. Granular per-module Vault rules and the global **Strict Vault** override are enforced centrally on the desktop.
+4. **Background Session Renewal**: Desktop sessions expire after 7 days (or on "sign out everywhere"). The app and its background services renew them silently with the non-biometric Device Key, only against the pinned desktop and never after you signed out. A device the desktop no longer knows wipes its stored credentials.
+5. **Version Compatibility**: The app reports its version (`x.y.z` only) to the paired desktop and shows a banner when the desktop's pairing protocol or minimum versions do not match.
+
+Full threat model and protocol: [hyprlink-desktop/docs/SECURITY.md](https://github.com/huhncares-cmd/hyprlink-desktop/blob/main/docs/SECURITY.md).
 
 ## Quick start
 
@@ -102,9 +106,11 @@ systemctl --user enable --now hyprlink.service
 
 Launch **HyprLink** from your app menu (or run `hyprlink gui`) to inspect the TLS fingerprint and manage paired devices.
 
-### 2. Build & install HyprLink on Android
+### 2. Install HyprLink on Android
 
-Requires the Flutter SDK (`3.41.x` / Dart `^3.11.4`), JDK 17, and the Android SDK (no proprietary IDE or Google Play libraries required):
+Signed APKs are attached to every [GitHub release](https://github.com/huhncares-cmd/hyprlink/releases). Release builds are **reproducible**: F-Droid's recipe ([`packaging/fdroid/`](packaging/fdroid/dev.matjeschk.hyprlink.yml)) rebuilds the same tag and verifies it byte for byte against the GitHub APK before shipping it with the developer signature.
+
+To build from source you need exactly the Flutter version pinned in `pubspec.yaml` (`environment.flutter`, currently `3.41.6`), JDK 17, and the Android SDK with NDK `28.2.13676358` (pinned in `android/app/build.gradle.kts`, needed for byte-identical native libraries). No proprietary IDE or Google Play libraries are required:
 
 ```bash
 git clone https://github.com/huhncares-cmd/hyprlink.git
