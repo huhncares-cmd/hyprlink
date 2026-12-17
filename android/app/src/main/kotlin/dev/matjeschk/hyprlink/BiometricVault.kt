@@ -251,14 +251,14 @@ class BiometricVault(private val activity: Activity) : MethodChannel.MethodCallH
 
     companion object {
         const val CHANNEL = "dev.matjeschk.hyprlink/vault"
-        private const val KEYSTORE = "AndroidKeyStore"
-        private const val DEVICE_KEY_ALIAS = "hyprlink_device_key_v2"
+        internal const val KEYSTORE = "AndroidKeyStore"
+        internal const val DEVICE_KEY_ALIAS = "hyprlink_device_key_v2"
         private const val VAULT_KEY_ALIAS = "hyprlink_vault_key_v2"
         private const val LEGACY_DEVICE_ALIAS = "hyprlink_device_key"
         private const val LEGACY_VAULT_ALIAS = "hyprlink_vault_key"
-        private const val PREFS = "hyprlink_device"
+        internal const val PREFS = "hyprlink_device"
         private const val LEGACY_PREFS = "hyprlink_vault"
-        private const val KEY_DEVICE_ID = "device_id"
+        internal const val KEY_DEVICE_ID = "device_id"
         private const val AUTHENTICATORS =
             BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
     }

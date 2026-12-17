@@ -202,11 +202,26 @@ class DesktopMediaService : Service() {
             } catch (e: BridgeHttp.HttpError) {
                 val action = pollErrorAction(e)
                 when (action) {
-                    PollErrorAction.WIPE_CREDENTIALS -> {
-                        // Device revoked or session invalidated on desktop — immediately wipe stored credential.
-                        clearToken(this)
-                        main.post { stopSelf() }
-                        return
+                    PollErrorAction.RENEW_SESSION -> {
+                        val renewed = DeviceReauth.renew(this, currentBaseUrl, currentPin, currentToken)
+                        when (renewed.outcome) {
+                            DeviceReauth.Outcome.RENEWED -> {
+                                currentToken = renewed.token
+                                backoffMs = 3000L
+                                continue
+                            }
+                            DeviceReauth.Outcome.TRANSIENT -> Unit // back off below and retry
+                            DeviceReauth.Outcome.REJECTED -> {
+                                // The desktop no longer knows this device: wipe the stored credential.
+                                clearToken(this)
+                                main.post { stopSelf() }
+                                return
+                            }
+                            DeviceReauth.Outcome.SIGNED_OUT -> {
+                                main.post { stopSelf() }
+                                return
+                            }
+                        }
                     }
                     PollErrorAction.FORGET_VAULT_AND_WAIT, PollErrorAction.WAIT -> {
                         // Only a locked Vault invalidates the in-memory Vault token; a module that is
@@ -436,11 +451,15 @@ class DesktopMediaService : Service() {
         // Strictly in-memory Vault token (never persisted to disk/SharedPreferences).
         @Volatile var activeVaultToken: String = ""
 
-        internal enum class PollErrorAction { WIPE_CREDENTIALS, FORGET_VAULT_AND_WAIT, WAIT, BACKOFF }
+        internal enum class PollErrorAction { RENEW_SESSION, FORGET_VAULT_AND_WAIT, WAIT, BACKOFF }
 
-        /** 401 = device revoked/session gone; 403 splits into locked Vault vs. disabled module. */
+        /**
+         * 401 = session gone (expired, "sign out everywhere" or device revoked): renew it with the
+         * Device Key; only a rejected renewal wipes credentials. 403 splits into locked Vault vs.
+         * disabled module.
+         */
         internal fun pollErrorAction(e: BridgeHttp.HttpError): PollErrorAction = when {
-            e.code == 401 -> PollErrorAction.WIPE_CREDENTIALS
+            e.code == 401 -> PollErrorAction.RENEW_SESSION
             e.code == 403 && e.requiresVault -> PollErrorAction.FORGET_VAULT_AND_WAIT
             e.code == 403 -> PollErrorAction.WAIT
             else -> PollErrorAction.BACKOFF
@@ -580,12 +599,21 @@ class DesktopMediaService : Service() {
             activeVaultToken = ""
             PhoneNotificationListener.clearSensitiveState()
             FileStorageHelper.clearPrivateCaches(ctx)
-            SecureStore.set(ctx, SECURE_KEY_TOKEN, null)
-            SecureStore.set(ctx, SECURE_KEY_PIN, null)
+            synchronized(DeviceReauth.storeLock) {
+                SecureStore.set(ctx, SECURE_KEY_TOKEN, null)
+                SecureStore.set(ctx, SECURE_KEY_PIN, null)
+            }
             ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .remove(KEY_TOKEN)
                 .remove(KEY_PIN)
                 .apply()
+        }
+
+        /** Stores a session token renewed in the background (AES-GCM SecureStore only). */
+        internal fun storeToken(ctx: Context, token: String) {
+            synchronized(DeviceReauth.storeLock) {
+                SecureStore.set(ctx, SECURE_KEY_TOKEN, token.ifEmpty { null })
+            }
         }
 
         fun configure(
@@ -598,8 +626,10 @@ class DesktopMediaService : Service() {
         ) {
             val merged = (listOf(baseUrl) + knownUrls).map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(12)
             // Store Bearer token and TLS pin ONLY in AES-256-GCM Keystore-backed SecureStore
-            SecureStore.set(ctx, SECURE_KEY_TOKEN, token.ifEmpty { null })
-            SecureStore.set(ctx, SECURE_KEY_PIN, pin.ifEmpty { null })
+            synchronized(DeviceReauth.storeLock) {
+                SecureStore.set(ctx, SECURE_KEY_TOKEN, token.ifEmpty { null })
+                SecureStore.set(ctx, SECURE_KEY_PIN, pin.ifEmpty { null })
+            }
             ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .remove(KEY_TOKEN)
                 .remove(KEY_PIN)

@@ -294,20 +294,48 @@ class PhoneNotificationListener : NotificationListenerService() {
         }
     }
 
+    /**
+     * Handles a 401 (expired session, "sign out everywhere", revoked device): renews the session
+     * with the Device Key and returns the new token, or "" when there is none to continue with.
+     */
+    private fun renewAfter401(url: String, pin: String, staleToken: String): String {
+        val renewed = DeviceReauth.renew(this, url, pin, staleToken)
+        return when (renewed.outcome) {
+            DeviceReauth.Outcome.RENEWED -> renewed.token
+            DeviceReauth.Outcome.REJECTED -> {
+                clearSensitiveState()
+                DesktopMediaService.clearToken(this)
+                ""
+            }
+            DeviceReauth.Outcome.SIGNED_OUT -> {
+                clearSensitiveState()
+                ""
+            }
+            DeviceReauth.Outcome.TRANSIENT -> ""
+        }
+    }
+
     private fun postToDesktop(payload: JSONObject, deferOn403: Boolean = true): String? {
-        val (token, pin, urls) = readBridgeCreds() ?: return null
+        val (storedToken, pin, urls) = readBridgeCreds() ?: return null
+        var token = storedToken
         val vtok = activeVaultToken
         val key = payload.optString("key")
-        for (url in urls) {
+        var renewedOnce = false
+        val queue = ArrayDeque(urls)
+        while (queue.isNotEmpty()) {
+            val url = queue.removeFirst()
             try {
                 BridgeHttp(url, token, pin, vtok).postJson("/api/v1/phone/notification", payload)
                 if (key.isNotEmpty() && deferOn403) pendingVaultPayloads.remove(key)
                 return url
             } catch (e: BridgeHttp.HttpError) {
                 if (e.code == 401) {
-                    clearSensitiveState()
-                    DesktopMediaService.clearToken(this)
-                    return null
+                    if (renewedOnce) return null
+                    renewedOnce = true
+                    token = renewAfter401(url, pin, token)
+                    if (token.isEmpty()) return null
+                    queue.addFirst(url) // retry this desktop once with the renewed session
+                    continue
                 }
                 if (e.code == 403) {
                     when (forbiddenAction(e)) {
@@ -396,9 +424,8 @@ class PhoneNotificationListener : NotificationListenerService() {
                             break
                         } catch (e: BridgeHttp.HttpError) {
                             if (e.code == 401) {
-                                clearSensitiveState()
-                                DesktopMediaService.clearToken(this)
-                                authStopped = true
+                                // Renewed: the next round reads the new token from SecureStore.
+                                if (renewAfter401(url, pin, token).isEmpty()) authStopped = true
                                 break
                             }
                             if (e.code == 403) {
