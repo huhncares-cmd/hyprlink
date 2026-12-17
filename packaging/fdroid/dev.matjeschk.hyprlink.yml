@@ -1,6 +1,8 @@
 Categories:
-  - Connectivity
-  - System
+  - Clipboard
+  - File Transfer
+  - Remote Access
+  - Remote Controller
 License: GPL-3.0-or-later
 AuthorName: Raphael Matjeschk
 WebSite: https://github.com/huhncares-cmd/hyprlink
@@ -17,7 +19,7 @@ Binaries: https://github.com/huhncares-cmd/hyprlink/releases/download/v%v/hyprli
 Builds:
   - versionName: 2.4.0
     versionCode: 10
-    commit: v2.4.0
+    commit: 960f7ad02410c6e3fd760025045a90cd2bcbaebc
     subdir: android/app
     output: ../../build/app/outputs/flutter-apk/app-release.apk
     srclibs:
