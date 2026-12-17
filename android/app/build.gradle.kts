@@ -17,7 +17,10 @@ val keystoreProperties = Properties().apply {
 android {
     namespace = "dev.matjeschk.hyprlink"
     compileSdk = flutter.compileSdkVersion
-    ndkVersion = flutter.ndkVersion
+    // Pinned, not flutter.ndkVersion: AGP strips libapp.so/libflutter.so with this NDK, so it
+    // changes the APK bytes. F-Droid's reproducible-build check only matches when its recipe
+    // uses the same NDK (`ndk:` there); test/release_metadata_test.dart keeps both in sync.
+    ndkVersion = "28.2.13676358"
 
     // Exclude Google Play encrypted DependencyInfoBlock (required for F-Droid reproducible builds).
     dependenciesInfo {

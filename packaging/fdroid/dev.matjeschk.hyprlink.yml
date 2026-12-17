@@ -27,6 +27,10 @@ Builds:
       - scripts
     prebuild:
       - pushd ../..
+      - flutterVersion=$(sed -nE 's/^  flutter:[[:space:]]*"?([0-9]+\.[0-9]+\.[0-9]+)"?[[:space:]]*$/\1/p'
+        pubspec.yaml)
+      - if [ -n "$flutterVersion" ]; then git -C $$flutter$$ checkout -f "$flutterVersion";
+        fi
       - $$flutter$$/bin/flutter config --no-analytics
       - $$flutter$$/bin/flutter pub get
       - popd
@@ -34,11 +38,12 @@ Builds:
       - pushd ../..
       - $$flutter$$/bin/flutter build apk --release --no-pub
       - popd
+    ndk: 28.2.13676358
 
 AllowedAPKSigningKeys: 9f87dbfd16cfc05de8204945d3ef457d1c3ebfc61b54b634a5f8788be3d55e22
 
-AutoUpdateMode: Version v%v
-UpdateCheckMode: Tags
+AutoUpdateMode: Version
+UpdateCheckMode: Tags ^v[0-9]+\.[0-9]+\.[0-9]+$
 UpdateCheckData: pubspec.yaml|version:\s.+\+(\d+)|.|version:\s(.+)\+
 CurrentVersion: 2.3.0
 CurrentVersionCode: 9
