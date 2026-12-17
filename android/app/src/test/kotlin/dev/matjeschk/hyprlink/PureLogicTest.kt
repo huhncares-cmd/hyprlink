@@ -248,3 +248,15 @@ class DeviceReauthLogicTest {
         assertFalse(DeviceReauth.isSessionToken("hl_dev_" + "a".repeat(500)))
     }
 }
+
+class AppVersionTest {
+    @Test
+    fun onlyPlainSemverLeavesThePhone() {
+        assertEquals("2.4.0", AppVersion.sanitize("2.4.0"))
+        assertEquals("2.4.0", AppVersion.sanitize("2.4.0-debug"))
+        assertEquals("2.4.0", AppVersion.sanitize("2.4.0+10"))
+        assertEquals("", AppVersion.sanitize("2.4"))
+        assertEquals("", AppVersion.sanitize("2.4.0&x=1"))
+        assertEquals("", AppVersion.sanitize(""))
+    }
+}

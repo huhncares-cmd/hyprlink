@@ -143,6 +143,8 @@ class DesktopMediaService : Service() {
             if (model.isNotEmpty()) {
                 sb.append("&model=").append(URLEncoder.encode(model, "UTF-8"))
             }
+            val version = AppVersion.name(this)
+            if (version.isNotEmpty()) sb.append("&app_version=").append(version)
         } catch (_: Exception) {}
         return sb.toString()
     }

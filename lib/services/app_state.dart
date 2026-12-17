@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../theme/hypr_theme.dart';
+import 'compat.dart' as compat;
 import 'desktop_media.dart';
 import 'device_key.dart';
 import 'hypr_api_client.dart';
@@ -63,6 +64,9 @@ class AppState extends ChangeNotifier {
   bool vaultOpen = false;
   ConnectionStatus connection = ConnectionStatus.connecting;
   String connectionDetail = '';
+
+  /// Non-empty when this app and the paired desktop do not fit together (see compat.dart).
+  String compatWarning = '';
   int _consecutiveFailures = 0;
   bool _reconnecting = false;
   DateTime? _lastFastScan;
@@ -522,6 +526,8 @@ class AppState extends ChangeNotifier {
         if ((phone['battery'] as int? ?? -1) >= 0) 'battery': '${phone['battery']}',
         if (phone['charging'] is bool) 'charging': phone['charging'] == true ? '1' : '0',
         if (phone['model'] != null) 'model': '${phone['model']}',
+        if (phone['app_version'] is String && (phone['app_version'] as String).isNotEmpty)
+          'app_version': phone['app_version'] as String,
       });
       if (!_check(res)) return;
       if (res['_status'] == 403 && (res['requires_vault'] == true || res['requires_2fa'] == true)) {
@@ -537,6 +543,7 @@ class AppState extends ChangeNotifier {
       }
       if (res['clipboard'] is Map) _handleRemoteClipboard(Map<String, dynamic>.from(res['clipboard'] as Map));
       _applyCapabilities(res);
+      compatWarning = compat.compatWarning(res, appVersion: (phone['app_version'] ?? '').toString());
       if (res['desktop_push'] is Map) await _handlePushes(Map<String, dynamic>.from(res['desktop_push'] as Map));
       await _handleLiveAiUpdate(res);
       notifyListeners();

@@ -241,9 +241,9 @@ class MainActivity : FlutterActivity() {
         val bm = getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
         val level = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
         val charging = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) bm?.isCharging ?: false else false
-        mapOf("battery" to level, "charging" to charging, "model" to Build.MODEL)
+        mapOf("battery" to level, "charging" to charging, "model" to Build.MODEL, "app_version" to AppVersion.name(this))
     } catch (_: Exception) {
-        mapOf("battery" to -1, "charging" to false, "model" to Build.MODEL)
+        mapOf("battery" to -1, "charging" to false, "model" to Build.MODEL, "app_version" to AppVersion.name(this))
     }
 
     private fun readAppInfo(): Map<String, Any> = try {

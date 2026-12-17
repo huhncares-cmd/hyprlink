@@ -159,6 +159,26 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.addPostFrameCallback((_) => _pcTab.currentState?.run(command));
   }
 
+  Widget _buildCompatBanner() {
+    final msg = _state.compatWarning;
+    if (msg.isEmpty || !_state.isOnline) return const SizedBox.shrink();
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+      decoration: BoxDecoration(
+        color: HyprTheme.warning.withValues(alpha: 0.13),
+        border: Border(bottom: BorderSide(color: HyprTheme.warning.withValues(alpha: 0.35))),
+      ),
+      child: Row(children: [
+        Icon(Icons.system_update_rounded, size: 18, color: HyprTheme.warning),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(msg, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: HyprTheme.textPrimary)),
+        ),
+      ]),
+    );
+  }
+
   Widget _buildConnectionBanner() {
     if (_state.isOnline || _state.connection == ConnectionStatus.connecting) {
       return const SizedBox.shrink();
@@ -298,6 +318,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             ),
             body: Column(children: [
               _buildConnectionBanner(),
+              _buildCompatBanner(),
               Expanded(
                 child: tabs.isEmpty
                     ? Center(
