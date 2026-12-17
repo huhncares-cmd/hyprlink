@@ -108,9 +108,7 @@ Launch **HyprLink** from your app menu (or run `hyprlink gui`) to inspect the TL
 
 ### 2. Install HyprLink on Android
 
-Signed APKs are attached to every [GitHub release](https://github.com/huhncares-cmd/hyprlink/releases). Release builds are **reproducible**: F-Droid's recipe ([`packaging/fdroid/`](packaging/fdroid/dev.matjeschk.hyprlink.yml)) rebuilds the same tag and verifies it byte for byte against the GitHub APK before shipping it with the developer signature.
-
-To build from source you need exactly the Flutter version pinned in `pubspec.yaml` (`environment.flutter`, currently `3.41.6`), JDK 17, and the Android SDK with NDK `28.2.13676358` (pinned in `android/app/build.gradle.kts`, needed for byte-identical native libraries). No proprietary IDE or Google Play libraries are required:
+Download the signed APK from the latest [GitHub release](https://github.com/huhncares-cmd/hyprlink/releases), or build it yourself:
 
 ```bash
 git clone https://github.com/huhncares-cmd/hyprlink.git
