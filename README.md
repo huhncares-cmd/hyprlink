@@ -126,7 +126,8 @@ Install the resulting APK (`build/app/outputs/flutter-apk/app-release.apk`) on y
 - `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_CONNECTED_DEVICE`, `POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED` — desktop media notification & background clipboard sync
 - `BIND_NOTIFICATION_LISTENER_SERVICE` — mirror phone notifications, inline replies, and 2FA OTPs to the desktop
 - `USE_BIOMETRIC` — hardware-backed vault unlock
-- `RECORD_AUDIO` — optional voice dictation in the Assistant tab (uses Android's configured speech recognizer)
+
+Voice dictation in the Assistant tab needs no microphone permission: it opens Android's speech recognizer, which records with its own permission and returns only the text.
 
 ## Seamless Hyprland + Quickshell integration (`hyprlink-shell`)
 
