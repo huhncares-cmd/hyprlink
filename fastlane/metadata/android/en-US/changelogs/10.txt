@@ -1,0 +1,3 @@
+- Notification mirroring and media controls keep working after the weekly session expiry: background services renew their session with the device key
+- Banner when the app and HyprLink Desktop do not fit together (pairing protocol or minimum versions)
+- Reproducible builds: Flutter and NDK are pinned so F-Droid can verify the release APK

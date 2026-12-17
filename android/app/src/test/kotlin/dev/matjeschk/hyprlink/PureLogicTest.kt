@@ -129,7 +129,7 @@ class DesktopMediaServiceLogicTest {
     @Test
     fun pollErrorsMapToTheRightReaction() {
         val a = DesktopMediaService.Companion
-        assertEquals(DesktopMediaService.Companion.PollErrorAction.WIPE_CREDENTIALS, a.pollErrorAction(err(401)))
+        assertEquals(DesktopMediaService.Companion.PollErrorAction.RENEW_SESSION, a.pollErrorAction(err(401)))
         assertEquals(DesktopMediaService.Companion.PollErrorAction.FORGET_VAULT_AND_WAIT, a.pollErrorAction(err(403, """{"requires_vault":true}""")))
         assertEquals(DesktopMediaService.Companion.PollErrorAction.WAIT, a.pollErrorAction(err(403, """{"feature_disabled":true}""")))
         assertEquals(DesktopMediaService.Companion.PollErrorAction.WAIT, a.pollErrorAction(err(403)))
@@ -205,5 +205,58 @@ class DesktopAudioFramingTest {
         assertEquals(16000, DesktopAudioPlayer.clampSampleRate(8000))
         assertEquals(48000, DesktopAudioPlayer.clampSampleRate(96000))
         assertEquals(44100, DesktopAudioPlayer.clampSampleRate(44100))
+    }
+}
+
+class DeviceReauthLogicTest {
+    private fun body(json: String) = org.json.JSONObject(json)
+
+    @Test
+    fun onlyAnExplicitDesktopRejectEndsThePairing() {
+        assertEquals(DeviceReauth.Outcome.REJECTED, DeviceReauth.classifyFailure(401, null))
+        assertEquals(DeviceReauth.Outcome.REJECTED, DeviceReauth.classifyFailure(403, body("""{"device_unknown":true}""")))
+        // Rate limits, server errors and the like must never wipe credentials.
+        assertEquals(DeviceReauth.Outcome.TRANSIENT, DeviceReauth.classifyFailure(429, body("""{"ok":false}""")))
+        assertEquals(DeviceReauth.Outcome.TRANSIENT, DeviceReauth.classifyFailure(500, null))
+        assertEquals(DeviceReauth.Outcome.TRANSIENT, DeviceReauth.classifyFailure(403, body("""{"requires_vault":true}""")))
+    }
+
+    @Test
+    fun aRenewedTokenNeverResurrectsASignedOutApp() {
+        assertEquals(DeviceReauth.Commit.DISCARD_SIGNED_OUT, DeviceReauth.commitDecision(storedNow = "", staleToken = "hl_dev_old"))
+    }
+
+    @Test
+    fun aNewerTokenFromTheAppWins() {
+        assertEquals(DeviceReauth.Commit.KEEP_EXISTING, DeviceReauth.commitDecision("hl_dev_from_app", "hl_dev_old"))
+        assertEquals(DeviceReauth.Commit.STORE, DeviceReauth.commitDecision("hl_dev_old", "hl_dev_old"))
+    }
+
+    @Test
+    fun renewalsAreThrottled() {
+        val now = 1_000_000L
+        assertFalse(DeviceReauth.throttled(now, 0L))
+        assertTrue(DeviceReauth.throttled(now, now - 1_000L))
+        assertFalse(DeviceReauth.throttled(now, now - DeviceReauth.MIN_INTERVAL_MS))
+    }
+
+    @Test
+    fun onlyDeviceSessionTokensAreStored() {
+        assertTrue(DeviceReauth.isSessionToken("hl_dev_" + "a".repeat(43)))
+        assertFalse(DeviceReauth.isSessionToken(""))
+        assertFalse(DeviceReauth.isSessionToken("hl_vlt_" + "a".repeat(43))) // never a Vault token
+        assertFalse(DeviceReauth.isSessionToken("hl_dev_" + "a".repeat(500)))
+    }
+}
+
+class AppVersionTest {
+    @Test
+    fun onlyPlainSemverLeavesThePhone() {
+        assertEquals("2.4.0", AppVersion.sanitize("2.4.0"))
+        assertEquals("2.4.0", AppVersion.sanitize("2.4.0-debug"))
+        assertEquals("2.4.0", AppVersion.sanitize("2.4.0+10"))
+        assertEquals("", AppVersion.sanitize("2.4"))
+        assertEquals("", AppVersion.sanitize("2.4.0&x=1"))
+        assertEquals("", AppVersion.sanitize(""))
     }
 }

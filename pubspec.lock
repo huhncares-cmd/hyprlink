@@ -258,4 +258,4 @@ packages:
     version: "0.0.6"
 sdks:
   dart: ">=3.11.4 <4.0.0"
-  flutter: ">=3.19.0"
+  flutter: "3.41.6"
