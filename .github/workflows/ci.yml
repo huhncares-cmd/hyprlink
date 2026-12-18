@@ -45,6 +45,21 @@ jobs:
       - name: Flutter tests
         run: flutter test --no-pub
 
+      # The runner image has no copy of the pinned NDK; letting Gradle download it on the fly
+      # fails the build whenever that download drops. Cache it and install it with retries.
+      - name: Read pinned NDK version
+        id: ndk
+        run: .github/scripts/install-ndk.sh --print
+
+      - name: Cache Android NDK
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ steps.ndk.outputs.dir }}
+          key: android-ndk-${{ runner.os }}-${{ steps.ndk.outputs.version }}
+
+      - name: Install Android NDK
+        run: .github/scripts/install-ndk.sh
+
       - name: Android unit tests
         run: |
           # Generates android/local.properties and the (git-ignored) Gradle wrapper.

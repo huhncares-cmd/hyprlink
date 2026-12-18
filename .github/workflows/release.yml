@@ -64,6 +64,11 @@ jobs:
           flutter analyze --no-pub
           flutter test
 
+      # The runner image has no copy of the pinned NDK; install it with retries instead of
+      # letting Gradle download it on the fly (no cache here, see the Flutter step above).
+      - name: Install Android NDK
+        run: .github/scripts/install-ndk.sh
+
       - name: Android unit tests
         run: |
           # Generates android/local.properties and the (git-ignored) Gradle wrapper.
