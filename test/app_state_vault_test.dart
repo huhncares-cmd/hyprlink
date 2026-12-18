@@ -55,4 +55,29 @@ void main() {
     expect(state.ai.history, isEmpty);
     expect(state.pendingConfirmation, isNull);
   });
+
+  test('a share needs the Vault only when the files module is Vault-protected and the Vault is locked', () async {
+    final api = HyprApiClient(const StoredSession(baseUrl: 'https://192.168.1.20:8765', token: 't', certPin: 'AA'));
+    final state = AppState(api, onSessionLost: () {});
+    addTearDown(state.dispose);
+
+    state.applyCapabilitiesForTest({
+      'capabilities': {
+        'vault_modules': {'files': true},
+      },
+    });
+    expect(await state.shareNeedsVault(), isTrue);
+
+    api.shellToken = 'hl_vlt_x';
+    state.setVault(true, triggerRefresh: false);
+    expect(await state.shareNeedsVault(), isFalse);
+
+    state.setVault(false, triggerRefresh: false);
+    state.applyCapabilitiesForTest({
+      'capabilities': {
+        'vault_modules': {'files': false},
+      },
+    });
+    expect(await state.shareNeedsVault(), isFalse);
+  });
 }
