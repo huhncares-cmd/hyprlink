@@ -114,6 +114,19 @@ void main() {
     pc.away = true;
     await t.pump(const Duration(seconds: 5));
   });
+  shot('assistant-off', (t) async {
+    await go(t, 'Assistant');
+    final caps = Map<String, dynamic>.from(DemoPc.status['capabilities'] as Map);
+    caps
+      ..['ai'] = false
+      ..['modules'] = {...caps['modules'] as Map, 'ai': false};
+    pc.responses['/api/v1/status'] = {...DemoPc.status, 'capabilities': caps};
+    pc.responses['/api/v1/live'] = {...DemoPc.live, 'capabilities': caps};
+    await t.pump(const Duration(seconds: 5));
+    await _settle(t);
+    expect(find.text('Assistant'), findsNothing);
+    expect(find.text('Files'), findsWidgets);
+  });
   shot('files', (t) => go(t, 'Files'));
   shot('pc', (t) => go(t, 'PC'));
   shot('terminal', (t) async {
