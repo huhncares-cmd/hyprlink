@@ -17,9 +17,9 @@ Repo: https://github.com/huhncares-cmd/hyprlink.git
 Binaries: https://github.com/huhncares-cmd/hyprlink/releases/download/v%v/hyprlink-v%v.apk
 
 Builds:
-  - versionName: 2.4.0
-    versionCode: 10
-    commit: 960f7ad02410c6e3fd760025045a90cd2bcbaebc
+  - versionName: 2.4.1
+    versionCode: 11
+    commit: 0fcc1ed77e34706dced6c23638633466c2eacfc0
     subdir: android/app
     output: ../../build/app/outputs/flutter-apk/app-release.apk
     srclibs:
@@ -47,5 +47,5 @@ AllowedAPKSigningKeys: 9f87dbfd16cfc05de8204945d3ef457d1c3ebfc61b54b634a5f8788be
 AutoUpdateMode: Version
 UpdateCheckMode: Tags ^v[0-9]+\.[0-9]+\.[0-9]+$
 UpdateCheckData: pubspec.yaml|version:\s.+\+(\d+)|.|version:\s(.+)\+
-CurrentVersion: 2.4.0
-CurrentVersionCode: 10
+CurrentVersion: 2.4.1
+CurrentVersionCode: 11
