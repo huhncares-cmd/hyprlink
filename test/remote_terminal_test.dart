@@ -61,7 +61,7 @@ void main() {
     api.streams.single.add({'exit': 0});
     await pumpEventQueue();
     expect(term.exited, isTrue);
-    expect(term.status, 'Shell exited');
+    expect(term.status, startsWith('The shell has ended'));
     term.send('ls\r');
     await pumpEventQueue();
     expect(api.to('/api/v1/term/input'), isEmpty);

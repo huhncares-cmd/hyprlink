@@ -8,32 +8,36 @@ import '../services/remote_terminal.dart';
 import '../theme/hypr_theme.dart';
 import 'ui.dart';
 
-/// xterm colours derived from the desktop palette (Tokyo-Night-like ANSI colours).
-TerminalTheme hyprTerminalTheme() => TerminalTheme(
-      cursor: HyprTheme.accent,
-      selection: HyprTheme.accent.withValues(alpha: 0.35),
-      foreground: HyprTheme.textPrimary,
-      background: HyprTheme.bgBase,
-      black: const Color(0xFF15161E),
-      red: const Color(0xFFF7768E),
-      green: const Color(0xFF9ECE6A),
-      yellow: const Color(0xFFE0AF68),
-      blue: const Color(0xFF7AA2F7),
-      magenta: const Color(0xFFBB9AF7),
-      cyan: const Color(0xFF7DCFFF),
-      white: const Color(0xFFA9B1D6),
-      brightBlack: const Color(0xFF414868),
-      brightRed: const Color(0xFFFF899D),
-      brightGreen: const Color(0xFFB9F27C),
-      brightYellow: const Color(0xFFFFC777),
-      brightBlue: const Color(0xFF8DB0FF),
-      brightMagenta: const Color(0xFFC7A9FF),
-      brightCyan: const Color(0xFFA4DAFF),
-      brightWhite: const Color(0xFFC0CAF5),
-      searchHitBackground: const Color(0xFFE0AF68),
-      searchHitBackgroundCurrent: const Color(0xFF9ECE6A),
-      searchHitForeground: const Color(0xFF15161E),
-    );
+/// Colours of the terminal: background and text from the palette, the 16 colours fixed.
+TerminalTheme hyprTerminalTheme(ColorScheme c) {
+  final dark = c.brightness == Brightness.dark;
+  Color pick(int onDark, int onLight) => Color(dark ? onDark : onLight);
+  return TerminalTheme(
+    cursor: c.primary,
+    selection: c.primary.withValues(alpha: 0.35),
+    foreground: c.onSurface,
+    background: c.surfaceContainerLowest,
+    black: pick(0xFF15161E, 0xFF343B58),
+    red: pick(0xFFF7768E, 0xFFC4304B),
+    green: pick(0xFF9ECE6A, 0xFF4C6B1F),
+    yellow: pick(0xFFE0AF68, 0xFF865A10),
+    blue: pick(0xFF7AA2F7, 0xFF2C5BC7),
+    magenta: pick(0xFFBB9AF7, 0xFF7A42C4),
+    cyan: pick(0xFF7DCFFF, 0xFF0B6B87),
+    white: pick(0xFFA9B1D6, 0xFF5A6080),
+    brightBlack: pick(0xFF6A7096, 0xFF6C7290),
+    brightRed: pick(0xFFFF899D, 0xFFB3203C),
+    brightGreen: pick(0xFFB9F27C, 0xFF3E5B14),
+    brightYellow: pick(0xFFFFC777, 0xFF744B06),
+    brightBlue: pick(0xFF8DB0FF, 0xFF1F4BB0),
+    brightMagenta: pick(0xFFC7A9FF, 0xFF6A33B0),
+    brightCyan: pick(0xFFA4DAFF, 0xFF075A73),
+    brightWhite: pick(0xFFC0CAF5, 0xFF2B3046),
+    searchHitBackground: c.tertiaryContainer,
+    searchHitBackgroundCurrent: c.tertiary,
+    searchHitForeground: c.onTertiaryContainer,
+  );
+}
 
 /// The terminal itself: tap to type (soft keyboard without autocorrect), pinch-free font size
 /// from [AppState.terminalFontSize].
@@ -44,122 +48,148 @@ class HyprTerminalView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return TerminalView(
-      state.terminal.terminal,
-      theme: hyprTerminalTheme(),
-      textStyle: TerminalStyle(fontFamily: 'JetBrainsMonoNF', fontSize: state.terminalFontSize, height: 1.15),
-      padding: const EdgeInsets.all(8),
-      autofocus: autofocus,
-      keyboardType: TextInputType.visiblePassword, // no suggestions / autocorrect on Android keyboards
-      deleteDetection: true,
-      cursorType: TerminalCursorType.block,
+    return MediaQuery.removePadding(
+      context: context,
+      removeTop: true,
+      removeBottom: true,
+      child: TerminalView(
+        state.terminal.terminal,
+        theme: hyprTerminalTheme(context.c),
+        textStyle: TerminalStyle(fontFamily: HyprTheme.monoFont, fontSize: state.terminalFontSize, height: 1.15),
+        padding: const EdgeInsets.all(16),
+        autofocus: autofocus,
+        keyboardType: TextInputType.visiblePassword, // no suggestions / autocorrect on Android keyboards
+        deleteDetection: true,
+        cursorType: TerminalCursorType.block,
+      ),
     );
   }
 }
 
-/// Keys a phone keyboard lacks: Esc, Tab, Ctrl combos, arrows, paging and a few symbols.
+/// Keys a phone keyboard lacks. Six fit side by side, the others follow when scrolling.
 class TerminalKeyBar extends StatelessWidget {
   final RemoteTerminal term;
   const TerminalKeyBar({super.key, required this.term});
 
   @override
   Widget build(BuildContext context) {
+    final c = context.c;
     final t = term.terminal;
-    void key(TerminalKey k) {
-      HapticFeedback.selectionClick();
-      t.keyInput(k);
-    }
 
-    void ctrl(String c) {
-      HapticFeedback.selectionClick();
-      t.charInput(c.codeUnitAt(0), ctrl: true);
-    }
-
-    void text(String s) {
-      HapticFeedback.selectionClick();
-      t.textInput(s);
-    }
-
-    Widget k(String label, VoidCallback onTap, {IconData? icon, bool accent = false}) => Padding(
-          padding: const EdgeInsets.only(right: 6),
-          child: Material(
-            color: accent ? HyprTheme.accent.withValues(alpha: 0.16) : HyprTheme.bgElevated,
-            borderRadius: BorderRadius.circular(10),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(10),
-              onTap: onTap,
-              child: Container(
-                height: 38,
-                constraints: const BoxConstraints(minWidth: 42),
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                alignment: Alignment.center,
-                child: icon != null
-                    ? Icon(icon, size: 18, color: HyprTheme.textPrimary)
-                    : Text(label,
-                        style: TextStyle(
-                          fontFamily: 'JetBrainsMonoNF',
-                          fontSize: 13,
-                          height: 1.0,
-                          fontWeight: FontWeight.w700,
-                          color: accent ? HyprTheme.accent : HyprTheme.textPrimary,
-                        )),
+    return LayoutBuilder(builder: (context, box) {
+      final width = box.maxWidth > 560 ? 64.0 : (box.maxWidth - 12 - 5 * 6) / 6;
+      Widget k(String label, VoidCallback send, {IconData? icon, bool strong = false, String? name}) => Padding(
+            padding: const EdgeInsets.only(right: 6),
+            child: Semantics(
+              button: true,
+              label: name ?? label,
+              excludeSemantics: true,
+              onTap: send,
+              child: Press(
+                color: strong ? c.secondaryContainer : c.surfaceContainerHighest,
+                radius: BorderRadius.circular(16),
+                onTap: () {
+                  tick();
+                  send();
+                },
+                child: SizedBox(
+                  width: width,
+                  height: 48,
+                  child: Center(
+                    child: icon != null
+                        ? Icon(icon, size: 22, color: strong ? c.onSecondaryContainer : c.onSurface)
+                        : Txt(label, 15, w: 550, color: strong ? c.onSecondaryContainer : c.onSurface),
+                  ),
+                ),
               ),
             ),
-          ),
-        );
+          );
+      Widget key(String label, TerminalKey code, {IconData? icon, String? name}) => k(label, () => t.keyInput(code), icon: icon, name: name);
+      Widget ctrl(String letter) => k('^$letter', () => t.charInput(letter.toLowerCase().codeUnitAt(0), ctrl: true), strong: true, name: 'Control $letter');
 
-    return SizedBox(
-      height: 46,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        children: [
-          k('Esc', () => key(TerminalKey.escape)),
-          k('Tab', () => key(TerminalKey.tab)),
-          k('^C', () => ctrl('c'), accent: true),
-          k('^D', () => ctrl('d'), accent: true),
-          k('^Z', () => ctrl('z'), accent: true),
-          k('^L', () => ctrl('l'), accent: true),
-          k('^R', () => ctrl('r'), accent: true),
-          k('', () => key(TerminalKey.arrowLeft), icon: Icons.keyboard_arrow_left_rounded),
-          k('', () => key(TerminalKey.arrowUp), icon: Icons.keyboard_arrow_up_rounded),
-          k('', () => key(TerminalKey.arrowDown), icon: Icons.keyboard_arrow_down_rounded),
-          k('', () => key(TerminalKey.arrowRight), icon: Icons.keyboard_arrow_right_rounded),
-          k('Home', () => key(TerminalKey.home)),
-          k('End', () => key(TerminalKey.end)),
-          k('PgUp', () => key(TerminalKey.pageUp)),
-          k('PgDn', () => key(TerminalKey.pageDown)),
-          for (final c in const ['|', '~', '/', '-', '&', '>', '\$'])
-            k(c, () => text(c)),
-        ],
-      ),
-    );
+      return SizedBox(
+        height: 48,
+        child: ListView(scrollDirection: Axis.horizontal, children: [
+          key('Esc', TerminalKey.escape, name: 'Escape'),
+          key('Tab', TerminalKey.tab),
+          for (final l in const ['C', 'D', 'Z', 'L', 'R']) ctrl(l),
+          key('', TerminalKey.arrowLeft, icon: Icons.keyboard_arrow_left_rounded, name: 'Left'),
+          key('', TerminalKey.arrowUp, icon: Icons.keyboard_arrow_up_rounded, name: 'Up'),
+          key('', TerminalKey.arrowDown, icon: Icons.keyboard_arrow_down_rounded, name: 'Down'),
+          key('', TerminalKey.arrowRight, icon: Icons.keyboard_arrow_right_rounded, name: 'Right'),
+          key('Home', TerminalKey.home),
+          key('End', TerminalKey.end),
+          key('PgUp', TerminalKey.pageUp, name: 'Page up'),
+          key('PgDn', TerminalKey.pageDown, name: 'Page down'),
+          for (final sign in const ['|', '~', '/', '-', '&', '>', '\$']) k(sign, () => t.textInput(sign)),
+        ]),
+      );
+    });
   }
 }
 
-/// Small status dot + text, e.g. "Connected · live".
+/// Says what is wrong with the shell; nothing at all while it simply works.
 class TerminalStatus extends StatelessWidget {
   final RemoteTerminal term;
   const TerminalStatus({super.key, required this.term});
 
   @override
   Widget build(BuildContext context) {
-    final color = term.exited
-        ? HyprTheme.textMuted
-        : term.connected
-            ? HyprTheme.success
-            : term.connecting
-                ? HyprTheme.warning
-                : HyprTheme.danger;
-    return Row(mainAxisSize: MainAxisSize.min, children: [
-      Container(width: 7, height: 7, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
-      const SizedBox(width: 6),
-      Text(term.status, style: TextStyle(fontSize: 12, height: 1.0, color: HyprTheme.textMuted)),
-    ]);
+    if (term.connected && !term.exited) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Notice(term.status, icon: term.connecting ? Icons.sync_rounded : Icons.link_off_rounded, error: !term.connecting && !term.exited),
+    );
   }
 }
 
-/// Fullscreen terminal sharing the same session as the PC tab.
+/// The terminal as a page of the PC tab, with the navigation still visible.
+class TerminalPage extends StatefulWidget {
+  final AppState state;
+  final VoidCallback onBack;
+  const TerminalPage({super.key, required this.state, required this.onBack});
+
+  @override
+  State<TerminalPage> createState() => _TerminalPageState();
+}
+
+class _TerminalPageState extends State<TerminalPage> {
+  AppState get s => widget.state;
+
+  @override
+  void initState() {
+    super.initState();
+    Native.pushSecureOverlay();
+  }
+
+  @override
+  void dispose() {
+    Native.popSecureOverlay();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: s.terminal,
+        builder: (context, _) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          PageTop('Terminal', onBack: widget.onBack, trailing: [
+            IconAction(Icons.restart_alt_rounded, tip: 'New shell', onTap: s.terminal.restart),
+            IconAction(Icons.fullscreen_rounded, tip: 'Fullscreen', onTap: () => TerminalScreen.open(context, s)),
+            if (s.vaultOpen) IconAction(Icons.lock_open_rounded, tip: 'Lock again', onTap: s.lockVault),
+          ]),
+          Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: TerminalStatus(term: s.terminal)),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: ClipRRect(borderRadius: BorderRadius.circular(28), child: HyprTerminalView(state: s)),
+            ),
+          ),
+          Padding(padding: const EdgeInsets.fromLTRB(12, 10, 0, 10), child: TerminalKeyBar(term: s.terminal)),
+        ]),
+      );
+}
+
+/// The same shell over the whole screen, also sideways.
 class TerminalScreen extends StatefulWidget {
   final AppState state;
   const TerminalScreen({super.key, required this.state});
@@ -202,7 +232,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
     super.dispose();
   }
 
-  /// Landscape gives ~130 columns: wide output (fastfetch, htop, logs) fits without wrapping.
+  /// Sideways there are about 130 columns: wide output (htop, logs) fits without wrapping.
   void _toggleLandscape() {
     setState(() => _landscape = !_landscape);
     SystemChrome.setPreferredOrientations(
@@ -215,36 +245,26 @@ class _TerminalScreenState extends State<TerminalScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: HyprTheme.bgBase,
-      appBar: AppBar(
-        backgroundColor: HyprTheme.bgSurface,
-        titleSpacing: 0,
-        title: ListenableBuilder(
-          listenable: s.terminal,
-          builder: (context, _) => Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-            Text('Terminal', style: TextStyle(fontSize: 16, height: 1.2, fontWeight: FontWeight.w700, color: HyprTheme.textPrimary)),
-            const SizedBox(height: 2),
-            TerminalStatus(term: s.terminal),
-          ]),
-        ),
-        actions: [
-          SmallIconButton(_landscape ? Icons.stay_current_portrait_rounded : Icons.stay_current_landscape_rounded,
-              tooltip: _landscape ? 'Portrait' : 'Landscape', color: HyprTheme.accent, onPressed: _toggleLandscape),
-          SmallIconButton(Icons.text_decrease_rounded, tooltip: 'Smaller font', onPressed: () => _zoom(-1)),
-          SmallIconButton(Icons.text_increase_rounded, tooltip: 'Larger font', onPressed: () => _zoom(1)),
-          SmallIconButton(Icons.restart_alt_rounded, tooltip: 'Restart', onPressed: s.terminal.restart),
-          const SizedBox(width: 4),
-        ],
-      ),
+      backgroundColor: context.c.surfaceContainerLowest,
       body: SafeArea(
-        top: false,
-        child: Column(children: [
-          Expanded(child: HyprTerminalView(state: s, autofocus: true)),
-          Container(
-            color: HyprTheme.bgSurface,
-            padding: const EdgeInsets.fromLTRB(8, 2, 2, 2),
-            child: TerminalKeyBar(term: s.terminal),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 4, 8, 0),
+            child: Row(children: [
+              IconAction(Icons.fullscreen_exit_rounded, tip: 'Leave fullscreen', onTap: () => Navigator.of(context).pop()),
+              const Spacer(),
+              IconAction(Icons.text_decrease_rounded, tip: 'Smaller text', onTap: () => _zoom(-1)),
+              IconAction(Icons.text_increase_rounded, tip: 'Larger text', onTap: () => _zoom(1)),
+              IconAction(_landscape ? Icons.stay_current_portrait_rounded : Icons.stay_current_landscape_rounded, tip: _landscape ? 'Upright' : 'Sideways', onTap: _toggleLandscape),
+              IconAction(Icons.restart_alt_rounded, tip: 'New shell', onTap: s.terminal.restart),
+            ]),
           ),
+          ListenableBuilder(
+            listenable: s.terminal,
+            builder: (context, _) => Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: TerminalStatus(term: s.terminal)),
+          ),
+          Expanded(child: HyprTerminalView(state: s, autofocus: true)),
+          Padding(padding: const EdgeInsets.fromLTRB(12, 4, 0, 8), child: TerminalKeyBar(term: s.terminal)),
         ]),
       ),
     );

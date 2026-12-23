@@ -34,7 +34,7 @@ void main() {
       messenger.setMockMethodCallHandler(c, (_) async => null);
     }
     api = FakeApi();
-    state = AppState(api, onSessionLost: () {});
+    state = AppState(api, onSessionLost: () {})..connection = ConnectionStatus.connected;
   });
 
   tearDown(() {
@@ -53,7 +53,7 @@ void main() {
       await tester.pump();
 
       expect(find.byType(VaultGate), findsOneWidget);
-      expect(find.text('Pick file'), findsNothing);
+      expect(find.text('Send file'), findsNothing);
       expect(api.to('/api/v1/files'), isEmpty);
     });
 
@@ -76,7 +76,7 @@ void main() {
 
       expect(api.to('/api/v1/files'), hasLength(1));
       expect(find.byType(VaultGate), findsNothing);
-      expect(find.text('Pick file'), findsOneWidget);
+      expect(find.text('Send file'), findsOneWidget);
       expect(find.textContaining('Projects'), findsWidgets);
       expect(find.textContaining('notes.md'), findsWidgets);
     });
@@ -125,7 +125,7 @@ void main() {
       await tester.pumpWidget(_wrap(ControlTab(state: state)));
       await tester.pump();
 
-      await tester.enterText(find.widgetWithText(TextField, 'Send text to desktop'), 'hello');
+      await tester.enterText(find.widgetWithText(TextField, 'Type on the PC'), 'hello');
       await tester.tap(find.byIcon(Icons.send_rounded));
       await tester.pump();
 
@@ -137,15 +137,100 @@ void main() {
       state.modules = {'trackpad': false, 'macropad': false, 'workspaces': false, 'media': false, 'keyboard': false};
       await tester.pumpWidget(_wrap(ControlTab(state: state)));
       await tester.pump();
-      expect(find.widgetWithText(TextField, 'Send text to desktop'), findsNothing);
+      expect(find.widgetWithText(TextField, 'Type on the PC'), findsNothing);
 
       state.modules = {...state.modules, 'keyboard': true};
       state.vaultModules = {'keyboard': true};
       state.notifyListeners();
       await tester.pump();
-      expect(find.widgetWithText(TextField, 'Send text to desktop'), findsNothing);
+      expect(find.widgetWithText(TextField, 'Type on the PC'), findsNothing);
       expect(find.byType(VaultGate), findsOneWidget);
     });
+  });
+
+  group('Control sheet', () {
+    Future<void> open(WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 2.625;
+      addTearDown(tester.view.reset);
+      state.modules = {for (final m in const ['trackpad', 'keyboard', 'macropad', 'workspaces', 'media']) m: true};
+      state.activeWindowClass = 'kitty';
+      await tester.pumpWidget(_wrap(ControlTab(state: state)));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('closed, the trackpad has the page; a shortcut pulls the sheet up', (tester) async {
+      await open(tester);
+      final before = tester.getSize(find.byType(Trackpad)).height;
+      expect(before, greaterThan(500));
+
+      await tester.tap(find.text('Keyboard'));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(find.byType(Trackpad)).height, lessThan(before / 2));
+
+      await tester.tap(find.byKey(const Key('sheet-handle')));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(find.byType(Trackpad)).height, before);
+    });
+
+    testWidgets('the handle also follows the finger', (tester) async {
+      await open(tester);
+      final before = tester.getSize(find.byType(Trackpad)).height;
+      await tester.drag(find.byKey(const Key('sheet-handle')), const Offset(0, -400));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(find.byType(Trackpad)).height, lessThan(before / 2));
+    });
+
+    testWidgets('tapping, dragging and the strip reach the mouse of the PC', (tester) async {
+      await open(tester);
+      final mouse = api.to('/api/v1/input/mouse');
+
+      await tester.tapAt(tester.getTopLeft(find.byType(Trackpad)) + const Offset(80, 80));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(mouse.last.body?['button'], 'left');
+
+      await tester.dragFrom(tester.getTopLeft(find.byType(Trackpad)) + const Offset(60, 60), const Offset(80, 30));
+      await tester.pumpAndSettle();
+      expect(mouse.any((c) => (c.body?['dx'] as num? ?? 0) > 0), isTrue);
+
+      await tester.drag(find.byKey(const Key('scroll-strip')), const Offset(0, -60));
+      await tester.pumpAndSettle();
+      expect(mouse.any((c) => (c.body?['scroll_y'] as num? ?? 0) > 0), isTrue);
+
+      await tester.tap(find.text('Right'));
+      await tester.pumpAndSettle();
+      expect(mouse.last.body?['button'], 'right');
+    });
+
+    testWidgets('workspaces switch and the current one is marked', (tester) async {
+      await open(tester);
+      await tester.tap(find.text('Spaces'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('3'));
+      await tester.pumpAndSettle();
+
+      expect(api.to('/api/v1/desktop/action').last.body?['action'], 'workspace_3');
+      expect(state.activeWorkspace, 3);
+    });
+
+    testWidgets('macros fit the window in front', (tester) async {
+      await open(tester);
+      expect(find.text('Macros for kitty'), findsOneWidget);
+      await tester.tap(find.text('Macros').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(api.to('/api/v1/input/keyboard').last.body, containsPair('key', 'c'));
+    });
+  });
+
+  test('the offline page stays while the phone searches again', () {
+    state.connection = ConnectionStatus.offline;
+    expect(state.unreachable, isTrue);
+    state.connection = ConnectionStatus.reconnecting;
+    expect(state.unreachable, isTrue);
+    state.connection = ConnectionStatus.connected;
+    expect(state.unreachable, isFalse);
   });
 
   group('AssistantTab', () {
@@ -174,10 +259,10 @@ void main() {
       await tester.pumpWidget(_wrap(AssistantTab(state: state, onRunInShell: (_) {})));
       await tester.pump();
 
-      expect(find.text('Confirm: Clean cache'), findsOneWidget);
-      expect(find.text('\$ rm -rf ~/tmp/cache'), findsOneWidget);
+      expect(find.text('Clean cache'), findsOneWidget);
+      expect(find.text('rm -rf ~/tmp/cache'), findsOneWidget);
 
-      await tester.tap(find.text('Run Command'));
+      await tester.tap(find.text('Run'));
       await tester.pump();
 
       expect(state.pendingConfirmation, isNull);

@@ -35,18 +35,11 @@ class ShareToDesktopSheet extends StatefulWidget {
     final bytes = raw is Uint8List ? raw : (raw is List ? Uint8List.fromList(raw.cast<int>()) : null);
     if (text.isEmpty && bytes == null) return;
 
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (_) => ShareToDesktopSheet(
-        state: state,
-        text: text,
-        subject: subject,
-        filename: filename,
-        bytes: bytes,
-      ),
-    );
+    show(context, state, text: text, subject: subject, filename: filename, bytes: bytes);
   }
+
+  static Future<void> show(BuildContext context, AppState state, {String text = '', String subject = '', String? filename, Uint8List? bytes}) =>
+      showSheet<void>(context, (_) => ShareToDesktopSheet(state: state, text: text, subject: subject, filename: filename, bytes: bytes));
 
   @override
   State<ShareToDesktopSheet> createState() => _ShareToDesktopSheetState();
@@ -84,7 +77,7 @@ class _ShareToDesktopSheetState extends State<ShareToDesktopSheet> {
 
   /// Runs the biometric prompt; returns false (and shows why) when the Vault stayed locked.
   Future<bool> _unlock() async {
-    setState(() => _progress = 'Unlocking Vault…');
+    setState(() => _progress = 'Waiting for your fingerprint');
     final error = await s.unlockVaultWithBiometrics();
     if (error == null) return true;
     if (mounted) {
@@ -104,13 +97,13 @@ class _ShareToDesktopSheetState extends State<ShareToDesktopSheet> {
     });
     if (await s.shareNeedsVault() && !await _unlock()) return;
     if (!mounted) return;
-    setState(() => _progress = 'Sending…');
+    setState(() => _progress = 'Sending');
     var res = await _upload();
     if (_vaultRejected(res) && mounted) {
       // The desktop locked the Vault in the meantime (idle timeout or locked from the tray).
       s.setVault(false, triggerRefresh: false);
       if (!await _unlock() || !mounted) return;
-      setState(() => _progress = 'Sending…');
+      setState(() => _progress = 'Sending');
       res = await _upload();
     }
     if (!mounted) return;
@@ -119,56 +112,37 @@ class _ShareToDesktopSheetState extends State<ShareToDesktopSheet> {
         _sending = false;
         _progress = '';
         _needsVault = !s.vaultOpen && s.moduleRequiresVault('files');
-        _error = (res['error'] ?? 'Send failed').toString();
+        _error = (res['error'] ?? 'Not sent').toString();
       });
       return;
     }
-    final messenger = ScaffoldMessenger.of(context);
+    toast(context, 'Sent to the PC');
     Navigator.pop(context);
-    messenger
-      ..clearSnackBars()
-      ..showSnackBar(const SnackBar(content: Text('Sent to PC')));
   }
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.viewInsetsOf(context).bottom + 20),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            'Send to ${s.api.hostname}',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: HyprTheme.textPrimary),
+    final host = s.api.hostname.isEmpty ? 'your PC' : s.api.hostname;
+    return SheetBody(title: 'Send to $host', children: [
+      Group([
+        if (widget.text.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.all(18),
+            child: Text(widget.text, maxLines: 5, overflow: TextOverflow.ellipsis, style: flex(15.5, h: 1.4, color: context.c.onSurface)),
           ),
-          const SizedBox(height: 10),
-          if (widget.text.isNotEmpty)
-            Text(widget.text, maxLines: 4, overflow: TextOverflow.ellipsis, style: TextStyle(color: HyprTheme.textSecondary)),
-          if (widget.bytes != null)
-            Text('${widget.filename ?? 'File'} · ${formatBytes(widget.bytes!.length)}',
-                style: TextStyle(color: HyprTheme.textSecondary)),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Open on PC'),
-            value: _open,
-            onChanged: (v) => setState(() => _open = v),
-          ),
-          FilledButton.icon(
-            onPressed: _sending ? null : _send,
-            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-            icon: _sending
-                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                : Icon(_needsVault ? Icons.fingerprint_rounded : Icons.send_rounded),
-            label: Text(_sending ? _progress : (_needsVault ? 'Unlock & Send' : 'Send')),
-          ),
-          if (_error.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 10),
-              child: Text(_error, style: TextStyle(fontSize: 12.5, height: 1.35, color: HyprTheme.danger)),
-            ),
-        ],
+        if (widget.bytes != null) GroupRow(widget.filename ?? 'File', sub: formatBytes(widget.bytes!.length), icon: Icons.insert_drive_file_rounded),
+        ToggleRow('Open it on the PC', sub: widget.bytes != null ? 'It is saved in Downloads either way' : null, value: _open, onChanged: (v) => setState(() => _open = v)),
+      ]),
+      const Gap(16),
+      Pill.main(
+        _sending ? _progress : (_needsVault ? 'Unlock and send' : 'Send'),
+        icon: _needsVault ? Icons.fingerprint_rounded : Icons.send_rounded,
+        height: 56,
+        size: 16,
+        busy: _sending,
+        onTap: _sending ? null : _send,
       ),
-    );
+      if (_error.isNotEmpty) ...[const Gap(10), Notice(_error)],
+    ]);
   }
 }

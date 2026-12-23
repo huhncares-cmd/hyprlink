@@ -261,6 +261,8 @@ class HyprAiState {
 
   List<Map<String, String>> modelsFor(String prov) => models[prov] ?? const [];
 
+  String get modelLabel => modelsFor(provider).firstWhere((m) => m['id'] == model, orElse: () => const {})['label'] ?? model;
+
   factory HyprAiState.fromJson(Map<String, dynamic> data) {
     if (data['theme'] is Map) {
       HyprTheme.applyServerPalette(Map<String, dynamic>.from(data['theme'] as Map));

@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import '../services/app_state.dart';
 import '../services/native.dart';
 import '../theme/hypr_theme.dart';
+import '../widgets/key_grid.dart';
+import '../widgets/ui.dart';
 
 /// Fullscreen low-latency MJPEG live view of the desktop: landscape, immersive,
 /// pinch-to-zoom, tap = left click, double-tap = double click, long-press = right click,
@@ -190,9 +192,7 @@ class _LiveScreenState extends State<LiveScreen> {
     if (!mounted) return;
     setState(() => _audioOn = ok);
     if (!ok) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not start desktop audio (is the vault unlocked?)')),
-      );
+      toast(context, 'The sound of the PC is not available');
     }
   }
 
@@ -265,56 +265,45 @@ class _LiveScreenState extends State<LiveScreen> {
     _hideTimer?.cancel();
     final ctrl = TextEditingController();
     final api = widget.state.api;
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: HyprTheme.bgSurface,
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.fromLTRB(16, 12, 16, 12 + MediaQuery.of(ctx).viewInsets.bottom),
+    void send() {
+      if (ctrl.text.isEmpty) return;
+      api.sendKeyboard(text: ctrl.text, enter: true);
+      ctrl.clear();
+    }
+
+    await showSheet<void>(
+      context,
+      (ctx) => SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextField(
+          Field(
             controller: ctrl,
+            hint: 'Type on ${api.hostname.isEmpty ? 'the PC' : api.hostname}',
             autofocus: true,
-            decoration: const InputDecoration(hintText: 'Send text to desktop'),
-            onSubmitted: (t) {
-              api.sendKeyboard(text: t, enter: true);
-              ctrl.clear();
-            },
+            action: TextInputAction.send,
+            onSubmitted: (_) => send(),
+            trailing: [RoundButton(Icons.send_rounded, tip: 'Send', size: 42, iconSize: 20, bg: ctx.c.primary, fg: ctx.c.onPrimary, onTap: send)],
           ),
-          const SizedBox(height: 10),
-          Wrap(spacing: 8, runSpacing: 8, children: [
-            for (final k in const [
-              ('Send', ''),
-              ('⏎', 'enter'),
-              ('⌫', 'backspace'),
-              ('Esc', 'esc'),
-              ('Tab', 'tab'),
-              ('Super', 'super'),
-              ('▲', 'up'),
-              ('▼', 'down'),
-            ])
-              ActionChip(
-                label: Text(k.$1),
-                onPressed: () {
-                  if (k.$2.isEmpty) {
-                    api.sendKeyboard(text: ctrl.text);
-                    ctrl.clear();
-                  } else {
-                    api.sendKeyboard(key: k.$2);
-                  }
-                },
-              ),
-          ]),
+          const Gap(8),
+          KeyGrid(api: api),
         ]),
       ),
     );
-    ctrl.dispose();
+    WidgetsBinding.instance.addPostFrameCallback((_) => ctrl.dispose());
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
   }
 
   @override
   Widget build(BuildContext context) {
+    // Always dark: bright bars next to the picture would only distract.
+    final seed = HyprTheme.paletteNotifier.value.seed;
+    return Theme(data: HyprTheme.buildTheme(HyprPalette(seed: seed)), child: Builder(builder: _screen));
+  }
+
+  Widget _screen(BuildContext context) {
+    final c = context.c;
     final outputs = ['focused', ...widget.monitors, 'all'];
+    final bar = c.surfaceContainerHigh.withValues(alpha: 0.92);
     return Scaffold(
       backgroundColor: Colors.black,
       body: Stack(children: [
@@ -325,8 +314,10 @@ class _LiveScreenState extends State<LiveScreen> {
             maxScale: 5,
             child: Center(
               child: _frame == null
-                  ? Text(_failed ? 'No frame — check connection' : 'Connecting live stream…',
-                      style: const TextStyle(color: Colors.white54))
+                  ? Column(mainAxisSize: MainAxisSize.min, children: [
+                      if (!_failed) ...[const CircularProgressIndicator(strokeWidth: 3), const Gap(16)],
+                      Txt(_failed ? 'The PC sends no picture' : 'Loading the picture', 16, color: c.onSurfaceVariant),
+                    ])
                   : AspectRatio(
                       aspectRatio: _aspect,
                       child: LayoutBuilder(
@@ -343,12 +334,7 @@ class _LiveScreenState extends State<LiveScreen> {
                           },
                           onLongPressStart: (d) => _click(d.localPosition, box.biggest, 'right'),
                           child: Stack(fit: StackFit.expand, children: [
-                            Image.memory(
-                              _frame!,
-                              fit: BoxFit.fill,
-                              gaplessPlayback: true,
-                              filterQuality: _hdMode ? FilterQuality.medium : FilterQuality.low,
-                            ),
+                            Image.memory(_frame!, fit: BoxFit.fill, gaplessPlayback: true, filterQuality: _hdMode ? FilterQuality.medium : FilterQuality.low),
                             if (_tapIndicator != null)
                               Positioned(
                                 left: _tapIndicator!.dx - 14,
@@ -357,11 +343,7 @@ class _LiveScreenState extends State<LiveScreen> {
                                   child: Container(
                                     width: 28,
                                     height: 28,
-                                    decoration: BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      border: Border.all(color: HyprTheme.accent, width: 2),
-                                      color: HyprTheme.accent.withValues(alpha: 0.22),
-                                    ),
+                                    decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: c.primary, width: 2), color: c.primary.withValues(alpha: 0.22)),
                                   ),
                                 ),
                               ),
@@ -372,13 +354,13 @@ class _LiveScreenState extends State<LiveScreen> {
             ),
           ),
         ),
-        // Right-edge scroll strip: smooth vertical scrolling without interfering with pinch-to-zoom.
+        // Scrolls with one finger, so two fingers stay free for zooming.
         if (_controls)
           Positioned(
             right: 6,
-            top: 64,
-            bottom: 24,
-            width: 38,
+            top: 72,
+            bottom: 16,
+            width: 44,
             child: Listener(
               behavior: HitTestBehavior.opaque,
               onPointerDown: (_) => _scheduleHide(),
@@ -388,118 +370,53 @@ class _LiveScreenState extends State<LiveScreen> {
                 _flushScroll();
               },
               child: Container(
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.38),
-                  borderRadius: BorderRadius.circular(19),
-                  border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
-                ),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(Icons.unfold_more_rounded, size: 20, color: Colors.white.withValues(alpha: 0.72)),
-                  ],
-                ),
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                decoration: BoxDecoration(color: bar, borderRadius: BorderRadius.circular(22)),
+                child: const Column(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Icon(Icons.keyboard_arrow_up_rounded), Icon(Icons.keyboard_arrow_down_rounded)]),
               ),
             ),
           ),
-        // Small handle to bring the controls back without clicking on the desktop.
+        // Brings the controls back without clicking on the PC.
         if (!_controls)
-          Positioned(
-            top: 8,
-            right: 8,
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              if (_audioOn) ...[
-                _RoundButton(icon: Icons.headphones_rounded, active: true, onTap: _toggleAudio),
-                const SizedBox(width: 6),
-              ],
-              _RoundButton(icon: Icons.more_horiz_rounded, onTap: _toggleControls),
-            ]),
-          ),
+          Positioned(top: 10, right: 8, child: RoundButton(Icons.more_horiz_rounded, tip: 'Show the controls', size: 44, bg: bar, fg: c.onSurface, onTap: _toggleControls)),
         AnimatedPositioned(
-          duration: const Duration(milliseconds: 200),
-          top: _controls ? 8 : -72,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          top: _controls ? 10 : -76,
           left: 8,
           right: 8,
           child: SafeArea(
             bottom: false,
             child: Row(children: [
-              _RoundButton(icon: Icons.close_rounded, onTap: () => Navigator.of(context).pop()),
-              const SizedBox(width: 8),
+              RoundButton(Icons.close_rounded, tip: 'Close', bg: bar, fg: c.onSurface, onTap: () => Navigator.of(context).pop()),
+              const Gap(8),
               Expanded(
                 child: SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
-                  child: Row(children: [
-                    for (final o in outputs)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: ChoiceChip(
-                          label: Text(o == 'focused' ? 'Active' : o == 'all' ? 'All' : o),
-                          selected: _output == o,
-                          onSelected: (_) => _selectOutput(o),
-                          visualDensity: VisualDensity.compact,
-                        ),
-                      ),
-                  ]),
-                ),
-              ),
-              Material(
-                color: _hdMode ? HyprTheme.accent.withValues(alpha: 0.85) : Colors.black54,
-                borderRadius: BorderRadius.circular(12),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(12),
-                  onTap: _toggleQuality,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    child: Text(
-                      _hdMode ? 'HD' : 'Fast',
-                      style: TextStyle(
-                        color: _hdMode ? Colors.black : Colors.white70,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 12,
-                      ),
+                  child: SizedBox(
+                    width: outputs.length * 104.0,
+                    child: Segments(
+                      [for (final o in outputs) (null, o == 'focused' ? 'Active' : o == 'all' ? 'All' : o)],
+                      selected: outputs.indexOf(_output),
+                      bg: bar,
+                      onTap: (i) => _selectOutput(outputs[i]),
                     ),
                   ),
                 ),
               ),
-              const SizedBox(width: 6),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(12)),
-                child: Text('${_fps.toStringAsFixed(1)} fps', style: const TextStyle(color: Colors.white70, fontSize: 12)),
-              ),
-              const SizedBox(width: 8),
-              _RoundButton(
-                icon: _audioOn ? Icons.headphones_rounded : Icons.headset_off_rounded,
-                active: _audioOn,
-                onTap: _toggleAudio,
-              ),
-              const SizedBox(width: 8),
-              _RoundButton(icon: Icons.keyboard_rounded, onTap: _keyboard),
+              const Gap(8),
+              Txt('${_fps.round()} fps', 13, w: 500, color: Colors.white70),
+              const Gap(10),
+              Pill(_hdMode ? 'Sharp' : 'Smooth', onTap: _toggleQuality, bg: _hdMode ? c.primary : bar, fg: _hdMode ? c.onPrimary : c.onSurface),
+              const Gap(6),
+              RoundButton(_audioOn ? Icons.volume_up_rounded : Icons.volume_off_rounded,
+                  tip: _audioOn ? 'Sound of the PC off' : 'Hear the PC on the phone', bg: _audioOn ? c.primary : bar, fg: _audioOn ? c.onPrimary : c.onSurface, onTap: _toggleAudio),
+              const Gap(6),
+              RoundButton(Icons.keyboard_rounded, tip: 'Keyboard', bg: bar, fg: c.onSurface, onTap: _keyboard),
             ]),
           ),
         ),
       ]),
     );
   }
-}
-
-class _RoundButton extends StatelessWidget {
-  final IconData icon;
-  final VoidCallback onTap;
-  final bool active;
-  const _RoundButton({required this.icon, required this.onTap, this.active = false});
-
-  @override
-  Widget build(BuildContext context) => Material(
-        color: active ? HyprTheme.accent : Colors.black54,
-        shape: const CircleBorder(),
-        child: InkWell(
-          customBorder: const CircleBorder(),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(10),
-            child: Icon(icon, color: active ? Colors.black : Colors.white, size: 22),
-          ),
-        ),
-      );
 }
