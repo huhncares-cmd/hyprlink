@@ -39,6 +39,9 @@ class PcTabState extends State<PcTab> {
   PcPage _page = PcPage.overview;
   DateTime? _shotAt;
 
+  /// The monitor in use: all of them side by side would be too small to read or to tap.
+  static const _output = 'focused';
+
   AppState get s => widget.state;
 
   bool _vaultWasOpen = false;
@@ -143,7 +146,7 @@ class PcTabState extends State<PcTab> {
 
   Future<void> _capture() async {
     _shotAt = DateTime.now();
-    final bytes = await s.api.screenshot();
+    final bytes = await s.api.screenshot(output: _output);
     if (mounted && bytes != null && _usable('screen')) setState(() => _shot = bytes);
   }
 
@@ -166,7 +169,7 @@ class PcTabState extends State<PcTab> {
 
   Future<void> _clickAt(Offset pos, Size size, String button) async {
     HapticFeedback.lightImpact();
-    await s.api.sendMouse(normX: pos.dx / size.width, normY: pos.dy / size.height, button: button);
+    await s.api.sendMouse(normX: pos.dx / size.width, normY: pos.dy / size.height, button: button, output: _output);
     Future.delayed(const Duration(milliseconds: 300), _capture);
   }
 

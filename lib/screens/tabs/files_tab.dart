@@ -21,7 +21,7 @@ class FilesTab extends StatefulWidget {
 
 class FilesTabState extends State<FilesTab> {
   final _clipboardKey = GlobalKey<ClipboardSectionState>();
-  String _dir = '';
+  String _dir = '~';
   String _parent = '';
   List<Map<String, dynamic>> _dirs = const [];
   List<Map<String, dynamic>> _files = const [];
@@ -199,7 +199,7 @@ class FilesTabState extends State<FilesTab> {
 
   List<Widget> _browser() {
     final home = _dir.split('/').take(3).join('/');
-    final title = _dir.isEmpty || _dir == home ? 'Home folder' : (_dir.startsWith('$home/') ? _dir.substring(home.length + 1) : _dir);
+    final title = _dir == '~' || _dir == home ? 'Home folder' : (_dir.startsWith('$home/') ? _dir.substring(home.length + 1) : _dir);
     return [
       Heading(title, onTap: _choosePlace, trailing: [
         IconAction(_showHidden ? Icons.visibility_rounded : Icons.visibility_off_rounded, tip: _showHidden ? 'Hide hidden files' : 'Show hidden files', onTap: _toggleHidden),
