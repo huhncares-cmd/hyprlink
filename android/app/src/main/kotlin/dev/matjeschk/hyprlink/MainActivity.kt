@@ -318,7 +318,7 @@ class MainActivity : FlutterActivity() {
         val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, java.util.Locale.getDefault())
-            putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to your desktop assistant…")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "What should the assistant do?")
         }
         try {
             pendingVoiceResult = result

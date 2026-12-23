@@ -55,14 +55,14 @@ class DesktopMediaService : Service() {
         super.onCreate()
         notifications = getSystemService(NotificationManager::class.java)
         notifications.createNotificationChannel(
-            NotificationChannel(CHANNEL_MEDIA, "Desktop Media", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "Controls media playback on your Linux desktop"
+            NotificationChannel(CHANNEL_MEDIA, "Player of the PC", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "Shows and controls what plays on the PC"
                 setShowBadge(false)
             },
         )
         notifications.createNotificationChannel(
-            NotificationChannel(CHANNEL_LINK, "Desktop Connection", NotificationManager.IMPORTANCE_MIN).apply {
-                description = "Keeps the desktop connection active for media & clipboard sync"
+            NotificationChannel(CHANNEL_LINK, "Connection to the PC", NotificationManager.IMPORTANCE_MIN).apply {
+                description = "Keeps player and clipboard in sync"
                 setShowBadge(false)
             },
         )
@@ -368,7 +368,7 @@ class DesktopMediaService : Service() {
         val builder = Notification.Builder(this, CHANNEL_MEDIA)
             .setSmallIcon(R.drawable.ic_stat_media)
             .setContentTitle(title)
-            .setContentText(listOf(artist, "on $hostLabel").filter { it.isNotEmpty() }.joinToString(" · "))
+            .setContentText(listOf(artist, "on $hostLabel").filter { it.isNotEmpty() }.joinToString(", "))
             .setLargeIcon(artBitmap)
             .setContentIntent(openAppIntent())
             .setOngoing(true)
@@ -387,8 +387,8 @@ class DesktopMediaService : Service() {
     private fun idleNotification(online: Boolean = true): Notification =
         Notification.Builder(this, CHANNEL_LINK)
             .setSmallIcon(R.drawable.ic_stat_media)
-            .setContentTitle(if (online) "Connected to $hostLabel" else "$hostLabel unreachable")
-            .setContentText("Desktop sync active")
+            .setContentTitle(if (online) "Connected to $hostLabel" else "$hostLabel does not answer")
+            .setContentText("Player and clipboard stay in sync")
             .setContentIntent(openAppIntent())
             .setOngoing(true)
             .setShowWhen(false)
