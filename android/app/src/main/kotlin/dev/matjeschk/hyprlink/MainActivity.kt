@@ -258,7 +258,7 @@ class MainActivity : FlutterActivity() {
             pi.versionCode.toLong()
         }
         mapOf(
-            "version_name" to (pi.versionName ?: "2.4.0"),
+            "version_name" to pi.versionName.orEmpty(),
             "version_code" to code,
             "package_name" to packageName,
             "android_release" to (Build.VERSION.RELEASE ?: ""),
@@ -267,8 +267,9 @@ class MainActivity : FlutterActivity() {
         )
     } catch (_: Exception) {
         mapOf(
-            "version_name" to "2.4.0",
-            "version_code" to 10L,
+            // Unknown stays unknown: a made-up version would look like a real one in bug reports.
+            "version_name" to "",
+            "version_code" to 0L,
             "package_name" to packageName,
             "android_release" to (Build.VERSION.RELEASE ?: ""),
             "android_sdk" to Build.VERSION.SDK_INT,
