@@ -61,35 +61,8 @@ class _VaultGateState extends State<VaultGate> {
       _error = '';
     });
     try {
-      final deviceId = await DeviceKey.deviceId();
-      if (deviceId.isEmpty) {
-        return _fail('This phone needs to be paired via QR code first.');
-      }
-      final challenge = await s.api.vaultChallenge(deviceId);
-      if (challenge['device_unknown'] == true) {
-        await DeviceKey.clear();
-        s.onSessionLost();
-        return;
-      }
-      if (challenge['ok'] != true) return _fail((challenge['error'] ?? 'Desktop unreachable').toString());
-      final signature = await DeviceKey.signVault(challenge['nonce'].toString());
-      if (signature == null) return; // user cancelled prompt
-      final res = await s.api.unlockVault(deviceId, challenge['challenge_id'].toString(), signature);
-      if (res['ok'] == true) {
-        s.setVault(true);
-      } else {
-        if (res['device_unknown'] == true) {
-          await DeviceKey.clear();
-          s.onSessionLost();
-          return;
-        }
-        _fail((res['error'] ?? 'Unlock failed').toString());
-      }
-    } on DeviceKeyException catch (e) {
-      if (e.invalidated) await DeviceKey.clear();
-      _fail(e.message);
-    } catch (e) {
-      _fail('Unlock failed: $e');
+      final error = await s.unlockVaultWithBiometrics();
+      if (error != null && error.isNotEmpty) _fail(error);
     } finally {
       if (mounted) setState(() => _busy = false);
     }

@@ -298,6 +298,9 @@ class AppState extends ChangeNotifier {
   /// Granular per-module Vault policy controlled from hyprlink-desktop Settings.
   Map<String, bool> vaultModules = const {};
 
+  /// True once the desktop has sent its capabilities (module and Vault policy) at least once.
+  bool _capabilitiesLoaded = false;
+
   /// True when the desktop enforces Strict Vault and the Vault is currently locked.
   bool get strictLocked => strictVault && !vaultOpen;
 
@@ -334,6 +337,7 @@ class AppState extends ChangeNotifier {
 
   void _applyCapabilities(Map<String, dynamic> res) {
     if (res['capabilities'] is Map) {
+      _capabilitiesLoaded = true;
       final caps = Map<String, dynamic>.from(res['capabilities'] as Map);
       if (caps['ai'] is bool) aiEnabled = caps['ai'] == true;
       if (caps['strict_vault'] is bool) strictVault = caps['strict_vault'] == true;
@@ -385,6 +389,54 @@ class AppState extends ChangeNotifier {
     vaultOpen = effectiveOpen;
     notifyListeners();
     if (changed && triggerRefresh) refresh(); // load (or drop) the assistant's chats
+  }
+
+  /// Unlocks the desktop Vault with the biometric Vault Key (fingerprint or screen lock prompt).
+  ///
+  /// Returns null on success, an empty string when there is nothing to show (prompt cancelled,
+  /// pairing gone and the session already handed to [onSessionLost]), otherwise an error message.
+  Future<String?> unlockVaultWithBiometrics() async {
+    try {
+      final deviceId = await DeviceKey.deviceId();
+      if (deviceId.isEmpty) return 'This phone needs to be paired via QR code first.';
+      final challenge = await api.vaultChallenge(deviceId);
+      if (challenge['device_unknown'] == true) {
+        await DeviceKey.clear();
+        onSessionLost();
+        return '';
+      }
+      if (challenge['ok'] != true) return (challenge['error'] ?? 'Desktop unreachable').toString();
+      final signature = await DeviceKey.signVault(challenge['nonce'].toString());
+      if (signature == null) return ''; // user cancelled the prompt
+      final res = await api.unlockVault(deviceId, challenge['challenge_id'].toString(), signature);
+      if (res['ok'] == true) {
+        setVault(true);
+        return null;
+      }
+      if (res['device_unknown'] == true) {
+        await DeviceKey.clear();
+        onSessionLost();
+        return '';
+      }
+      return (res['error'] ?? 'Unlock failed').toString();
+    } on DeviceKeyException catch (e) {
+      if (e.invalidated) await DeviceKey.clear();
+      return e.message;
+    } catch (e) {
+      return 'Unlock failed: $e';
+    }
+  }
+
+  /// Whether sending a share to the desktop (the `files` module) needs a Vault unlock first.
+  ///
+  /// A share often cold-starts the app (it was swiped away, so the Vault token is gone), before
+  /// the first poll has loaded the desktop's Vault policy; in that case ask the desktop directly.
+  /// The desktop rejects a locked upload before reading its body, so guessing wrong would only
+  /// surface as a broken connection instead of a Vault prompt.
+  Future<bool> shareNeedsVault() async {
+    if (vaultOpen) return false;
+    if (!_capabilitiesLoaded) await _syncVaultStateFromBootstrap();
+    return !vaultOpen && moduleRequiresVault('files');
   }
 
   Future<DeviceReauthResult> _trySilentDeviceReauth() {

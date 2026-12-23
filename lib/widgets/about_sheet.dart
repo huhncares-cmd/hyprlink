@@ -46,8 +46,13 @@ class _AboutSheetState extends State<AboutSheet> {
     });
   }
 
-  String get _versionName => (_info['version_name'] ?? '2.4.0').toString();
-  String get _versionCode => (_info['version_code'] ?? '10').toString();
+  String get _versionName => _known(_info['version_name']);
+  String get _versionCode => _known(_info['version_code']);
+  static String _known(Object? raw) {
+    final value = (raw ?? '').toString();
+    return value.isEmpty || value == '0' ? '?' : value;
+  }
+
   String get _packageName => (_info['package_name'] ?? 'dev.matjeschk.hyprlink').toString();
   String get _deviceLabel {
     final model = (_info['device_model'] ?? 'Android').toString();
