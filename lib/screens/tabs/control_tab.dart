@@ -1,10 +1,12 @@
 import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../services/app_state.dart';
+import '../../services/native.dart';
 import '../../theme/hypr_theme.dart';
 import '../../widgets/key_grid.dart';
 import '../../widgets/macro_pad.dart';
@@ -13,7 +15,8 @@ import '../../widgets/pc_pill.dart';
 import '../../widgets/ui.dart';
 import '../../widgets/vault_gate.dart';
 
-/// Trackpad over the whole page; keyboard, macros, workspaces and sound lie on a sheet to pull up.
+/// Trackpad over the whole page. The bar below it never moves: a tap opens keyboard, macros,
+/// workspaces or sound above it, a tap on another one switches, a second tap closes it again.
 class ControlTab extends StatefulWidget {
   final AppState state;
   final bool active;
@@ -23,11 +26,27 @@ class ControlTab extends StatefulWidget {
   State<ControlTab> createState() => _ControlTabState();
 }
 
+typedef _Panel = ({String id, String label, IconData icon});
+
 class _ControlTabState extends State<ControlTab> with SingleTickerProviderStateMixin {
-  /// 0 = only the four shortcuts are visible, 1 = pulled up.
-  late final AnimationController _sheet;
-  final _list = ScrollController();
-  final _sections = {for (final id in const ['keyboard', 'macropad', 'workspaces', 'media']) id: GlobalKey()};
+  static const _panels = <_Panel>[
+    (id: 'keyboard', label: 'Keyboard', icon: Icons.keyboard_rounded),
+    (id: 'macropad', label: 'Macros', icon: Icons.apps_rounded),
+    (id: 'workspaces', label: 'Spaces', icon: Icons.view_carousel_rounded),
+    (id: 'media', label: 'Sound', icon: Icons.volume_up_rounded),
+  ];
+
+  /// All panels are equally high, so nothing jumps when switching.
+  static const _panelHeight = 240.0, _barHeight = 60.0 + 14 + 14;
+
+  /// Smallest trackpad with its buttons that is still useful next to a panel.
+  static const _padMin = 185.0;
+
+  static const _speedKey = 'pointer_speed', _enterKey = 'send_enter';
+
+  late final AnimationController _reveal;
+  String _panel = 'keyboard';
+  bool _open = false;
   double _speed = 1.8;
   bool _sendEnter = true;
   int _brightness = -1;
@@ -38,7 +57,14 @@ class _ControlTabState extends State<ControlTab> with SingleTickerProviderStateM
   @override
   void initState() {
     super.initState();
-    _sheet = AnimationController(vsync: this, duration: const Duration(milliseconds: 280))..addStatusListener((_) => setState(() {}));
+    _reveal = AnimationController(vsync: this, duration: const Duration(milliseconds: 220))..addStatusListener((_) => setState(() {}));
+    Native.secureGet(_speedKey).then((v) {
+      final speed = double.tryParse(v ?? '');
+      if (mounted && speed != null) setState(() => _speed = speed.clamp(0.5, 3.5));
+    });
+    Native.secureGet(_enterKey).then((v) {
+      if (mounted && v == '0') setState(() => _sendEnter = false);
+    });
     if (s.moduleEnabled('media')) {
       s.api.fetchBrightness().then((v) {
         if (mounted) setState(() => _brightness = v);
@@ -48,13 +74,10 @@ class _ControlTabState extends State<ControlTab> with SingleTickerProviderStateM
 
   @override
   void dispose() {
-    _sheet.dispose();
-    _list.dispose();
+    _reveal.dispose();
     _text.dispose();
     super.dispose();
   }
-
-  bool _usable(String id) => s.moduleEnabled(id) && !s.moduleVaultLocked(id);
 
   void _type() {
     if (_text.text.isEmpty) return;
@@ -62,203 +85,164 @@ class _ControlTabState extends State<ControlTab> with SingleTickerProviderStateM
     _text.clear();
   }
 
-  void _settle({double velocity = 0}) {
-    final up = velocity.abs() > 350 ? velocity < 0 : _sheet.value > 0.5;
-    if (!up) FocusManager.instance.primaryFocus?.unfocus();
-    _sheet.animateTo(up ? 1 : 0, curve: Curves.easeOutCubic);
+  void _close() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _open = false);
+    _reveal.reverse();
   }
 
-  Future<void> _openAt(String id) async {
+  void _select(String id, {required String current, required bool open, required bool canClose}) {
     tick();
-    final target = _sections[id]?.currentContext;
-    if (target != null) await Scrollable.ensureVisible(target);
-    await _sheet.animateTo(1, curve: Curves.easeOutCubic);
+    if (canClose && open && id == current) return _close();
+    if (_panel != id) FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _panel = id;
+      _open = true;
+    });
+    _reveal.forward();
   }
-
-  List<CircleAction> get _shortcuts {
-    final all = [
-      if (_usable('keyboard')) CircleAction('Keyboard', Icons.keyboard_rounded, () => _openAt('keyboard')),
-      if (_usable('macropad')) CircleAction('Macros', Icons.apps_rounded, () => _openAt('macropad')),
-      if (_usable('workspaces')) CircleAction('Spaces', Icons.view_carousel_rounded, () => _openAt('workspaces')),
-      if (_usable('media')) CircleAction('Sound', Icons.volume_up_rounded, () => _openAt('media')),
-      if (_locked.isNotEmpty) CircleAction('Unlock', Icons.fingerprint_rounded, () => _openAt('')),
-    ];
-    return all.isEmpty ? [CircleAction('Speed', Icons.speed_rounded, () => _openAt(''))] : all.take(4).toList();
-  }
-
-  static const _names = {'trackpad': 'trackpad', 'keyboard': 'keyboard', 'macropad': 'macros', 'workspaces': 'workspaces', 'media': 'sound'};
-
-  List<String> get _locked => [for (final m in _names.entries) if (s.moduleVaultLocked(m.key)) m.value];
 
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: s,
       builder: (context, _) {
-        final pad = _usable('trackpad');
+        final pad = s.moduleEnabled('trackpad');
+        final panels = [for (final p in _panels) if (s.moduleEnabled(p.id)) p];
+        // The desktop can switch parts off while their panel is open.
+        final current = math.max(panels.indexWhere((p) => p.id == _panel), 0);
+        final open = panels.isNotEmpty && (!pad || _open);
         return PopScope(
-          canPop: !(widget.active && pad && _sheet.value > 0.5),
+          canPop: !(widget.active && pad && open),
           onPopInvokedWithResult: (popped, _) {
-            if (!popped && widget.active && _sheet.value > 0.5) _settle(velocity: 1000);
+            if (!popped && widget.active && open) _close();
           },
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            PageTop('Control', trailing: [PcPill(state: s)]),
-            Expanded(
-              child: pad
-                  ? LayoutBuilder(builder: (context, box) => _padAndSheet(box.maxHeight))
-                  : ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 16), children: _content()),
-            ),
+            PageTop('Control', trailing: [
+              if (pad || s.moduleEnabled('keyboard')) ...[
+                RoundButton(Icons.tune_rounded, tip: 'Trackpad and keyboard settings', size: 42, iconSize: 21, bg: context.c.surfaceContainerHigh, fg: context.c.onSurface, onTap: _openSettings),
+                const Gap(8),
+              ],
+              PcPill(state: s),
+            ]),
+            Expanded(child: LayoutBuilder(builder: (context, box) => _layout(box.maxHeight, pad: pad, panels: panels, current: current, open: open))),
           ]),
         );
       },
     );
   }
 
-  Widget _padAndSheet(double height) {
-    const closed = 128.0;
-    // With the phone keyboard open there is little room: the sheet then takes all of it.
-    final open = height < 430 ? height : height - (118 + 3 + 52 + 12);
-    final range = math.max(open - closed, 1.0);
+  Widget _layout(double height, {required bool pad, required List<_Panel> panels, required int current, required bool open}) {
+    final bar = panels.isEmpty || (panels.length == 1 && !pad) ? 0.0 : _barHeight;
+    final room = math.max(height - bar, 0.0);
+    // With the phone keyboard open there is little room: the panel then takes all of it.
+    final full = !pad || room - _padMin < 170 ? room : math.min(_panelHeight, room - _padMin);
     return AnimatedBuilder(
-      animation: _sheet,
+      animation: _reveal,
       builder: (context, content) {
-        final t = _sheet.value;
-        final sheet = lerpDouble(closed, open, t)!;
-        final buttons = lerpDouble(66, 52, t)!;
-        final showPad = height - sheet > buttons + 40;
+        final t = pad ? Curves.easeOutCubic.transform(_reveal.value) : 1.0;
+        final panel = panels.isEmpty ? 0.0 : full * t;
+        final above = room - panel;
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Expanded(
-            child: !showPad
-                ? const SizedBox()
-                : Padding(
-                    padding: EdgeInsets.fromLTRB(12, 0, 12, lerpDouble(14, 12, t)!),
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                      Expanded(child: Trackpad(state: s, speed: _speed)),
-                      const Gap(3),
-                      MouseButtons(state: s, height: buttons),
-                    ]),
-                  ),
-          ),
-          SizedBox(
-            height: math.min(sheet, height),
-            child: Material(
-              color: context.c.surfaceContainer,
-              clipBehavior: Clip.antiAlias,
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
-              child: Stack(children: [
-                Positioned(
-                  top: 28,
-                  left: 0,
-                  right: 0,
-                  height: math.max(open - 28, 0),
-                  child: IgnorePointer(
-                    ignoring: t < 0.5,
-                    child: ExcludeSemantics(excluding: t < 0.5, child: Opacity(opacity: ((t - 0.1) / 0.5).clamp(0.0, 1.0), child: content)),
-                  ),
-                ),
-                if (t < 0.5)
-                  Positioned.fill(
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onVerticalDragUpdate: (d) => _sheet.value -= d.delta.dy / range,
-                      onVerticalDragEnd: (d) => _settle(velocity: d.primaryVelocity ?? 0),
-                      child: Opacity(
-                        opacity: (1 - t * 2.5).clamp(0.0, 1.0),
-                        child: OverflowBox(
-                          alignment: Alignment.topCenter,
-                          maxHeight: double.infinity,
-                          child: Padding(padding: const EdgeInsets.fromLTRB(16, 28, 16, 0), child: Raised(child: Circles(_shortcuts))),
-                        ),
+          SizedBox(height: above, child: pad && above > 100 ? _top(lerpDouble(66, 52, t)!) : null),
+          if (panels.isNotEmpty)
+            Expanded(
+              child: Material(
+                color: context.c.surfaceContainer,
+                clipBehavior: Clip.antiAlias,
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
+                child: Raised(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    SizedBox(
+                      height: panel,
+                      child: Offstage(
+                        offstage: t == 0,
+                        child: OverflowBox(alignment: Alignment.topCenter, minHeight: full, maxHeight: full, child: content),
                       ),
                     ),
-                  ),
-                Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  height: 28,
-                  child: Semantics(
-                    button: true,
-                    label: t > 0.5 ? 'Close the sheet' : 'Show all controls',
-                    child: GestureDetector(
-                      key: const Key('sheet-handle'),
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => _settle(velocity: t > 0.5 ? 1000 : -1000),
-                      onVerticalDragUpdate: (d) => _sheet.value -= d.delta.dy / range,
-                      onVerticalDragEnd: (d) => _settle(velocity: d.primaryVelocity ?? 0),
-                      child: const SheetHandle(),
-                    ),
-                  ),
+                    if (bar > 0)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                        child: _PanelBar(panels, open: open ? current : -1, locked: s.moduleVaultLocked, canClose: pad, onTap: (i) => _select(panels[i].id, current: panels[current].id, open: open, canClose: pad)),
+                      ),
+                  ]),
                 ),
-              ]),
+              ),
             ),
-          ),
         ]);
       },
-      child: Raised(
-        // Pulling down at the top of the list pulls the sheet itself down.
-        child: NotificationListener<ScrollNotification>(
-          onNotification: (n) {
-            if (n.metrics.axis != Axis.vertical) return false;
-            if (n is OverscrollNotification && n.dragDetails != null && n.overscroll < 0) {
-              _sheet.value += n.overscroll / range;
-            } else if (n is ScrollEndNotification && _sheet.value > 0 && _sheet.value < 1 && !_sheet.isAnimating) {
-              _settle(velocity: n.dragDetails?.primaryVelocity ?? 0);
-            }
-            return false;
-          },
-          child: ScrollConfiguration(
-            behavior: ScrollConfiguration.of(context).copyWith(overscroll: false),
-            child: SingleChildScrollView(
-              controller: _list,
-              physics: const ClampingScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: _content()),
-            ),
-          ),
-        ),
-      ),
+      // Every panel stays alive, so a running timer or half-typed text survives switching.
+      child: panels.isEmpty ? null : IndexedStack(index: current, sizing: StackFit.expand, children: [for (final p in panels) _panelPage(p)]),
     );
   }
 
-  List<Widget> _content() {
-    final locked = _locked;
-    final host = s.api.hostname.isEmpty ? 'the PC' : s.api.hostname;
-    return [
-      if (locked.isNotEmpty) ...[
-        VaultGate(state: s, purpose: s.strictLocked ? 'Everything on this PC needs your fingerprint.' : 'Your PC asks for your fingerprint first: ${locked.join(', ')}.', child: const SizedBox.shrink()),
-        const Gap(8),
-      ],
-      if (_usable('keyboard')) ...[
-        SizedBox(key: _sections['keyboard']),
+  Widget _top(double buttons) => Padding(
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+        child: s.moduleVaultLocked('trackpad')
+            ? Center(child: SingleChildScrollView(child: _gate('trackpad')))
+            : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Expanded(child: Trackpad(state: s, speed: _speed)),
+                const Gap(3),
+                MouseButtons(state: s, height: buttons),
+              ]),
+      );
+
+  Widget _gate(String name) => VaultGate(
+        state: s,
+        purpose: s.strictLocked ? 'Everything on this PC needs your fingerprint.' : 'Your PC asks for your fingerprint before you can use this: $name.',
+        child: const SizedBox.shrink(),
+      );
+
+  Widget _panelPage(_Panel p) {
+    if (s.moduleVaultLocked(p.id)) return SingleChildScrollView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 0), child: _gate(p.label.toLowerCase()));
+    if (p.id == 'workspaces') return Padding(padding: const EdgeInsets.fromLTRB(16, 16, 16, 0), child: _workspaces());
+    return SingleChildScrollView(
+      // The heading of the macros brings its own space.
+      padding: EdgeInsets.fromLTRB(16, p.id == 'macropad' ? 4 : 16, 16, 0),
+      child: switch (p.id) {
+        'keyboard' => _keyboard(),
+        'macropad' => MacroPadSection(state: s),
+        _ => _sound(),
+      },
+    );
+  }
+
+  Widget _keyboard() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Field(
           controller: _text,
-          hint: 'Type on $host',
+          hint: 'Type on ${s.api.hostname.isEmpty ? 'the PC' : s.api.hostname}',
           action: TextInputAction.send,
           onSubmitted: (_) => _type(),
           trailing: [RoundButton(Icons.send_rounded, tip: 'Send', size: 42, iconSize: 20, bg: context.c.primary, fg: context.c.onPrimary, onTap: _type)],
         ),
         const Gap(8),
         KeyGrid(api: s.api),
-      ],
-      if (_usable('macropad')) MacroPadSection(key: _sections['macropad'], state: s),
-      if (_usable('workspaces')) ...[
-        Heading('Workspace', key: _sections['workspaces']),
-        Segments(
-          [for (var i = 1; i <= 5; i++) (null, '$i')],
-          tips: [for (var i = 1; i <= 5; i++) 'Workspace $i'],
-          selected: s.activeWorkspace - 1,
-          onTap: (i) {
-            tick();
-            s.goToWorkspace(i + 1);
-          },
-        ),
-      ],
-      if (_usable('media')) ...[
-        Heading('Sound and screen', key: _sections['media']),
+      ]);
+
+  Widget _workspaces() => LayoutBuilder(
+        builder: (context, box) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          for (final first in const [1, 6]) ...[
+            if (first > 1) const Gap(6),
+            Segments(
+              [for (var i = first; i < first + 5; i++) (null, '$i')],
+              tips: [for (var i = first; i < first + 5; i++) 'Workspace $i'],
+              selected: s.activeWorkspace - first,
+              height: math.max((box.maxHeight - 6) / 2, 40),
+              size: 20,
+              inner: 14,
+              onTap: (i) {
+                tick();
+                s.goToWorkspace(first + i);
+              },
+            ),
+          ],
+        ]),
+      );
+
+  Widget _sound() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         VolumeSlider(state: s),
         if (_brightness >= 0) ...[
-          const Gap(8),
+          const Gap(4),
           LevelSlider(
             icon: Icons.light_mode_rounded,
             name: 'Screen brightness',
@@ -269,20 +253,118 @@ class _ControlTabState extends State<ControlTab> with SingleTickerProviderStateM
             onChangeEnd: (v) => s.api.setBrightness(v.round()),
           ),
         ],
-        const Gap(12),
+        const Gap(8),
         PlayerRow(state: s),
+      ]);
+
+  void _openSettings() => showSheet<void>(
+        context,
+        (_) => StatefulBuilder(
+          builder: (context, refresh) => SheetBody(title: 'Control', children: [
+            if (s.moduleEnabled('trackpad')) ...[
+              const Heading('Pointer speed'),
+              LevelSlider(
+                icon: Icons.speed_rounded,
+                name: 'Pointer speed',
+                value: _speed,
+                min: 0.5,
+                max: 3.5,
+                text: (v) => '${v.toStringAsFixed(1)}x',
+                onChanged: (v) {
+                  setState(() => _speed = v);
+                  refresh(() {});
+                },
+                onChangeEnd: (v) => Native.secureSet(_speedKey, v.toStringAsFixed(2)),
+              ),
+              const Hint('On the trackpad: tap to click, hold for a right click, move two fingers to scroll.'),
+            ],
+            if (s.moduleEnabled('keyboard')) ...[
+              const Gap(12),
+              Group([
+                ToggleRow('Press Enter after sending text', value: _sendEnter, onChanged: (v) {
+                  setState(() => _sendEnter = v);
+                  refresh(() {});
+                  Native.secureSet(_enterKey, v ? '1' : '0');
+                }),
+              ]),
+            ],
+          ]),
+        ),
+      );
+}
+
+/// Chooses what lies above it. The open one is filled and shows an arrow: tap again to close.
+class _PanelBar extends StatelessWidget {
+  final List<_Panel> panels;
+  final int open;
+  final bool Function(String id) locked;
+  final bool canClose;
+  final ValueChanged<int> onTap;
+
+  const _PanelBar(this.panels, {required this.open, required this.locked, required this.canClose, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    const full = Radius.circular(30), small = Radius.circular(12);
+    return Row(children: [
+      for (var i = 0; i < panels.length; i++) ...[
+        if (i > 0) const Gap(4),
+        Expanded(
+          child: Semantics(
+            button: true,
+            selected: i == open,
+            label: i == open && canClose ? 'Close ${panels[i].label}' : panels[i].label,
+            excludeSemantics: true,
+            onTap: () => onTap(i),
+            child: _SteadyTap(
+              onTap: () => onTap(i),
+              child: Press(
+                color: i == open ? c.primary : c.secondaryContainer,
+                radius: i == open ? const BorderRadius.all(full) : BorderRadius.horizontal(left: i == 0 ? full : small, right: i == panels.length - 1 ? full : small),
+                onTap: () => onTap(i),
+                child: SizedBox(
+                  height: 60,
+                  child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                    Icon(
+                      i == open && canClose ? Icons.keyboard_arrow_down_rounded : locked(panels[i].id) ? Icons.lock_rounded : panels[i].icon,
+                      size: 23,
+                      color: i == open ? c.onPrimary : c.onSecondaryContainer,
+                    ),
+                    const Gap(2),
+                    Txt(panels[i].label, 13, w: i == open ? 650 : 550, color: i == open ? c.onPrimary : c.onSecondaryContainer),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+        ),
       ],
-      if (_usable('trackpad')) ...[
-        const Heading('Pointer speed'),
-        LevelSlider(icon: Icons.speed_rounded, name: 'Pointer speed', quiet: true, value: _speed, min: 0.5, max: 3.5, text: (v) => '${v.toStringAsFixed(1)}x', onChanged: (v) => setState(() => _speed = v)),
-        const Hint('On the trackpad: tap to click, hold for a right click, move two fingers to scroll.'),
-      ],
-      if (_usable('keyboard')) ...[
-        const Gap(12),
-        Group([ToggleRow('Press Enter after sending text', value: _sendEnter, onChanged: (v) => setState(() => _sendEnter = v))]),
-      ],
-    ];
+    ]);
   }
+}
+
+/// Flutter drops a tap as soon as the finger moves 18 px. Here it counts as long as the finger
+/// is lifted on the button, as with Android's own buttons.
+class _SteadyTap extends StatelessWidget {
+  final VoidCallback onTap;
+  final Widget child;
+  const _SteadyTap({required this.onTap, required this.child});
+
+  @override
+  Widget build(BuildContext context) => RawGestureDetector(
+        excludeFromSemantics: true,
+        gestures: {
+          TapGestureRecognizer: GestureRecognizerFactoryWithHandlers<TapGestureRecognizer>(
+            () => TapGestureRecognizer(preAcceptSlopTolerance: null, postAcceptSlopTolerance: null),
+            (tap) => tap.onTapUp = (d) {
+              final box = context.findRenderObject();
+              if (box is RenderBox && (Offset.zero & box.size).contains(d.localPosition)) onTap();
+            },
+          ),
+        },
+        child: child,
+      );
 }
 
 /// Moves the pointer, clicks and scrolls. The strip on the right scrolls with one finger.

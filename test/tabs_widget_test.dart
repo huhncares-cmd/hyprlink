@@ -7,6 +7,7 @@ import 'package:hyprlink/screens/tabs/control_tab.dart';
 import 'package:hyprlink/screens/tabs/files_tab.dart';
 import 'package:hyprlink/services/app_state.dart';
 import 'package:hyprlink/theme/hypr_theme.dart';
+import 'package:hyprlink/widgets/media_player.dart';
 import 'package:hyprlink/widgets/vault_gate.dart';
 
 import 'support/fake_api.dart';
@@ -148,7 +149,7 @@ void main() {
     });
   });
 
-  group('Control sheet', () {
+  group('Control panels', () {
     Future<void> open(WidgetTester tester) async {
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 2.625;
@@ -159,26 +160,116 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('closed, the trackpad has the page; a shortcut pulls the sheet up', (tester) async {
+    double pad(WidgetTester tester) => tester.getSize(find.byType(Trackpad)).height;
+
+    testWidgets('one tap opens, one tap switches, a second tap closes', (tester) async {
       await open(tester);
-      final before = tester.getSize(find.byType(Trackpad)).height;
-      expect(before, greaterThan(500));
+      final before = pad(tester);
+      expect(before, greaterThan(550));
+      expect(find.text('Esc'), findsNothing);
+      final places = {for (final name in const ['Keyboard', 'Macros', 'Spaces', 'Sound']) name: tester.getCenter(find.text(name))};
 
       await tester.tap(find.text('Keyboard'));
       await tester.pumpAndSettle();
-      expect(tester.getSize(find.byType(Trackpad)).height, lessThan(before / 2));
+      final small = pad(tester);
+      expect(small, inInclusiveRange(250, before - 200));
+      expect(find.text('Esc'), findsOneWidget);
 
-      await tester.tap(find.byKey(const Key('sheet-handle')));
+      await tester.tap(find.text('Sound'));
       await tester.pumpAndSettle();
-      expect(tester.getSize(find.byType(Trackpad)).height, before);
+      expect(find.text('Esc'), findsNothing);
+      expect(find.byType(VolumeSlider), findsOneWidget);
+      expect(pad(tester), small, reason: 'switching must not move anything');
+      for (final p in places.entries) {
+        expect(tester.getCenter(find.text(p.key)), p.value, reason: '${p.key} stays where it was');
+      }
+
+      await tester.tap(find.text('Sound'));
+      await tester.pumpAndSettle();
+      expect(pad(tester), before);
+      expect(find.byType(VolumeSlider), findsNothing);
     });
 
-    testWidgets('the handle also follows the finger', (tester) async {
+    testWidgets('quick taps during the animation end where the last one says', (tester) async {
       await open(tester);
-      final before = tester.getSize(find.byType(Trackpad)).height;
-      await tester.drag(find.byKey(const Key('sheet-handle')), const Offset(0, -400));
+      for (final name in const ['Keyboard', 'Macros', 'Sound', 'Spaces']) {
+        await tester.tap(find.text(name).last);
+        await tester.pump(const Duration(milliseconds: 40));
+      }
       await tester.pumpAndSettle();
-      expect(tester.getSize(find.byType(Trackpad)).height, lessThan(before / 2));
+      expect(find.text('10'), findsOneWidget);
+      expect(find.text('Esc'), findsNothing);
+    });
+
+    testWidgets('a finger that moves a little still counts as a tap', (tester) async {
+      await open(tester);
+      final finger = await tester.startGesture(tester.getCenter(find.text('Keyboard')));
+      for (var i = 0; i < 4; i++) {
+        await finger.moveBy(const Offset(7, 0));
+        await tester.pump(const Duration(milliseconds: 30));
+      }
+      await finger.up();
+      await tester.pumpAndSettle();
+      expect(find.text('Esc'), findsOneWidget);
+
+      // Sliding off the button takes it back.
+      final off = await tester.startGesture(tester.getCenter(find.text('Sound')));
+      await off.moveBy(const Offset(0, -200));
+      await off.up();
+      await tester.pumpAndSettle();
+      expect(find.text('Esc'), findsOneWidget);
+    });
+
+    testWidgets('going back closes the panel first', (tester) async {
+      await open(tester);
+      final before = pad(tester);
+      await tester.tap(find.text('Spaces'));
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(pad(tester), before);
+    });
+
+    testWidgets('half-typed text survives a look at another panel', (tester) async {
+      await open(tester);
+      await tester.tap(find.text('Keyboard'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'half');
+      await tester.tap(find.text('Sound'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Keyboard'));
+      await tester.pumpAndSettle();
+      expect(find.text('half'), findsOneWidget);
+    });
+
+    testWidgets('every panel fits small phones, landscape and an open phone keyboard', (tester) async {
+      addTearDown(tester.view.reset);
+      tester.view.devicePixelRatio = 1;
+      state.modules = {for (final m in const ['trackpad', 'keyboard', 'macropad', 'workspaces', 'media']) m: true};
+      for (final (size, keyboard) in const [(Size(320, 480), 0.0), (Size(780, 300), 0.0), (Size(412, 800), 330.0), (Size(320, 560), 290.0), (Size(1000, 700), 0.0)]) {
+        tester.view.physicalSize = size;
+        tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+        await tester.pumpWidget(_wrap(ControlTab(key: ValueKey(size), state: state)));
+        await tester.pumpAndSettle();
+        for (final name in const ['Keyboard', 'Macros', 'Spaces', 'Sound', 'Sound']) {
+          await tester.tap(find.text(name).last);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull, reason: '$name on $size');
+        }
+      }
+    });
+
+    testWidgets('a locked part keeps its place and asks for the fingerprint', (tester) async {
+      await open(tester);
+      state.vaultModules = {'keyboard': true};
+      state.notifyListeners();
+      await tester.pumpAndSettle();
+      expect(find.byType(VaultGate), findsNothing);
+      await tester.tap(find.text('Keyboard'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byType(VaultGate), findsOneWidget);
+      expect(find.byType(Trackpad), findsOneWidget);
     });
 
     testWidgets('tapping, dragging and the strip reach the mouse of the PC', (tester) async {
@@ -206,18 +297,18 @@ void main() {
       await open(tester);
       await tester.tap(find.text('Spaces'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('3'));
+      await tester.tap(find.text('8'));
       await tester.pumpAndSettle();
 
-      expect(api.to('/api/v1/desktop/action').last.body?['action'], 'workspace_3');
-      expect(state.activeWorkspace, 3);
+      expect(api.to('/api/v1/desktop/action').last.body?['action'], 'workspace_8');
+      expect(state.activeWorkspace, 8);
     });
 
     testWidgets('macros fit the window in front', (tester) async {
       await open(tester);
-      expect(find.text('Macros for kitty'), findsOneWidget);
-      await tester.tap(find.text('Macros').last);
+      await tester.tap(find.text('Macros'));
       await tester.pumpAndSettle();
+      expect(find.text('Macros for kitty'), findsOneWidget);
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       expect(api.to('/api/v1/input/keyboard').last.body, containsPair('key', 'c'));

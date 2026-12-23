@@ -106,7 +106,10 @@ void main() {
 
   shot('control', (t) async {});
   shot('control-sheet', (t) async => t.tap(find.text('Keyboard')));
+  shot('control-macros', (t) async => t.tap(find.text('Macros')));
+  shot('control-spaces', (t) async => t.tap(find.text('Spaces')));
   shot('control-sound', (t) async => t.tap(find.text('Sound')));
+  shot('control-settings', (t) async => t.tap(find.byTooltip('Trackpad and keyboard settings')));
   shot('offline', (t) async {
     pc.away = true;
     await t.pump(const Duration(seconds: 5));

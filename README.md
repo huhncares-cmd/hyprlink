@@ -23,11 +23,11 @@ Direct LAN bridge between your Android phone and your Hyprland Linux desktop. No
 <table>
   <tr>
     <td width="33%" align="center">
-      <img src="assets/screenshots/phone-control.png" alt="Control page: the trackpad fills the page, shortcuts at the bottom">
+      <img src="assets/screenshots/phone-control.png" alt="Control page: the trackpad fills the page, four panels at the bottom">
       <p><sub>Control</sub></p>
     </td>
     <td width="33%" align="center">
-      <img src="assets/screenshots/phone-sheet.png" alt="Control page with the sheet pulled up: keys, macros and workspaces">
+      <img src="assets/screenshots/phone-sheet.png" alt="Control page with the keyboard panel open">
       <p><sub>Keys, macros, workspaces</sub></p>
     </td>
     <td width="33%" align="center">
@@ -85,7 +85,7 @@ sequenceDiagram
 
 | Tab / Module | Capabilities |
 |---|---|
-| **Control** | Trackpad on the whole page (tap, double-tap, hold for a right click, scroll strip). A sheet to pull up holds keyboard input, media & PipeWire volume controls, display brightness, workspace switcher, and context-aware **Macro Pad** (auto-switches between Code, Browser, Slides, Terminal, Media + custom macros) |
+| **Control** | Trackpad on the whole page (tap, double-tap, hold for a right click, scroll strip). The bar below it opens one of four panels with a tap: keyboard input, context-aware **Macro Pad** (auto-switches between Code, Browser, Slides, Terminal, Media + custom macros), workspaces 1 to 10, and sound with PipeWire volume, display brightness and player |
 | **Live Screen & Audio** | Low-latency MJPEG desktop stream with direct touch-to-click/drag, multi-monitor picker, and live PipeWire desktop audio playback |
 | **Files & Clipboard** | Bidirectional live text clipboard sync (including background PC → Phone sync), toggleable image/file clipboard auto-sync, clipboard history, Android Share Sheet → `~/Downloads/HyprLink`, and scoped desktop file browser with direct open-on-phone |
 | **PC (Terminal & Windows)** | Picture of the PC screen, quick actions, interactive login shell (`xterm` + PTY) surviving disconnects, Hyprland window focus/move/close, process monitor, and 1-tap `scrcpy` phone screen mirroring on PC |

@@ -263,7 +263,7 @@ class Segments extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    final full = Radius.circular(height / 2), small = Radius.circular(inner);
+    final full = Radius.circular(height > 68 ? 34 : height / 2), small = Radius.circular(inner);
     return Row(children: [
       for (var i = 0; i < items.length; i++) ...[
         if (i > 0) const Gap(3),

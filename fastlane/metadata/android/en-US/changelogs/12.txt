@@ -1,5 +1,5 @@
 - New design: large, clear controls in the colours of your PC, dark and light
-- Control: the trackpad fills the page; pull up the sheet for keys, macros, workspaces, sound and brightness
+- Control: the trackpad fills the page; one tap opens keys, macros, workspaces or sound
 - Files: what is on the PC clipboard is at the top, "Send file" is always in reach
 - PC: a picture of your screen, with terminal, windows and system on their own pages
 - When the PC does not answer, the app says so and keeps trying
