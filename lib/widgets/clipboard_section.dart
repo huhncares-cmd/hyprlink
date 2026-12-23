@@ -9,7 +9,7 @@ import '../services/native.dart';
 import '../theme/hypr_theme.dart';
 import 'ui.dart';
 
-/// Bidirectional desktop/phone clipboard sync controls and desktop clipboard history.
+/// What lies on the PC clipboard, older entries, and the switches for automatic sync.
 class ClipboardSection extends StatefulWidget {
   final AppState state;
 
@@ -23,6 +23,9 @@ class ClipboardSectionState extends State<ClipboardSection> {
   static const _maxThumbCache = 16;
 
   List<Map<String, dynamic>> _clips = const [];
+
+  /// What a paste on the PC would insert right now.
+  Map<String, dynamic> _current = const {};
   final Map<String, Uint8List?> _thumbCache = {};
   final Set<String> _thumbLoading = {};
   bool _expanded = false;
@@ -37,16 +40,30 @@ class ClipboardSectionState extends State<ClipboardSection> {
 
   Future<void> reload() async {
     try {
-      final res = await _s.api.fetchClipboard();
-      if (mounted) {
-        setState(() => _clips = jsonMaps(res['history']));
-        _prefetchVisibleThumbnails();
-      }
+      _show(await _s.api.fetchClipboard());
     } catch (_) {}
   }
 
+  void _show(Map<String, dynamic> res) {
+    if (!mounted || res['history'] is! List) return;
+    final clips = jsonMaps(res['history']);
+    final item = res['item'] is Map ? Map<String, dynamic>.from(res['item'] as Map) : const <String, dynamic>{};
+    final text = (res['text'] ?? item['text'] ?? '').toString();
+    final media = (item['media_id'] ?? '').toString();
+    setState(() {
+      _clips = clips;
+      _current = clips.firstWhere(
+        (c) => media.isNotEmpty ? c['media_id'] == media : text.isNotEmpty && c['text'] == text,
+        orElse: () => clips.firstWhere((c) => c['id'] == _current['id'], orElse: () => clips.isEmpty ? const {} : clips.first),
+      );
+    });
+    _prefetchVisibleThumbnails();
+  }
+
+  List<Map<String, dynamic>> get _older => _clips.where((c) => !identical(c, _current)).toList();
+
   void _prefetchVisibleThumbnails() {
-    for (final c in _clips.take(_expanded ? 15 : 3)) {
+    for (final c in [_current, ..._older.take(_expanded ? 15 : 2)]) {
       if (c['kind'] != 'image') continue;
       final mediaId = (c['media_id'] ?? '').toString();
       if (mediaId.isEmpty || _thumbCache.containsKey(mediaId) || _thumbLoading.contains(mediaId)) continue;
@@ -72,20 +89,14 @@ class ClipboardSectionState extends State<ClipboardSection> {
 
   Future<void> _clipAction(String action, [String? id]) async {
     final res = await _s.api.clipboardAction(action, id);
-    if (mounted && res['history'] is List) {
-      setState(() => _clips = jsonMaps(res['history']));
-      _prefetchVisibleThumbnails();
-    }
+    _show(res);
   }
 
   Future<void> _pullClipboard() async {
     try {
       final res = await _s.api.fetchClipboard();
       if (!mounted) return;
-      if (res['history'] is List) {
-        setState(() => _clips = jsonMaps(res['history']));
-        _prefetchVisibleThumbnails();
-      }
+      _show(res);
 
       final item = res['item'] is Map ? Map<String, dynamic>.from(res['item'] as Map) : const <String, dynamic>{};
       final kind = (item['kind'] ?? 'text').toString();
@@ -95,7 +106,7 @@ class ClipboardSectionState extends State<ClipboardSection> {
         await _copyMediaToPhone(
           mediaId: mediaId,
           filename: filename,
-          labelPrefix: '${kind == 'image' ? 'Image' : 'File'} copied to clipboard',
+          labelPrefix: 'Copied',
           showDownloadingToast: true,
         );
         return;
@@ -103,7 +114,7 @@ class ClipboardSectionState extends State<ClipboardSection> {
 
       final text = (res['text'] ?? '').toString();
       if (text.trim().isEmpty) {
-        toast(context, 'Desktop clipboard is empty');
+        toast(context, 'Nothing to copy on the PC');
         return;
       }
       _s.rememberSyncedClip(text);
@@ -111,9 +122,9 @@ class ClipboardSectionState extends State<ClipboardSection> {
       if (!mounted) return;
       final preview = text.trim().replaceAll(RegExp(r'\s+'), ' ');
       final short = preview.length > 36 ? '${preview.substring(0, 36)}…' : preview;
-      toast(context, ok ? 'Copied: "$short"' : 'Could not copy to clipboard');
+      toast(context, ok ? 'Copied: $short' : 'Could not copy');
     } catch (e) {
-      if (mounted) toast(context, 'Fetch error: $e');
+      if (mounted) toast(context, 'The PC did not answer');
     }
   }
 
@@ -124,26 +135,26 @@ class ClipboardSectionState extends State<ClipboardSection> {
       if (kind == 'image' || kind == 'file') {
         final bytes = item['bytes'];
         if (bytes is! Uint8List || bytes.isEmpty) {
-          if (mounted) toast(context, 'Phone clipboard is empty');
+          if (mounted) toast(context, 'Nothing to copy on the phone');
           return;
         }
         final filename = (item['filename'] ?? (kind == 'image' ? 'clipboard.png' : 'clipboard.bin')).toString();
         final mime = (item['mime'] ?? 'application/octet-stream').toString();
         final sig = (item['sig'] ?? '').toString();
         if (sig.isNotEmpty) _s.rememberSyncedClip(sig);
-        if (mounted) toast(context, 'Sending "$filename"…');
+        if (mounted) toast(context, 'Sending $filename');
         final res = await _s.api.sendClipboardMedia(filename, mime, bytes, notify: true);
         if (!mounted) return;
         await _applyHistoryOrReload(res);
         if (mounted) {
-          toast(context, res['ok'] == true ? '"$filename" in PC clipboard (Ctrl+V)' : 'Send failed: ${res['error'] ?? ''}');
+          toast(context, res['ok'] == true ? '$filename is on the PC clipboard' : 'Not sent: ${res['error'] ?? ''}');
         }
         return;
       }
 
       final text = (item['text'] ?? '').toString();
       if (text.trim().isEmpty) {
-        if (mounted) toast(context, 'Phone clipboard is empty');
+        if (mounted) toast(context, 'Nothing to copy on the phone');
         return;
       }
       _s.rememberSyncedClip(text);
@@ -151,20 +162,16 @@ class ClipboardSectionState extends State<ClipboardSection> {
       if (!mounted) return;
       await _applyHistoryOrReload(res);
       if (mounted) {
-        toast(context, res['ok'] == true ? 'Sent to PC' : 'Send failed: ${res['error'] ?? ''}');
+        toast(context, res['ok'] == true ? 'On the PC clipboard' : 'Not sent: ${res['error'] ?? ''}');
       }
     } catch (e) {
-      if (mounted) toast(context, 'Send error: $e');
+      if (mounted) toast(context, 'The PC did not answer');
     }
   }
 
   Future<void> _applyHistoryOrReload(Map<String, dynamic> res) async {
-    if (res['history'] is List) {
-      setState(() => _clips = jsonMaps(res['history']));
-      _prefetchVisibleThumbnails();
-    } else {
-      await reload();
-    }
+    if (res['history'] is List) return _show(res);
+    await reload();
   }
 
   Future<void> _copyMediaToPhone({
@@ -175,7 +182,7 @@ class ClipboardSectionState extends State<ClipboardSection> {
   }) async {
     Uint8List? bytes = _thumbCache[mediaId];
     if (bytes == null) {
-      if (showDownloadingToast) toast(context, 'Downloading "$filename"…');
+      if (showDownloadingToast) toast(context, 'Loading $filename');
       bytes = await _s.api.downloadClipboardMedia(mediaId);
       if (!mounted) return;
       if (bytes != null && bytes.isNotEmpty) {
@@ -183,22 +190,14 @@ class ClipboardSectionState extends State<ClipboardSection> {
       }
     }
     if (bytes == null || bytes.isEmpty) {
-      toast(context, showDownloadingToast ? 'Could not download "$filename"' : 'Media no longer cached');
+      toast(context, showDownloadingToast ? 'Could not load $filename' : 'The PC no longer has it');
       return;
     }
     _s.rememberSyncedClip('media:$mediaId');
     final ok = await Native.setClipboardMedia(filename, bytes, mediaId: mediaId);
     if (!mounted) return;
     final data = bytes;
-    ScaffoldMessenger.of(context)
-      ..clearSnackBars()
-      ..showSnackBar(SnackBar(
-        content: Text(ok ? '$labelPrefix: $filename' : 'Copy failed'),
-        action: SnackBarAction(
-          label: 'Open',
-          onPressed: () => Native.openFileOnPhone(filename, data),
-        ),
-      ));
+    toast(context, ok ? '$labelPrefix: $filename' : 'Could not copy', action: 'Open', onAction: () => Native.openFileOnPhone(filename, data));
   }
 
   Future<void> _onTapHistoryItem(Map<String, dynamic> c) async {
@@ -208,7 +207,7 @@ class ClipboardSectionState extends State<ClipboardSection> {
       await _copyMediaToPhone(
         mediaId: mediaId,
         filename: (c['filename'] ?? 'clipboard.bin').toString(),
-        labelPrefix: 'Copied to clipboard',
+        labelPrefix: 'Copied',
       );
       return;
     }
@@ -216,80 +215,40 @@ class ClipboardSectionState extends State<ClipboardSection> {
     _s.rememberSyncedClip(text);
     await Native.setClipboard(text);
     await _s.api.sendClipboard(text, notify: false);
-    if (mounted) toast(context, 'Copied (phone & PC)');
+    if (mounted) toast(context, 'Copied on the phone and the PC');
   }
 
   void _showImagePreview(String mediaId, String filename, Uint8List bytes) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => Dialog(
-        backgroundColor: HyprTheme.bgSurface,
-        insetPadding: const EdgeInsets.all(16),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
-              child: Row(children: [
-                Expanded(
-                  child: Text(
-                    filename,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: HyprTheme.textPrimary),
-                  ),
-                ),
-                SmallIconButton(Icons.close_rounded, tooltip: 'Close', onPressed: () => Navigator.pop(ctx)),
-              ]),
+    showSheet<void>(
+      context,
+      (ctx) => SheetBody(title: filename, children: [
+        ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.55),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(26),
+            child: ColoredBox(
+              color: ctx.c.surfaceContainerLowest,
+              child: InteractiveViewer(minScale: 1, maxScale: 4, child: Image.memory(bytes, fit: BoxFit.contain, gaplessPlayback: true)),
             ),
-            ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.58),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
-                  child: Container(
-                    color: HyprTheme.bgBase,
-                    child: InteractiveViewer(
-                      minScale: 1,
-                      maxScale: 4,
-                      child: Image.memory(bytes, fit: BoxFit.contain, gaplessPlayback: true),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-              child: Row(children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () {
-                      Navigator.pop(ctx);
-                      Native.openFileOnPhone(filename, bytes);
-                    },
-                    icon: const Icon(Icons.open_in_new_rounded, size: 18),
-                    label: const Text('Open'),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: () {
-                      Navigator.pop(ctx);
-                      _copyMediaToPhone(mediaId: mediaId, filename: filename, labelPrefix: 'Copied to clipboard');
-                    },
-                    icon: const Icon(Icons.copy_rounded, size: 18),
-                    label: const Text('Copy'),
-                  ),
-                ),
-              ]),
-            ),
-          ],
+          ),
         ),
-      ),
+        const Gap(16),
+        Row(children: [
+          Expanded(
+            child: Pill('Open', icon: Icons.open_in_new_rounded, height: 54, onTap: () {
+              Navigator.pop(ctx);
+              Native.openFileOnPhone(filename, bytes);
+            }),
+          ),
+          const Gap(8),
+          Expanded(
+            child: Pill.main('Copy', icon: Icons.copy_rounded, height: 54, onTap: () {
+              Navigator.pop(ctx);
+              _copyMediaToPhone(mediaId: mediaId, filename: filename, labelPrefix: 'Copied');
+            }),
+          ),
+        ]),
+      ]),
     );
   }
 
@@ -297,167 +256,135 @@ class ClipboardSectionState extends State<ClipboardSection> {
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: _s,
-      builder: (context, _) => Section(
-        icon: Icons.content_paste_rounded,
-        title: 'Clipboard',
-        subtitle: _s.autoClipboardSync
-            ? (_s.autoClipboardMediaSync ? 'Auto-sync: text & images on' : 'Auto-sync: text · images manual')
-            : (_s.autoClipboardMediaSync ? 'Auto-sync: images only' : 'Manual · tap copies to both'),
-        actions: [
-          if (_clips.isNotEmpty) SmallIconButton(Icons.clear_all_rounded, tooltip: 'Clear', onPressed: () => _clipAction('clear')),
-        ],
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Wrap(spacing: 8, runSpacing: 6, children: [
-              OptionChip(
-                label: 'Auto text',
-                icon: Icons.sync_rounded,
-                selected: _s.autoClipboardSync,
-                onChanged: _s.setAutoClipboardSync,
+      builder: (context, _) {
+        final older = _older;
+        final hidden = (older.length - 2).clamp(0, 13);
+        final text = _s.autoClipboardSync, media = _s.autoClipboardMediaSync;
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          _currentCard(),
+          const Gap(10),
+          Group([
+            for (final c in older.take(_expanded ? 15 : 2)) _historyRow(c),
+            if (hidden > 0)
+              GroupRow(
+                _expanded ? 'Show less' : 'Show $hidden more',
+                icon: _expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+                onTap: () {
+                  setState(() => _expanded = !_expanded);
+                  _prefetchVisibleThumbnails();
+                },
               ),
-              OptionChip(
-                label: 'Auto images',
-                icon: Icons.image_outlined,
-                selected: _s.autoClipboardMediaSync,
-                onChanged: _s.setAutoClipboardMediaSync,
-              ),
-            ]),
-            const SizedBox(height: 10),
+            ToggleRow(
+              'Sync automatically',
+              sub: text ? (media ? 'Text and images' : 'Only text') : (media ? 'Only images' : 'Use the buttons above'),
+              value: text || media,
+              onChanged: (on) {
+                _s.setAutoClipboardSync(on);
+                if (!on) _s.setAutoClipboardMediaSync(false);
+              },
+            ),
+            if (text || media) ToggleRow('Images and files too', value: media, onChanged: _s.setAutoClipboardMediaSync),
+          ]),
+        ]);
+      },
+    );
+  }
+
+  static String _titleOf(Map<String, dynamic> c) => (c['filename'] ?? c['text'] ?? '').toString().trim();
+
+  static bool _isMedia(Map<String, dynamic> c) => c['kind'] == 'image' || c['kind'] == 'file';
+
+  Widget _currentCard() {
+    final c = context.c;
+    final ink = c.onPrimaryContainer;
+    final empty = _current.isEmpty;
+    final image = _thumbCache[(_current['media_id'] ?? '').toString()];
+    return Material(
+      color: c.primaryContainer,
+      clipBehavior: Clip.antiAlias,
+      borderRadius: BorderRadius.circular(30),
+      child: InkWell(
+        onTap: empty ? null : () => _onTapHistoryItem(_current),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 10, 18, 18),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            SizedBox(
+              height: 40,
+              child: Row(children: [
+                Expanded(child: Txt('On the PC clipboard', 14, w: 550, color: ink)),
+                if (!empty) _menu(_current, color: ink, all: true),
+              ]),
+            ),
+            if (empty)
+              Text('Nothing copied yet', style: flex(16, color: ink))
+            else if (_isMedia(_current))
+              Row(children: [
+                _thumb(_current, 64),
+                const Gap(14),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Txt(_titleOf(_current), 16.5, w: 500, lines: 2, color: ink),
+                    if (_current['size'] is num) Txt(formatBytes(_current['size'] as num), 13.5, color: ink),
+                  ]),
+                ),
+                if (image != null) IconAction(Icons.zoom_out_map_rounded, tip: 'Look at it', color: ink, onTap: () => _showImagePreview(_current['media_id'].toString(), _titleOf(_current), image)),
+              ])
+            else
+              Text(_titleOf(_current), maxLines: 3, overflow: TextOverflow.ellipsis, style: mono(16, color: ink)),
+            const Gap(16),
             Row(children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46)),
-                  onPressed: _pullClipboard,
-                  icon: Icon(Icons.download_rounded, size: 18, color: HyprTheme.accent),
-                  label: const Text('From PC'),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46)),
-                  onPressed: _pushClipboard,
-                  icon: Icon(Icons.upload_rounded, size: 18, color: HyprTheme.accent),
-                  label: const Text('To PC'),
-                ),
-              ),
+              Expanded(child: Pill.main('From PC', icon: Icons.download_rounded, onTap: _pullClipboard)),
+              const Gap(8),
+              Expanded(child: Pill('To PC', icon: Icons.upload_rounded, bg: c.surface, fg: c.onSurface, onTap: _pushClipboard)),
             ]),
-            const SizedBox(height: 6),
-            for (final c in _clips.take(_expanded ? 15 : 3)) _historyTile(c),
-            if (_clips.length > 3)
-              Center(
-                child: TextButton.icon(
-                  onPressed: () {
-                    setState(() => _expanded = !_expanded);
-                    _prefetchVisibleThumbnails();
-                  },
-                  icon: Icon(_expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded, size: 20),
-                  label: Text(_expanded ? 'Show less' : 'Show ${(_clips.length - 3).clamp(0, 12)} more'),
-                ),
-              ),
-          ],
+          ]),
         ),
       ),
     );
   }
 
-  Widget _leadingWidget(Map<String, dynamic> c, bool isPinned, String kind, bool isMedia) {
-    final mediaId = (c['media_id'] ?? '').toString();
-    if (kind == 'image' && mediaId.isNotEmpty) {
-      final bytes = _thumbCache[mediaId];
-      if (bytes != null) {
-        final filename = (c['filename'] ?? 'clipboard.png').toString();
-        return GestureDetector(
-          onTap: () => _showImagePreview(mediaId, filename, bytes),
-          child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: Container(
-                  width: 38,
-                  height: 38,
-                  color: HyprTheme.bgElevated,
-                  child: Image.memory(
-                    bytes,
-                    width: 38,
-                    height: 38,
-                    fit: BoxFit.cover,
-                    cacheWidth: 120,
-                    gaplessPlayback: true,
-                    errorBuilder: (_, _, _) => Icon(Icons.image_outlined, size: 18, color: HyprTheme.accentCyan),
-                  ),
-                ),
-              ),
-              if (isPinned)
-                Positioned(
-                  right: -3,
-                  top: -3,
-                  child: Container(
-                    padding: const EdgeInsets.all(2),
-                    decoration: BoxDecoration(color: HyprTheme.bgSurface, shape: BoxShape.circle),
-                    child: Icon(Icons.push_pin_rounded, size: 11, color: HyprTheme.accent),
-                  ),
-                ),
-            ],
-          ),
-        );
-      }
-    }
-    return Icon(
-      isPinned
-          ? Icons.push_pin_rounded
-          : kind == 'image'
-              ? Icons.image_outlined
-              : kind == 'file'
-                  ? Icons.insert_drive_file_outlined
-                  : Icons.notes_rounded,
-      size: 18,
-      color: isPinned ? HyprTheme.accent : (isMedia ? HyprTheme.accentCyan : HyprTheme.textMuted),
+  Widget _thumb(Map<String, dynamic> c, double size) {
+    final bytes = _thumbCache[(c['media_id'] ?? '').toString()];
+    final icon = Icon(c['kind'] == 'image' ? Icons.image_rounded : Icons.insert_drive_file_rounded, size: size * 0.5, color: context.c.onSecondaryContainer);
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(size * 0.28),
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: ColoredBox(
+          color: context.c.secondaryContainer,
+          child: bytes == null ? icon : Image.memory(bytes, fit: BoxFit.cover, cacheWidth: 200, gaplessPlayback: true, errorBuilder: (_, _, _) => icon),
+        ),
+      ),
     );
   }
 
-  Widget _historyTile(Map<String, dynamic> c) {
-    final isPinned = c['pinned'] == true;
-    final kind = (c['kind'] ?? 'text').toString();
-    final isMedia = kind == 'image' || kind == 'file';
-    return ListTile(
-      dense: true,
-      contentPadding: const EdgeInsets.only(left: 4),
-      leading: _leadingWidget(c, isPinned, kind, isMedia),
-      minLeadingWidth: 18,
-      title: Text(
-        (c['filename'] ?? c['text'] ?? '').toString().replaceAll(RegExp(r'\s+'), ' '),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      ),
-      subtitle: isMedia && c['size'] is num
-          ? Text('${kind == 'image' ? 'Image' : 'File'} · ${formatBytes(c['size'] as num)}',
-              style: TextStyle(fontSize: 11, color: HyprTheme.textMuted))
-          : null,
-      trailing: PopupMenuButton<String>(
-        icon: Icon(Icons.more_horiz_rounded, size: 18, color: HyprTheme.textMuted),
-        onSelected: (a) => _clipAction(a, c['id'].toString()),
+  Widget _menu(Map<String, dynamic> clip, {Color? color, bool all = false}) => PopupMenuButton<String>(
+        tooltip: 'More',
+        icon: Icon(Icons.more_horiz_rounded, color: color ?? context.c.onSurfaceVariant),
+        onSelected: (a) => a == 'clear' ? _clipAction('clear') : _clipAction(a, clip['id'].toString()),
         itemBuilder: (_) => [
-          PopupMenuItem(
-            value: 'pin',
-            child: Row(children: [
-              Icon(Icons.push_pin_outlined, size: 18, color: HyprTheme.textSecondary),
-              const SizedBox(width: 12),
-              Text(isPinned ? 'Unpin' : 'Pin'),
-            ]),
-          ),
-          PopupMenuItem(
-            value: 'delete',
-            child: Row(children: [
-              Icon(Icons.delete_outline_rounded, size: 18, color: HyprTheme.danger),
-              const SizedBox(width: 12),
-              Text('Delete', style: TextStyle(color: HyprTheme.danger)),
-            ]),
-          ),
+          menuItem(context, 'pin', clip['pinned'] == true ? 'Unpin' : 'Pin', icon: Icons.push_pin_outlined),
+          menuItem(context, 'delete', 'Delete', icon: Icons.delete_outline_rounded, danger: true),
+          if (all) menuItem(context, 'clear', 'Delete the whole list', icon: Icons.delete_sweep_rounded, danger: true),
         ],
-      ),
+      );
+
+  Widget _historyRow(Map<String, dynamic> c) {
+    final media = _isMedia(c);
+    final bytes = _thumbCache[(c['media_id'] ?? '').toString()];
+    return GroupRow(
+      _titleOf(c).replaceAll(RegExp(r'\s+'), ' '),
+      sub: media && c['size'] is num ? '${c['kind'] == 'image' ? 'Picture' : 'File'}, ${formatBytes(c['size'] as num)}' : null,
+      leading: media
+          ? GestureDetector(
+              onTap: c['kind'] == 'image' && bytes != null ? () => _showImagePreview(c['media_id'].toString(), _titleOf(c), bytes) : null,
+              child: _thumb(c, 40),
+            )
+          : c['pinned'] == true
+              ? Icon(Icons.push_pin_rounded, size: 20, color: context.c.primary)
+              : null,
+      trailing: _menu(c),
       onTap: () => _onTapHistoryItem(c),
     );
   }

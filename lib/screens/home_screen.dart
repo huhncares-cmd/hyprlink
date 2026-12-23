@@ -1,17 +1,15 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../services/app_state.dart';
 import '../services/desktop_media.dart';
 import '../services/device_key.dart';
 import '../services/hypr_api_client.dart';
 import '../services/native.dart';
-import '../theme/hypr_theme.dart';
-import '../widgets/about_sheet.dart';
-import '../widgets/connection_sheet.dart';
 import '../widgets/media_player.dart';
+import '../widgets/pc_pill.dart';
+import '../widgets/pc_sheet.dart';
 import '../widgets/share_sheet.dart';
 import '../widgets/ui.dart';
 import 'tabs/assistant_tab.dart';
@@ -39,6 +37,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   StreamSubscription<String>? _messages;
   StreamSubscription<SavedFileNotice>? _savedFiles;
   int _tab = 0;
+  PcPage _pcPage = PcPage.overview;
   bool _wasBackgrounded = false;
 
   @override
@@ -50,16 +49,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       if (mounted) toast(context, m);
     });
     _savedFiles = _state.savedFiles.listen((f) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-        ..clearSnackBars()
-        ..showSnackBar(SnackBar(
-          content: Text('Saved: ${f.savedPath ?? f.name}'),
-          action: SnackBarAction(
-            label: 'Open',
-            onPressed: () => Native.openFileOnPhone(f.name, f.bytes),
-          ),
-        ));
+      if (mounted) toast(context, 'Saved: ${f.savedPath ?? f.name}', action: 'Open', onAction: () => Native.openFileOnPhone(f.name, f.bytes));
     });
     _syncMediaService(widget.api.baseUrl, widget.api.session.allKnownUrls);
     Native.files.setMethodCallHandler((call) async {
@@ -149,7 +139,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   void _runInShell(String command) {
     if (!_state.showPcTab || !_state.moduleEnabled('terminal')) {
-      toast(context, 'Terminal module is disabled on desktop');
+      toast(context, 'The terminal is switched off on the PC');
       return;
     }
     var pcIdx = 0;
@@ -159,209 +149,121 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.addPostFrameCallback((_) => _pcTab.currentState?.run(command));
   }
 
-  Widget _buildCompatBanner() {
-    final msg = _state.compatWarning;
-    if (msg.isEmpty || !_state.isOnline) return const SizedBox.shrink();
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-      decoration: BoxDecoration(
-        color: HyprTheme.warning.withValues(alpha: 0.13),
-        border: Border(bottom: BorderSide(color: HyprTheme.warning.withValues(alpha: 0.35))),
-      ),
-      child: Row(children: [
-        Icon(Icons.system_update_rounded, size: 18, color: HyprTheme.warning),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Text(msg, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: HyprTheme.textPrimary)),
-        ),
-      ]),
-    );
-  }
-
-  Widget _buildConnectionBanner() {
-    if (_state.isOnline || _state.connection == ConnectionStatus.connecting) {
-      return const SizedBox.shrink();
-    }
-    final searching = _state.connection == ConnectionStatus.reconnecting;
-    final tint = searching ? HyprTheme.warning : HyprTheme.danger;
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-      decoration: BoxDecoration(
-        color: tint.withValues(alpha: 0.13),
-        border: Border(bottom: BorderSide(color: tint.withValues(alpha: 0.35))),
-      ),
-      child: Row(children: [
-        if (searching)
-          SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: tint))
-        else
-          Icon(Icons.wifi_off_rounded, size: 18, color: tint),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Text(
-            searching
-                ? (_state.connectionDetail.isNotEmpty ? _state.connectionDetail : 'Searching for desktop on network…')
-                : '${widget.api.hostname.isEmpty ? 'Desktop' : widget.api.hostname} unreachable — different Wi-Fi?',
-            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: HyprTheme.textPrimary),
-          ),
-        ),
-        if (!searching)
-          TextButton(
-            onPressed: () => _state.reconnect(deepScan: true, userInitiated: true),
-            style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 8)),
-            child: const Text('Scan', style: TextStyle(fontSize: 12)),
-          ),
-        TextButton(
-          onPressed: () => ConnectionSheet.show(context, _state),
-          style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 8)),
-          child: const Text('Network', style: TextStyle(fontSize: 12)),
-        ),
-      ]),
-    );
-  }
+  void _openPc() => PcSheet.show(
+        context,
+        _state,
+        onPlayer: _state.moduleEnabled('media') ? _openPlayer : null,
+        onLogout: _logout,
+        onLogoutEverywhere: () => _logout(everywhere: true),
+      );
 
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: _state,
       builder: (context, _) {
-        final showControl = _state.showControlTab;
-        final showFiles = _state.showFilesTab;
-        final showPc = _state.showPcTab;
-        final showAi = _state.aiEnabled;
-        final tabs = <Widget>[
-          if (showControl) ControlTab(state: _state),
-          if (showFiles) FilesTab(state: _state),
-          if (showPc) PcTab(key: _pcTab, state: _state),
-          if (showAi) AssistantTab(state: _state, onRunInShell: _runInShell),
+        final s = _state;
+        final names = [
+          if (s.showControlTab) 'Control',
+          if (s.showFilesTab) 'Files',
+          if (s.showPcTab) 'PC',
+          if (s.aiEnabled) 'Assistant',
         ];
-        final navItems = <(IconData, IconData, String)>[
-          if (showControl) (Icons.touch_app_outlined, Icons.touch_app_rounded, 'Control'),
-          if (showFiles) (Icons.folder_outlined, Icons.folder_rounded, 'Files'),
-          if (showPc) (Icons.terminal_outlined, Icons.terminal_rounded, 'PC'),
-          if (showAi) (Icons.auto_awesome_outlined, Icons.auto_awesome_rounded, 'Assistant'),
-        ];
-        final activeTab = tabs.isEmpty ? 0 : _tab.clamp(0, tabs.length - 1);
-        final dotColor = _state.isOnline
-            ? HyprTheme.success
-            : (_state.isReconnecting ? HyprTheme.warning : HyprTheme.danger);
-        final statusLabel = _state.isOnline
-            ? 'Connected · ${_state.currentHostIp}'
-            : (_state.isReconnecting
-                ? (_state.connectionDetail.isNotEmpty ? _state.connectionDetail : 'Connecting…')
-                : 'Disconnected · Tap');
+        final tab = names.isEmpty ? 0 : _tab.clamp(0, names.length - 1);
+        final current = names.isEmpty ? 'HyprLink' : names[tab];
+        final away = s.unreachable;
+        bool active(String name) => !away && current == name;
+        final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
+        // Control has the player on its sheet, and the terminal needs the space.
+        final player = active('PC') && _pcPage != PcPage.terminal && !typing && s.hasMedia && s.moduleEnabled('media');
 
-        return AnnotatedRegion<SystemUiOverlayStyle>(
-          value: SystemUiOverlayStyle.light,
+        return HomeScope(
+          openPc: _openPc,
           child: Scaffold(
-            appBar: AppBar(
-              backgroundColor: HyprTheme.bgBase,
-              surfaceTintColor: Colors.transparent,
-              titleSpacing: 16,
-              title: InkWell(
-                borderRadius: BorderRadius.circular(12),
-                onTap: () => ConnectionSheet.show(context, _state),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    IconBadge(Icons.laptop_chromebook_rounded, size: 36),
-                    const SizedBox(width: 12),
-                    Flexible(
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                        Text(widget.api.hostname.isEmpty ? 'HyprLink' : widget.api.hostname,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 17, height: 1.2, fontWeight: FontWeight.w700, color: HyprTheme.textPrimary)),
-                        Row(mainAxisSize: MainAxisSize.min, children: [
-                          Container(width: 7, height: 7, decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle)),
-                          const SizedBox(width: 6),
-                          Flexible(
-                            child: Text(
-                              statusLabel,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 12,
-                                height: 1.2,
-                                color: _state.isOffline ? HyprTheme.danger : HyprTheme.textMuted,
-                              ),
-                            ),
-                          ),
-                        ]),
-                      ]),
-                    ),
-                  ]),
-                ),
-              ),
-              actions: [
-                PopupMenuButton<String>(
-                  icon: Icon(Icons.more_vert_rounded, color: HyprTheme.textSecondary),
-                  onSelected: (v) {
-                    if (v == 'refresh') _state.refresh();
-                    if (v == 'network') ConnectionSheet.show(context, _state);
-                    if (v == 'player') _openPlayer();
-                    if (v == 'about') AboutSheet.show(context, api: widget.api);
-                    if (v == 'logout') _logout();
-                    if (v == 'logout_all') _logout(everywhere: true);
-                  },
-                  itemBuilder: (_) => [
-                    _menuItem('refresh', Icons.refresh_rounded, 'Refresh'),
-                    _menuItem('network', Icons.wifi_find_rounded, 'Network & Address'),
-                    _menuItem('player', Icons.music_note_rounded, 'Media Player'),
-                    _menuItem('about', Icons.info_outline_rounded, 'About HyprLink'),
-                    const PopupMenuDivider(),
-                    _menuItem('logout', Icons.logout_rounded, 'Sign out'),
-                    _menuItem('logout_all', Icons.devices_other_rounded, 'Sign out all sessions', danger: true),
-                  ],
-                ),
-                const SizedBox(width: 4),
-              ],
-            ),
-            body: Column(children: [
-              _buildConnectionBanner(),
-              _buildCompatBanner(),
+            body: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Expanded(
-                child: tabs.isEmpty
-                    ? Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: Column(mainAxisSize: MainAxisSize.min, children: [
-                            IconBadge(Icons.tune_rounded, size: 52),
-                            const SizedBox(height: 14),
-                            Text('All modules disabled',
-                                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: HyprTheme.textPrimary)),
-                            const SizedBox(height: 6),
-                            Text(
-                              'Enable modules in hyprlink-desktop Settings to show controls here.',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(fontSize: 13, color: HyprTheme.textMuted),
-                            ),
+                child: names.isEmpty
+                    ? _message('HyprLink', title: 'Nothing to show', text: 'Every part is switched off. Turn on what you need in HyprLink on the PC, under Settings.')
+                    : Stack(children: [
+                        Offstage(
+                          offstage: away,
+                          child: IndexedStack(index: tab, sizing: StackFit.expand, children: [
+                            for (final name in names)
+                              switch (name) {
+                                'Control' => ControlTab(key: const ValueKey('Control'), state: s, active: active(name)),
+                                'Files' => _column(FilesTab(key: const ValueKey('Files'), state: s)),
+                                'PC' => _column(PcTab(key: _pcTab, state: s, active: active(name), onPage: (p) => setState(() => _pcPage = p))),
+                                _ => _column(AssistantTab(key: const ValueKey('Assistant'), state: s, onRunInShell: _runInShell)),
+                              },
                           ]),
                         ),
-                      )
-                    : IndexedStack(index: activeTab, children: tabs),
+                        if (away) Positioned.fill(child: _awayPage(current)),
+                      ]),
               ),
+              if (s.compatWarning.isNotEmpty && s.isOnline && !typing)
+                Padding(padding: const EdgeInsets.fromLTRB(12, 8, 12, 0), child: Notice(s.compatWarning, icon: Icons.system_update_rounded, error: false)),
+              if (player) Padding(padding: const EdgeInsets.fromLTRB(12, 8, 12, 4), child: PlayerRow(state: s)),
             ]),
-            bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [
-              if (_state.moduleEnabled('media')) NowPlayingBar(state: _state),
-              if (navItems.length > 1)
-                HyprNavBar(
-                  selected: activeTab,
-                  onSelected: (i) => setState(() => _tab = i),
-                  items: navItems,
-                ),
-            ]),
+            bottomNavigationBar: names.length < 2 || typing
+                ? null
+                : HyprNavBar(
+                    selected: tab,
+                    onSelected: (i) {
+                      if (i == tab && current == 'PC') _pcTab.currentState?.openPage(PcPage.overview);
+                      setState(() => _tab = i);
+                    },
+                    items: [
+                      for (final name in names)
+                        switch (name) {
+                          'Control' => (Icons.touch_app_outlined, Icons.touch_app_rounded, name),
+                          'Files' => (Icons.folder_outlined, Icons.folder_rounded, name),
+                          'PC' => (Icons.desktop_windows_outlined, Icons.desktop_windows_rounded, name),
+                          _ => (Icons.chat_bubble_outline_rounded, Icons.chat_bubble_rounded, name),
+                        },
+                    ],
+                  ),
           ),
         );
       },
     );
   }
 
-  PopupMenuItem<String> _menuItem(String value, IconData icon, String label, {bool danger = false}) => PopupMenuItem(
-        value: value,
-        child: Row(children: [
-          Icon(icon, size: 20, color: danger ? HyprTheme.danger : HyprTheme.textSecondary),
-          const SizedBox(width: 12),
-          Text(label, style: TextStyle(color: danger ? HyprTheme.danger : HyprTheme.textPrimary)),
+  /// On tablets lists would get too wide to read; the trackpad may use the whole screen.
+  static Widget _column(Widget page) => Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 720), child: page));
+
+  Widget _awayPage(String page) {
+    final host = widget.api.hostname.isEmpty ? 'Your PC' : widget.api.hostname;
+    final other = _state.connectionDetail == AppState.otherDevice;
+    return _message(
+      page,
+      title: '$host does not answer',
+      text: other
+          ? 'Another device now has its old address. The phone keeps looking for $host.'
+          : 'Is the PC awake and in the same network? The phone keeps trying.',
+      children: [
+        Row(children: [
+          Expanded(
+            child: Pill.main(_state.isOffline ? 'Try now' : 'Searching', height: 54, size: 16, busy: !_state.isOffline, onTap: _state.isOffline ? () => _state.reconnect(deepScan: true, userInitiated: true) : null),
+          ),
+          const Gap(8),
+          Expanded(child: Pill('Choose PC', height: 54, size: 16, onTap: _openPc)),
         ]),
-      );
+      ],
+    );
+  }
+
+  Widget _message(String page, {required String title, required String text, List<Widget> children = const []}) =>
+      Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        PageTop(page, trailing: [PcPill(state: _state)]),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 14),
+            child: LayoutBuilder(
+              builder: (context, box) => SingleChildScrollView(
+                child: ConstrainedBox(constraints: BoxConstraints(minHeight: box.maxHeight, maxWidth: box.maxWidth), child: BigCard(title: title, text: text, children: children)),
+              ),
+            ),
+          ),
+        ),
+      ]);
 }

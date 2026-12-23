@@ -10,7 +10,7 @@ import '../theme/hypr_theme.dart';
 import '../widgets/about_sheet.dart';
 import '../widgets/ui.dart';
 
-/// Cryptographic QR-first pairing screen (Protocol v2 — zero Linux passwords, zero blind TOFU).
+/// Pairing with a QR code: no Linux password, and no certificate is trusted blindly.
 ///
 /// The desktop's TLS certificate fingerprint and single-use pairing token are scanned out-of-band
 /// via QR code, then this phone generates two independent Android Keystore keys (Device Key +
@@ -57,16 +57,16 @@ class _LoginScreenState extends State<LoginScreen> {
       if (!mounted || raw == null || raw.isEmpty) return;
       await _startQrPairing(raw);
     } on PlatformException catch (e) {
-      if (mounted) setState(() => _error = e.message ?? 'Camera permission required to scan QR code.');
+      if (mounted) setState(() => _error = e.message ?? 'HyprLink needs the camera to scan the code.');
     } catch (e) {
-      if (mounted) setState(() => _error = 'QR scan failed: $e');
+      if (mounted) setState(() => _error = 'Could not scan the code.');
     }
   }
 
   Future<void> _startQrPairing(String rawUri) async {
     final parsed = QrPairingPayload.tryParse(rawUri);
     if (parsed == null) {
-      setState(() => _error = 'Invalid HyprLink pairing QR code. Open HyprLink on your PC and click Pair Phone.');
+      setState(() => _error = 'This is not a HyprLink code. Open HyprLink on the PC and choose "Show QR code".');
       return;
     }
 
@@ -89,21 +89,21 @@ class _LoginScreenState extends State<LoginScreen> {
       if (!mounted) return;
       if (res['ok'] != true) {
         await DeviceKey.clear();
-        setState(() => _error = (res['error'] ?? 'Pairing failed').toString());
+        setState(() => _error = (res['error'] ?? 'Pairing did not work').toString());
         return;
       }
       setState(() {
         _pairRequestId = (res['request_id'] ?? '').toString();
         _pairPollSecret = (res['poll_secret'] ?? '').toString();
         _pairCode = (res['code'] ?? '').toString();
-        _pairHost = parsed.hostname.isNotEmpty ? parsed.hostname : 'Desktop';
+        _pairHost = parsed.hostname.isNotEmpty ? parsed.hostname : 'the PC';
       });
       _pollTimer?.cancel();
       _pollTimer = Timer.periodic(const Duration(milliseconds: 1400), (_) => _pollApproval());
     } on DeviceKeyException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } catch (e) {
-      if (mounted) setState(() => _error = 'Pairing failed: $e');
+      if (mounted) setState(() => _error = 'Could not reach the PC. Is the phone in the same network?');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -129,8 +129,8 @@ class _LoginScreenState extends State<LoginScreen> {
         _pairPollSecret = '';
         _pairCode = '';
         _error = status == 'denied'
-            ? 'Pairing request was denied on PC.'
-            : 'Pairing request expired — generate a fresh QR code on PC.';
+            ? 'The PC said no.'
+            : 'That took too long. Show a new QR code on the PC.';
       });
     } catch (_) {
       // transient network hiccup — next poll retries
@@ -149,115 +149,36 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final muted = TextStyle(fontSize: 13, color: HyprTheme.textMuted);
+    final c = context.c;
     final waiting = _pairRequestId.isNotEmpty;
 
     return Scaffold(
       body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(16, 24, 16, 24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 440),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Center(
-                  child: Container(
-                    width: 72,
-                    height: 72,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(22),
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [HyprTheme.accent, HyprTheme.accentCyan],
-                      ),
+        child: LayoutBuilder(
+          builder: (context, box) => SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 28, 16, 16),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: 460, minHeight: box.maxHeight - 44),
+                child: IntrinsicHeight(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Txt('HyprLink', 44, w: 650, round: 100, color: c.onSurface),
+                        const Gap(6),
+                        Text(waiting ? 'Compare the numbers' : 'Connect this phone with your PC', style: flex(18, h: 1.35, color: c.onSurfaceVariant)),
+                      ]),
                     ),
-                    child: Icon(Icons.link_rounded, size: 38, color: HyprTheme.bgBase),
-                  ),
+                    const Gap(28),
+                    if (waiting) ..._waiting() else ..._start(),
+                    if (_error != null) ...[const Gap(12), Notice(_error!)],
+                    const Spacer(),
+                    const Gap(24),
+                    Center(child: TextButton(onPressed: () => AboutSheet.show(context, api: widget.api), child: const Text('About HyprLink'))),
+                  ]),
                 ),
-                const SizedBox(height: 16),
-                Text('HyprLink', textAlign: TextAlign.center, style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: HyprTheme.textPrimary)),
-                const SizedBox(height: 4),
-                Text('Pair cryptographically with your Linux desktop', textAlign: TextAlign.center, style: muted),
-                const SizedBox(height: 24),
-
-                if (waiting)
-                  _waitingCard()
-                else
-                  Section(
-                    icon: Icons.qr_code_scanner_rounded,
-                    tint: HyprTheme.accent,
-                    title: 'Pair with PC',
-                    subtitle: 'No Linux password required · pinned TLS + hardware keys',
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                      _step('1', 'Open HyprLink on your desktop and click "Pair Phone".'),
-                      _step('2', 'Scan the single-use QR code to pin TLS and generate device keys.'),
-                      _step('3', 'Verify the matching 6-digit code and approve on desktop.'),
-                      const SizedBox(height: 14),
-                      FilledButton.icon(
-                        onPressed: _busy ? null : _scanQr,
-                        style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-                        icon: _busy
-                            ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                            : const Icon(Icons.qr_code_scanner_rounded),
-                        label: Text(_busy ? 'Generating keys…' : 'Scan QR Code on PC'),
-                      ),
-                      const SizedBox(height: 8),
-                      TextButton.icon(
-                        onPressed: _busy ? null : () => setState(() => _showManual = !_showManual),
-                        icon: Icon(_showManual ? Icons.expand_less_rounded : Icons.keyboard_rounded, size: 18),
-                        label: const Text('Enter pairing code manually'),
-                      ),
-                      if (_showManual) ...[
-                        const SizedBox(height: 6),
-                        TextField(
-                          controller: _manualInput,
-                          decoration: InputDecoration(
-                            hintText: 'hyprlink://pair?v=2&...',
-                            prefixIcon: Icon(Icons.vpn_key_outlined, size: 20, color: HyprTheme.textMuted),
-                            suffixIcon: SmallIconButton(
-                              Icons.arrow_forward_rounded,
-                              tooltip: 'Pair',
-                              color: HyprTheme.accent,
-                              onPressed: _busy ? null : () => _startQrPairing(_manualInput.text),
-                            ),
-                          ),
-                          onSubmitted: (_) => _startQrPairing(_manualInput.text),
-                        ),
-                      ],
-                    ]),
-                  ),
-
-                if (_error != null) ...[
-                  const SizedBox(height: 12),
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: HyprTheme.danger.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: HyprTheme.danger.withValues(alpha: 0.4)),
-                    ),
-                    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Icon(Icons.error_outline_rounded, size: 18, color: HyprTheme.danger),
-                      const SizedBox(width: 10),
-                      Expanded(child: Text(_error!, style: TextStyle(fontSize: 13, height: 1.35, color: HyprTheme.textPrimary))),
-                    ]),
-                  ),
-                ],
-
-                const SizedBox(height: 16),
-                Center(
-                  child: TextButton(
-                    onPressed: () => AboutSheet.show(context, api: widget.api),
-                    style: TextButton.styleFrom(
-                      foregroundColor: HyprTheme.textMuted,
-                      visualDensity: VisualDensity.compact,
-                    ),
-                    child: const Text('About HyprLink', style: TextStyle(fontSize: 12)),
-                  ),
-                ),
-              ]),
+              ),
             ),
           ),
         ),
@@ -265,62 +186,68 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
-  Widget _waitingCard() {
-    return Section(
-      icon: Icons.verified_user_rounded,
-      tint: HyprTheme.warning,
-      title: 'Confirm on $_pairHost',
-      subtitle: 'Approve only if this exact 6-digit code appears on your PC',
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Container(
-          padding: const EdgeInsets.symmetric(vertical: 22),
-          decoration: BoxDecoration(
-            color: HyprTheme.accent.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: HyprTheme.accent.withValues(alpha: 0.45)),
+  List<Widget> _start() => [
+        Group([
+          _step(1, 'Open HyprLink on the PC and choose "Show QR code".'),
+          _step(2, 'Scan the code. It also proves that it really is your PC.'),
+          _step(3, 'Compare the six digits on both screens and allow the phone on the PC.'),
+        ]),
+        const Gap(16),
+        Pill.main(_busy ? 'Creating the keys' : 'Scan the QR code', icon: Icons.qr_code_scanner_rounded, height: 60, size: 17, busy: _busy, onTap: _busy ? null : _scanQr),
+        const Gap(8),
+        Pill('Type the code instead', icon: Icons.keyboard_rounded, height: 54, size: 16, onTap: _busy ? null : () => setState(() => _showManual = !_showManual)),
+        if (_showManual) ...[
+          const Gap(12),
+          Field(
+            controller: _manualInput,
+            hint: 'hyprlink://pair?v=2&...',
+            autofocus: true,
+            keyboardType: TextInputType.url,
+            onSubmitted: _startQrPairing,
+            trailing: [
+              RoundButton(Icons.arrow_forward_rounded, tip: 'Pair', size: 42, iconSize: 20, bg: context.c.primary, fg: context.c.onPrimary, onTap: _busy ? null : () => _startQrPairing(_manualInput.text)),
+            ],
           ),
-          child: Column(children: [
-            Text(
-              _pairCode,
-              style: TextStyle(
-                fontSize: 36,
-                height: 1.0,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 4,
-                color: HyprTheme.textPrimary,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
-            const SizedBox(height: 12),
-            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: HyprTheme.accent)),
-              const SizedBox(width: 10),
-              Text('Waiting for approval on desktop…', style: TextStyle(fontSize: 13, color: HyprTheme.textSecondary)),
-            ]),
-          ]),
-        ),
-        const SizedBox(height: 10),
-        TextButton.icon(
-          onPressed: _cancelWaiting,
-          icon: const Icon(Icons.close_rounded, size: 18),
-          label: const Text('Cancel'),
-        ),
-      ]),
-    );
-  }
+        ],
+      ];
 
-  Widget _step(String n, String text) => Padding(
-        padding: const EdgeInsets.only(bottom: 8),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+  Widget _step(int n, String text) => Padding(
+        padding: const EdgeInsets.fromLTRB(14, 14, 18, 14),
+        child: Row(children: [
           Container(
-            width: 22,
-            height: 22,
+            width: 40,
+            height: 40,
             alignment: Alignment.center,
-            decoration: BoxDecoration(color: HyprTheme.accent.withValues(alpha: 0.16), shape: BoxShape.circle),
-            child: Text(n, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: HyprTheme.accent)),
+            decoration: BoxDecoration(color: context.c.secondaryContainer, shape: BoxShape.circle),
+            child: Txt('$n', 17, w: 600, color: context.c.onSecondaryContainer),
           ),
-          const SizedBox(width: 10),
-          Expanded(child: Text(text, style: TextStyle(fontSize: 13, height: 1.35, color: HyprTheme.textSecondary))),
+          const Gap(14),
+          Expanded(child: Text(text, style: flex(16, h: 1.35, color: context.c.onSurface))),
         ]),
       );
+
+  List<Widget> _waiting() {
+    final ink = context.c.onPrimaryContainer;
+    return [
+      Container(
+        padding: const EdgeInsets.fromLTRB(20, 34, 20, 26),
+        decoration: BoxDecoration(color: context.c.primaryContainer, borderRadius: BorderRadius.circular(32)),
+        child: Column(children: [
+          FittedBox(
+            child: Text(_pairCode, style: flex(58, w: 600, h: 1, color: ink).copyWith(letterSpacing: 5, fontFeatures: const [FontFeature.tabularFigures()])),
+          ),
+          const Gap(24),
+          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.4, color: ink)),
+            const Gap(12),
+            Flexible(child: Txt('Waiting for $_pairHost', 16, w: 500, color: ink)),
+          ]),
+        ]),
+      ),
+      const Gap(10),
+      const Group([GroupRow('Allow the phone on the PC', sub: 'Only if the PC shows exactly this number', subLines: 2, icon: Icons.verified_user_rounded)]),
+      const Gap(16),
+      Pill('Cancel', height: 54, size: 16, onTap: _cancelWaiting),
+    ];
+  }
 }

@@ -56,14 +56,31 @@ class AppState extends ChangeNotifier {
   String _artKey = '';
   String activeWindowClass = '';
   String activeWindowTitle = '';
+
+  /// Workspace of the focused window; 0 while unknown.
+  int activeWorkspace = 0;
   List<Map<String, dynamic>> macros = const [];
   bool autoClipboardSync = true;
   bool autoClipboardMediaSync = false;
   int _lastRemoteClipSeq = -1;
   String _lastSyncedClip = '';
   bool vaultOpen = false;
-  ConnectionStatus connection = ConnectionStatus.connecting;
+  ConnectionStatus _connection = ConnectionStatus.connecting;
   String connectionDetail = '';
+
+  /// [connectionDetail] when something else answers at the PC's address.
+  static const otherDevice = 'Another device answers';
+
+  /// True from the moment the PC is known to be away until it answers again. Unlike
+  /// [connection] it does not flicker between two search attempts.
+  bool unreachable = false;
+
+  ConnectionStatus get connection => _connection;
+  set connection(ConnectionStatus value) {
+    _connection = value;
+    if (value == ConnectionStatus.connected) unreachable = false;
+    if (value == ConnectionStatus.offline) unreachable = true;
+  }
 
   /// Non-empty when this app and the paired desktop do not fit together (see compat.dart).
   String compatWarning = '';
@@ -96,7 +113,7 @@ class AppState extends ChangeNotifier {
 
   void start() {
     connection = ConnectionStatus.connecting;
-    connectionDetail = 'Connecting…';
+    connectionDetail = 'Connecting';
     Native.secureGet('auto_clip_sync').then((v) {
       if (v != null) {
         autoClipboardSync = v != '0';
@@ -175,7 +192,7 @@ class AppState extends ChangeNotifier {
     _consecutiveFailures++;
     if (_consecutiveFailures == 1 && connection == ConnectionStatus.connected && !immediateReconnect) {
       connection = ConnectionStatus.reconnecting;
-      connectionDetail = 'Checking connection…';
+      connectionDetail = 'Checking the connection';
       notifyListeners();
       return;
     }
@@ -197,7 +214,7 @@ class AppState extends ChangeNotifier {
         unawaited(reconnect(deepScan: immediateReconnect || canDeep));
       } else if (connection != ConnectionStatus.offline) {
         connection = ConnectionStatus.offline;
-        connectionDetail = 'Unreachable';
+        connectionDetail = 'Not reachable';
         notifyListeners();
       }
     } else {
@@ -210,7 +227,7 @@ class AppState extends ChangeNotifier {
     if (_reconnecting) return false;
     _reconnecting = true;
     connection = ConnectionStatus.reconnecting;
-    connectionDetail = deepScan ? 'Searching for desktop on network…' : 'Checking known addresses…';
+    connectionDetail = deepScan ? 'Searching the network' : 'Trying the known addresses';
     notifyListeners();
     try {
       _lastFastScan = DateTime.now();
@@ -223,16 +240,16 @@ class AppState extends ChangeNotifier {
         connectionDetail = host.ip;
         onEndpointChanged?.call(api.baseUrl, api.session.allKnownUrls);
         if (host.baseUrl != prevUrl) {
-          notice('Reconnected via ${host.ip}');
+          notice('Found the PC at ${host.ip}');
         } else if (userInitiated) {
-          notice('Connection restored');
+          notice('The PC answers again');
         }
         notifyListeners();
         unawaited(refresh());
         return true;
       }
       connection = ConnectionStatus.offline;
-      connectionDetail = 'Unreachable';
+      connectionDetail = 'Not reachable';
       notifyListeners();
       return false;
     } finally {
@@ -243,7 +260,7 @@ class AppState extends ChangeNotifier {
   /// Manually switches to a new desktop IP/URL without signing out.
   Future<String?> switchEndpoint(String rawUrl) async {
     connection = ConnectionStatus.reconnecting;
-    connectionDetail = 'Connecting…';
+    connectionDetail = 'Connecting';
     notifyListeners();
     final res = await api.switchEndpoint(rawUrl);
     if (res['ok'] == true) {
@@ -257,9 +274,9 @@ class AppState extends ChangeNotifier {
       return null;
     }
     connection = ConnectionStatus.offline;
-    connectionDetail = 'Unreachable';
+    connectionDetail = 'Not reachable';
     notifyListeners();
-    return (res['error'] ?? 'Connection failed.').toString();
+    return (res['error'] ?? 'Could not connect.').toString();
   }
 
   @override
@@ -370,7 +387,7 @@ class AppState extends ChangeNotifier {
 
   /// The desktop shell (PTY); shared by the PC tab and the fullscreen terminal.
   late final RemoteTerminal terminal = RemoteTerminal(api, onVaultLost: () => setVault(false));
-  double terminalFontSize = 10;
+  double terminalFontSize = 13;
 
   void setVault(bool open, {bool triggerRefresh = true}) {
     final effectiveOpen = open && api.shellToken.isNotEmpty;
@@ -391,6 +408,14 @@ class AppState extends ChangeNotifier {
     if (changed && triggerRefresh) refresh(); // load (or drop) the assistant's chats
   }
 
+  /// Closes the Vault on the PC and forgets everything it protected.
+  Future<void> lockVault() async {
+    try {
+      await api.lockVault();
+    } catch (_) {}
+    setVault(false);
+  }
+
   /// Unlocks the desktop Vault with the biometric Vault Key (fingerprint or screen lock prompt).
   ///
   /// Returns null on success, an empty string when there is nothing to show (prompt cancelled,
@@ -405,7 +430,7 @@ class AppState extends ChangeNotifier {
         onSessionLost();
         return '';
       }
-      if (challenge['ok'] != true) return (challenge['error'] ?? 'Desktop unreachable').toString();
+      if (challenge['ok'] != true) return (challenge['error'] ?? 'The PC does not answer').toString();
       final signature = await DeviceKey.signVault(challenge['nonce'].toString());
       if (signature == null) return ''; // user cancelled the prompt
       final res = await api.unlockVault(deviceId, challenge['challenge_id'].toString(), signature);
@@ -418,12 +443,12 @@ class AppState extends ChangeNotifier {
         onSessionLost();
         return '';
       }
-      return (res['error'] ?? 'Unlock failed').toString();
+      return (res['error'] ?? 'Could not unlock').toString();
     } on DeviceKeyException catch (e) {
       if (e.invalidated) await DeviceKey.clear();
       return e.message;
     } catch (e) {
-      return 'Unlock failed: $e';
+      return 'Could not unlock, the PC did not answer';
     }
   }
 
@@ -564,7 +589,7 @@ class AppState extends ChangeNotifier {
     // A different device may own the old IP on another Wi-Fi: try finding our pinned desktop first.
     if (!await reconnect(deepScan: true)) {
       connection = ConnectionStatus.offline;
-      connectionDetail = 'Different device at old IP';
+      connectionDetail = otherDevice;
       notifyListeners();
     }
   }
@@ -592,6 +617,9 @@ class AppState extends ChangeNotifier {
         final aw = Map<String, dynamic>.from(res['active_window'] as Map);
         activeWindowClass = (aw['class'] ?? '').toString();
         activeWindowTitle = (aw['title'] ?? '').toString();
+        // An empty workspace has no focused window: keep what we last knew.
+        final ws = (aw['workspace'] as num?)?.toInt() ?? 0;
+        if (ws > 0) activeWorkspace = ws;
       }
       if (res['clipboard'] is Map) _handleRemoteClipboard(Map<String, dynamic>.from(res['clipboard'] as Map));
       _applyCapabilities(res);
@@ -675,12 +703,12 @@ class AppState extends ChangeNotifier {
     try {
       final res = await api.confirmAiCommand(pend.id, pend.sha256, approved: approved);
       if (res['ok'] == true) {
-        notice(approved ? 'Command approved' : 'Command rejected');
+        notice(approved ? 'It runs on the PC' : 'Not run');
       } else {
-        notice((res['error'] ?? 'Confirmation failed').toString());
+        notice((res['error'] ?? 'That did not work').toString());
       }
     } catch (e) {
-      notice('Confirmation failed: $e');
+      notice('The PC did not answer');
     }
   }
 
@@ -689,12 +717,12 @@ class AppState extends ChangeNotifier {
     if (clip.isNotEmpty) {
       _lastSyncedClip = clip;
       await Native.setClipboard(clip);
-      notice('Clipboard copied from desktop');
+      notice('Copied from the PC');
     }
     if (push['pending_ping'] != null) {
       HapticFeedback.heavyImpact();
       await Native.ring();
-      notice('Ping from desktop');
+      notice('Your PC is looking for you');
     }
     if (push['pending_file'] is Map) {
       final file = Map<String, dynamic>.from(push['pending_file'] as Map);
@@ -711,7 +739,7 @@ class AppState extends ChangeNotifier {
     if (push['pending_reply'] is Map) {
       final r = Map<String, dynamic>.from(push['pending_reply'] as Map);
       final ok = await Native.replyNotification((r['key'] ?? '').toString(), (r['text'] ?? '').toString());
-      if (ok) notice('Reply sent from PC');
+      if (ok) notice('Your reply from the PC was sent');
     }
     if (push['pending_notif_action'] is Map) {
       final a = Map<String, dynamic>.from(push['pending_notif_action'] as Map);
@@ -729,7 +757,7 @@ class AppState extends ChangeNotifier {
     final text = prompt.trim();
     if (text.isEmpty || busy) return;
     sending = true;
-    liveStatus = 'Sending…';
+    liveStatus = 'Sending';
     ai = ai.withHistory([...ai.history, ChatMessageItem(role: 'user', text: text)], busy: true);
     notifyListeners();
     try {
@@ -738,13 +766,13 @@ class AppState extends ChangeNotifier {
         _check(res);
         sending = false;
         liveStatus = '';
-        notice((res['error'] ?? 'Send failed').toString());
+        notice((res['error'] ?? 'Not sent').toString());
         await refresh();
       }
     } catch (e) {
       sending = false;
       liveStatus = '';
-      notice('Send failed: $e');
+      notice('Not sent, the PC did not answer');
       notifyListeners();
     }
   }
@@ -753,7 +781,7 @@ class AppState extends ChangeNotifier {
     try {
       setAi(await api.sessionAction(action, id: id, title: title));
     } catch (e) {
-      notice('Action failed: $e');
+      notice('The PC did not answer');
     }
   }
 
@@ -761,7 +789,17 @@ class AppState extends ChangeNotifier {
     try {
       setAi(await api.updateConfig(patch));
     } catch (e) {
-      notice('Setting not saved: $e');
+      notice('Not saved, the PC did not answer');
+    }
+  }
+
+  Future<void> goToWorkspace(int number) async {
+    activeWorkspace = number;
+    notifyListeners();
+    try {
+      await api.desktopAction('workspace_$number');
+    } catch (_) {
+      notice('The PC did not answer');
     }
   }
 
@@ -777,7 +815,7 @@ class AppState extends ChangeNotifier {
       macros = await api.saveMacro(macro);
       notifyListeners();
     } catch (e) {
-      notice('Macro not saved: $e');
+      notice('Not saved, the PC did not answer');
     }
   }
 

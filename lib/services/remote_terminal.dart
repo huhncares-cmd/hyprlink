@@ -49,12 +49,12 @@ class RemoteTerminal extends ChangeNotifier {
   String error = '';
 
   String get status => exited
-      ? 'Shell exited'
+      ? 'The shell has ended. Start a new one with the arrow above.'
       : connected
-          ? 'Connected · live'
+          ? 'Connected'
           : connecting
-              ? 'Connecting…'
-              : (error.isNotEmpty ? error : 'Disconnected');
+              ? 'Connecting'
+              : (error.isNotEmpty ? error : 'Not connected');
 
   /// Opens (or re-attaches to) the shell and starts streaming. Safe to call repeatedly.
   Future<void> connect() async {
@@ -71,7 +71,7 @@ class RemoteTerminal extends ChangeNotifier {
         return;
       }
       if (res['ok'] != true) {
-        error = (res['error'] ?? 'Terminal unavailable').toString();
+        error = (res['error'] ?? 'The terminal is not available').toString();
         return;
       }
       final id = res['id'].toString();
@@ -84,7 +84,7 @@ class RemoteTerminal extends ChangeNotifier {
       exited = false;
       _listen();
     } catch (e) {
-      error = 'Desktop unreachable';
+      error = 'The PC does not answer';
       _scheduleRetry();
     } finally {
       connecting = false;
@@ -102,7 +102,7 @@ class RemoteTerminal extends ChangeNotifier {
           _offset = (ev['o'] as num).toInt();
         } else if (ev['exit'] != null) {
           exited = true;
-          terminal.write('\r\n\x1b[2m[Shell exited — tap Restart to open a new session]\x1b[0m\r\n');
+          terminal.write('\r\n\x1b[2m[The shell has ended]\x1b[0m\r\n');
         } else if (ev['error'] == 403 || ev['error'] == 401) {
           _wanted = false;
           onVaultLost();

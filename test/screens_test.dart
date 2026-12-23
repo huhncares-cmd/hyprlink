@@ -1,0 +1,230 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hyprlink/main.dart';
+import 'package:hyprlink/screens/home_screen.dart';
+import 'package:hyprlink/screens/login_screen.dart';
+import 'package:hyprlink/theme/hypr_theme.dart';
+
+import 'support/demo_pc.dart';
+
+// Opens every page of the real app against [DemoPc]: nothing may throw or run out of its box.
+// With OUT=<folder> it also writes the pictures for the README and the stores:
+//   OUT=/tmp/shots flutter test test/screens_test.dart
+//   ONLY=files   only scenes with this in their name
+//   LIGHT=1      light colours
+//   SCREEN, COVER  pictures for the screen of the PC and the album
+final _out = Platform.environment['OUT'] ?? '';
+final _only = Platform.environment['ONLY'] ?? '';
+final _light = Platform.environment['LIGHT'] == '1';
+const _ratio = 2.625;
+
+void main() {
+  late DemoPc pc;
+
+  setUpAll(() async {
+    Future<void> font(String family, String path) async {
+      final bytes = File(path).readAsBytesSync();
+      await (FontLoader(family)..addFont(Future.value(ByteData.sublistView(bytes)))).load();
+    }
+
+    await font(HyprTheme.font, 'assets/fonts/GoogleSansFlex.ttf');
+    await font(HyprTheme.monoFont, 'assets/fonts/JetBrainsMonoNerdFontMono-Regular.ttf');
+    final sdk = Platform.environment['FLUTTER_ROOT'] ?? '';
+    final icons = '$sdk/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf';
+    if (File(icons).existsSync()) await font('MaterialIcons', icons);
+  });
+
+  Future<Uint8List> picture(String env, Color a, Color b) async {
+    final path = Platform.environment[env] ?? '';
+    if (path.isNotEmpty) return File(path).readAsBytesSync();
+    final rec = ui.PictureRecorder();
+    Canvas(rec).drawRect(const Rect.fromLTWH(0, 0, 192, 108), Paint()..shader = ui.Gradient.linear(Offset.zero, const Offset(192, 108), [a, b]));
+    final img = await rec.endRecording().toImage(192, 108);
+    return (await img.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List();
+  }
+
+  void shot(String name, Future<void> Function(WidgetTester tester) steps, {bool login = false}) {
+    if (_only.isNotEmpty && !name.contains(_only)) return;
+    testWidgets(name, (tester) async {
+      tester.view.physicalSize = const Size(1080, 2410);
+      tester.view.devicePixelRatio = _ratio;
+      tester.view.padding = const FakeViewPadding(top: 100, bottom: 40);
+      addTearDown(tester.view.reset);
+      debugDisableShadows = false;
+      for (final c in const ['files', 'media', 'vault', 'store']) {
+        final channel = MethodChannel('dev.matjeschk.hyprlink/$c');
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async => switch (call.method) {
+              'notificationMirrorStatus' => {'permission': true, 'enabled': true},
+              'getAppInfo' => {'version_name': '3.0.0', 'version_code': 12, 'device_model': 'Fairphone 5', 'android_release': '15', 'android_sdk': 35},
+              'status' => {'available': true, 'paired': true, 'hasDeviceKey': true, 'hasVaultKey': true, 'deviceKeyHw': 'strongbox', 'vaultKeyHw': 'strongbox'},
+              'createKeyPairSet' => {'device_public_key': 'a', 'vault_public_key': 'b'},
+              _ => null,
+            });
+        addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+      }
+      HyprTheme.paletteNotifier.value = HyprPalette(isDark: !_light);
+      final (screen, cover) = (await tester.runAsync(() async => (await picture('SCREEN', Colors.indigo, Colors.teal), await picture('COVER', Colors.pink, Colors.orange))))!;
+      pc = DemoPc(screen: screen, cover: cover);
+      final frame = GlobalKey();
+      await tester.pumpWidget(RepaintBoundary(
+        key: frame,
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: HyprTheme.buildTheme(HyprTheme.paletteNotifier.value),
+          builder: (context, child) => AnnotatedRegion(value: systemBars(!_light), child: child!),
+          home: login ? LoginScreen(api: pc, onAuthenticated: () {}, autoScan: false) : HomeScreen(api: pc, onLogout: () {}),
+        ),
+      ));
+      await _settle(tester);
+      await steps(tester);
+      await tester.pump(const Duration(seconds: 2));
+      await _settle(tester);
+      if (_out.isNotEmpty) {
+        await tester.runAsync(() async {
+          final img = await (frame.currentContext!.findRenderObject()! as RenderRepaintBoundary).toImage(pixelRatio: _ratio);
+          final png = await img.toByteData(format: ui.ImageByteFormat.png);
+          File('$_out/$name.png').writeAsBytesSync(png!.buffer.asUint8List());
+        });
+      }
+      debugDisableShadows = true;
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 6));
+    });
+  }
+
+  Future<void> go(WidgetTester t, String tab) async {
+    await t.tap(find.text(tab).last);
+    await _settle(t);
+  }
+
+  shot('control', (t) async {});
+  shot('control-sheet', (t) async => t.tap(find.text('Keyboard')));
+  shot('control-macros', (t) async => t.tap(find.text('Macros')));
+  shot('control-spaces', (t) async => t.tap(find.text('Spaces')));
+  shot('control-sound', (t) async => t.tap(find.text('Sound')));
+  shot('control-settings', (t) async => t.tap(find.byTooltip('Trackpad and keyboard settings')));
+  shot('offline', (t) async {
+    pc.away = true;
+    await t.pump(const Duration(seconds: 5));
+  });
+  shot('assistant-off', (t) async {
+    await go(t, 'Assistant');
+    final caps = Map<String, dynamic>.from(DemoPc.status['capabilities'] as Map);
+    caps
+      ..['ai'] = false
+      ..['modules'] = {...caps['modules'] as Map, 'ai': false};
+    pc.responses['/api/v1/status'] = {...DemoPc.status, 'capabilities': caps};
+    pc.responses['/api/v1/live'] = {...DemoPc.live, 'capabilities': caps};
+    await t.pump(const Duration(seconds: 5));
+    await _settle(t);
+    expect(find.text('Assistant'), findsNothing);
+    expect(find.text('Files'), findsWidgets);
+  });
+  shot('files', (t) => go(t, 'Files'));
+  shot('pc', (t) => go(t, 'PC'));
+  shot('terminal', (t) async {
+    await go(t, 'PC');
+    await t.tap(find.text('Terminal'));
+    await _settle(t);
+    pc.streams.last.add({'d': base64Encode(utf8.encode(_shell.replaceAll('\n', '\r\n'))), 'o': _shell.length});
+  });
+  shot('windows', (t) async {
+    await go(t, 'PC');
+    await t.tap(find.text('Windows'));
+  });
+  shot('window-menu', (t) async {
+    await go(t, 'PC');
+    await t.tap(find.text('Windows'));
+    await _settle(t);
+    await t.tap(find.byTooltip('More').first);
+  });
+  shot('system', (t) async {
+    await go(t, 'PC');
+    await t.tap(find.text('System'));
+  });
+  shot('assistant', (t) async {
+    await t.pump(const Duration(seconds: 3));
+    await go(t, 'Assistant');
+  });
+  shot('assistant-new', (t) async {
+    pc.responses['/api/v1/status'] = {...DemoPc.status, 'history': const [], 'session': const {'id': 's9', 'title': 'New chat'}};
+    pc.responses['/api/v1/live'] = {'ok': true, '_status': 200, 'busy': false};
+    await t.pump(const Duration(seconds: 3));
+    await go(t, 'Assistant');
+  });
+  shot('chats', (t) async {
+    await go(t, 'Assistant');
+    await t.tap(find.text('Disk is full').first);
+  });
+  shot('models', (t) async {
+    await go(t, 'Assistant');
+    await t.tap(find.text('Disk is full').first);
+    await _settle(t);
+    await t.tap(find.text('Gemini 2.5 Flash').last);
+  });
+  shot('memory', (t) async {
+    await go(t, 'Assistant');
+    await t.tap(find.byTooltip('What it remembers'));
+  });
+  shot('my-pc', (t) async => t.tap(find.text('arch-pc').first));
+  shot('player', (t) async {
+    await go(t, 'PC');
+    await t.tap(find.text('Night Train North').last);
+  });
+  shot('about', (t) async {
+    await t.tap(find.text('arch-pc').first);
+    await _settle(t);
+    await t.tap(find.text('About HyprLink'));
+  });
+  shot('new-macro', (t) async {
+    await t.tap(find.text('Macros').last);
+    await _settle(t);
+    await t.tap(find.byTooltip('Add a macro'));
+  });
+  shot('locked', (t) async {
+    final caps = Map<String, dynamic>.from(DemoPc.status['capabilities'] as Map)..['effective_vault_modules'] = {'files': true, 'clipboard': true};
+    pc.responses['/api/v1/status'] = {...DemoPc.status, 'capabilities': caps};
+    pc.responses['/api/v1/live'] = {...DemoPc.live, 'capabilities': caps};
+    await t.pump(const Duration(seconds: 3));
+    await go(t, 'Files');
+  });
+  shot('live', (t) async {
+    await go(t, 'PC');
+    await t.tap(find.byTooltip('Fullscreen').first);
+    await _settle(t);
+    t.view.physicalSize = const Size(2410, 1080);
+    t.view.padding = FakeViewPadding.zero;
+  });
+  shot('login', (t) async {}, login: true);
+  shot('login-wait', (t) async {
+    await t.tap(find.text('Type the code instead'));
+    await _settle(t);
+    final pin = List.filled(32, 'AB').join();
+    await t.enterText(find.byType(TextField), 'hyprlink://pair?v=2&t=abcdefghijklmnopqrstuvwx&h=arch-pc&fp=$pin&u=https://192.168.1.20:8765');
+    await t.testTextInput.receiveAction(TextInputAction.done);
+  }, login: true);
+}
+
+const _shell = '\x1b[34m~\x1b[0m git -C dotfiles status -s\n'
+    '\x1b[31m M\x1b[0m quickshell/Bar.qml\n'
+    '\x1b[31m??\x1b[0m hypr/monitors.lua\n\n'
+    '\x1b[34m~\x1b[0m df -h /\n'
+    'Size  Used Avail Use%\n436G   73G  361G  17%\n\n'
+    '\x1b[34m~\x1b[0m systemctl --user status hyprlink\n'
+    'hyprlink.service - HyprLink bridge\n  Active: \x1b[32mactive (running)\x1b[0m\n  Memory: 61.2M\n\n'
+    '\x1b[34m~\x1b[0m ';
+
+/// Spinners never stop, so waiting for "settled" would hang: a fixed second is enough here.
+Future<void> _settle(WidgetTester tester) async {
+  for (var i = 0; i < 12; i++) {
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 6)));
+    await tester.pump(const Duration(milliseconds: 90));
+  }
+}

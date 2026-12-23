@@ -7,13 +7,13 @@ import '../services/desktop_media.dart';
 import '../theme/hypr_theme.dart';
 import 'ui.dart';
 
-/// Cover art of the desktop's current track, or a tinted placeholder.
+/// Cover art of the PC's current track, or a note on a plain tile.
 class MediaArt extends StatelessWidget {
   final AppState state;
   final double size;
   final double radius;
 
-  const MediaArt({super.key, required this.state, required this.size, this.radius = 12});
+  const MediaArt({super.key, required this.state, required this.size, this.radius = 16});
 
   @override
   Widget build(BuildContext context) {
@@ -25,22 +25,52 @@ class MediaArt extends StatelessWidget {
         height: size,
         child: art != null
             ? Image.memory(art, fit: BoxFit.cover, gaplessPlayback: true)
-            : DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [HyprTheme.accent.withValues(alpha: 0.45), HyprTheme.accentCyan.withValues(alpha: 0.2)],
-                  ),
-                ),
-                child: Center(child: Icon(Icons.music_note_rounded, size: size * 0.42, color: HyprTheme.textPrimary)),
-              ),
+            : ColoredBox(color: context.c.secondaryContainer, child: Icon(Icons.music_note_rounded, size: size * 0.45, color: context.c.onSecondaryContainer)),
       ),
     );
   }
 }
 
-/// Rebuilds once per second while something plays, so progress bars move between polls.
+/// Cover, title and the two buttons one needs most; tapping it opens [MediaPlayerSheet].
+class PlayerRow extends StatelessWidget {
+  final AppState state;
+  const PlayerRow({super.key, required this.state});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final m = state.media;
+    final title = (m['title'] ?? '').toString(), artist = (m['artist'] ?? '').toString();
+    final playing = m['playing'] == true;
+    return Press(
+      color: Raised.control(context),
+      radius: BorderRadius.circular(24),
+      onTap: () => MediaPlayerSheet.show(context, state),
+      child: SizedBox(
+        height: 64,
+        child: Row(children: [
+          const Gap(8),
+          MediaArt(state: state, size: 48),
+          const Gap(12),
+          Expanded(
+            child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Txt(title.isEmpty ? 'Nothing is playing' : title, 14.5, w: 550, color: c.onSurface),
+              if (artist.isNotEmpty) Txt(artist, 13, color: c.onSurfaceVariant),
+            ]),
+          ),
+          const Gap(8),
+          if (title.isNotEmpty) ...[
+            RoundButton(playing ? Icons.pause_rounded : Icons.play_arrow_rounded, tip: playing ? 'Pause' : 'Play', size: 44, width: 52, iconSize: 26, bg: c.primary, fg: c.onPrimary, onTap: () => state.controlMedia(action: 'play_pause')),
+            IconAction(Icons.skip_next_rounded, tip: 'Next', onTap: () => state.controlMedia(action: 'next')),
+            const Gap(4),
+          ],
+        ]),
+      ),
+    );
+  }
+}
+
+/// Rebuilds once per second while something plays, so the position moves between polls.
 class _Ticker extends StatefulWidget {
   final AppState state;
   final WidgetBuilder builder;
@@ -71,73 +101,42 @@ class _TickerState extends State<_Ticker> {
   Widget build(BuildContext context) => widget.builder(context);
 }
 
-/// Compact player above the navigation bar; tapping it opens [MediaPlayerSheet].
-class NowPlayingBar extends StatelessWidget {
+/// Volume of the PC; a tap on the speaker mutes.
+class VolumeSlider extends StatefulWidget {
   final AppState state;
-  const NowPlayingBar({super.key, required this.state});
+  const VolumeSlider({super.key, required this.state});
+
+  @override
+  State<VolumeSlider> createState() => _VolumeSliderState();
+}
+
+class _VolumeSliderState extends State<VolumeSlider> {
+  double? _drag;
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: state,
-      builder: (context, _) {
-        if (!state.hasMedia) return const SizedBox.shrink();
-        final m = state.media;
-        final playing = m['playing'] == true;
-        final artist = (m['artist'] ?? '').toString();
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-          child: Material(
-            color: HyprTheme.bgElevated,
-            borderRadius: BorderRadius.circular(18),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: () => MediaPlayerSheet.show(context, state),
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                SizedBox(
-                  height: 60,
-                  child: Row(children: [
-                    const SizedBox(width: 8),
-                    MediaArt(state: state, size: 44, radius: 10),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text((m['title'] ?? '').toString(),
-                            maxLines: 1, overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 13.5, height: 1.2, fontWeight: FontWeight.w600, color: HyprTheme.textPrimary)),
-                        if (artist.isNotEmpty)
-                          Text(artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, height: 1.2, color: HyprTheme.textMuted)),
-                      ]),
-                    ),
-                    SmallIconButton(Icons.skip_next_rounded, onPressed: () => state.controlMedia(action: 'next')),
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: IconButton.filled(
-                        style: IconButton.styleFrom(backgroundColor: HyprTheme.accent, foregroundColor: HyprTheme.bgBase, fixedSize: const Size(40, 40)),
-                        padding: EdgeInsets.zero,
-                        onPressed: () => state.controlMedia(action: 'play_pause'),
-                        icon: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded, size: 22),
-                      ),
-                    ),
-                  ]),
-                ),
-                _Ticker(
-                  state: state,
-                  builder: (_) {
-                    final len = (m['length_sec'] as num?)?.toDouble() ?? 0;
-                    return LinearProgressIndicator(minHeight: 2.5, value: len > 0 ? (state.mediaPosition / len).clamp(0.0, 1.0) : 0);
-                  },
-                ),
-              ]),
-            ),
-          ),
-        );
+    final m = widget.state.media;
+    final muted = m['muted'] == true;
+    final volume = (_drag ?? (m['volume'] as num?)?.toDouble() ?? 0).clamp(0.0, 150.0);
+    return LevelSlider(
+      icon: muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+      name: 'Volume',
+      quiet: muted,
+      onIconTap: () => widget.state.controlMedia(action: 'mute'),
+      value: volume,
+      max: 150,
+      mark: 100,
+      text: (v) => muted ? 'Muted' : '${v.round()}%',
+      onChanged: (v) => setState(() => _drag = v),
+      onChangeEnd: (v) async {
+        await widget.state.controlMedia(volume: v.round());
+        if (mounted) setState(() => _drag = null);
       },
     );
   }
 }
 
-/// Full player: cover, title, seek bar, transport controls, volume and the notification switch.
+/// Full player: cover, title, position, buttons, volume and the notification switch.
 class MediaPlayerSheet extends StatefulWidget {
   final AppState state;
   const MediaPlayerSheet({super.key, required this.state});
@@ -148,12 +147,7 @@ class MediaPlayerSheet extends StatefulWidget {
     if (_open) return;
     _open = true;
     try {
-      await showModalBottomSheet<void>(
-        context: context,
-        isScrollControlled: true,
-        useSafeArea: true,
-        builder: (_) => MediaPlayerSheet(state: state),
-      );
+      await showSheet<void>(context, (_) => MediaPlayerSheet(state: state));
     } finally {
       _open = false;
     }
@@ -165,7 +159,6 @@ class MediaPlayerSheet extends StatefulWidget {
 
 class _MediaPlayerSheetState extends State<MediaPlayerSheet> {
   double? _seekDrag;
-  double? _volumeDrag;
   bool _notify = true;
 
   AppState get s => widget.state;
@@ -180,6 +173,7 @@ class _MediaPlayerSheetState extends State<MediaPlayerSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.c;
     return ListenableBuilder(
       listenable: s,
       builder: (context, _) {
@@ -188,75 +182,40 @@ class _MediaPlayerSheetState extends State<MediaPlayerSheet> {
         final title = (m['title'] ?? '').toString();
         final artist = (m['artist'] ?? '').toString();
         final player = (m['player'] ?? '').toString();
-        final muted = m['muted'] == true;
-        final volume = (_volumeDrag ?? ((m['volume'] as num?)?.toDouble() ?? 0)).clamp(0.0, 150.0);
         final width = MediaQuery.sizeOf(context).width;
 
         return SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+          padding: EdgeInsets.fromLTRB(16, 6, 16, 20 + MediaQuery.viewPaddingOf(context).bottom),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            if (player.isNotEmpty)
-              Container(
-                margin: const EdgeInsets.only(bottom: 16),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                decoration: BoxDecoration(color: HyprTheme.accent.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(20)),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  Icon(Icons.laptop_rounded, size: 14, color: HyprTheme.accent),
-                  const SizedBox(width: 6),
-                  Text('Playing on PC · $player', style: TextStyle(fontSize: 12, height: 1.0, color: HyprTheme.accent, fontWeight: FontWeight.w600)),
-                ]),
-              ),
-            MediaArt(state: s, size: (width - 96).clamp(160.0, 320.0), radius: 22),
-            const SizedBox(height: 22),
-            Text(title.isEmpty ? 'Nothing playing' : title,
-                textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700, color: HyprTheme.textPrimary)),
-            if (artist.isNotEmpty) ...[
-              const SizedBox(height: 4),
-              Text(artist, textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 14, color: HyprTheme.textSecondary)),
-            ],
-            const SizedBox(height: 12),
+            MediaArt(state: s, size: (width - 110).clamp(160.0, 320.0), radius: 32),
+            const Gap(20),
+            Text(title.isEmpty ? 'Nothing is playing' : title,
+                textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: flex(24, w: 600, round: 100, color: c.onSurface)),
+            if (artist.isNotEmpty) ...[const Gap(2), Txt(artist, 16, color: c.onSurfaceVariant)],
+            if (player.isNotEmpty) ...[const Gap(2), Txt('Plays in $player on the PC', 13.5, color: c.onSurfaceVariant)],
+            const Gap(12),
             _Ticker(state: s, builder: (_) => _seekBar(m)),
-            const SizedBox(height: 4),
-            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              IconButton(iconSize: 34, onPressed: () => s.controlMedia(action: 'prev'), icon: Icon(Icons.skip_previous_rounded, color: HyprTheme.textPrimary)),
-              const SizedBox(width: 18),
-              IconButton.filled(
-                style: IconButton.styleFrom(backgroundColor: HyprTheme.accent, foregroundColor: HyprTheme.bgBase, fixedSize: const Size(68, 68)),
-                onPressed: () => s.controlMedia(action: 'play_pause'),
-                icon: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded, size: 36),
+            const Gap(10),
+            Row(children: [
+              Expanded(flex: 3, child: RoundButton(Icons.skip_previous_rounded, tip: 'Previous', size: 68, width: double.infinity, iconSize: 32, onTap: () => s.controlMedia(action: 'prev'))),
+              const Gap(6),
+              Expanded(
+                flex: 5,
+                child: RoundButton(playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                    tip: playing ? 'Pause' : 'Play', size: 68, width: double.infinity, iconSize: 38, bg: c.primary, fg: c.onPrimary, onTap: () => s.controlMedia(action: 'play_pause')),
               ),
-              const SizedBox(width: 18),
-              IconButton(iconSize: 34, onPressed: () => s.controlMedia(action: 'next'), icon: Icon(Icons.skip_next_rounded, color: HyprTheme.textPrimary)),
+              const Gap(6),
+              Expanded(flex: 3, child: RoundButton(Icons.skip_next_rounded, tip: 'Next', size: 68, width: double.infinity, iconSize: 32, onTap: () => s.controlMedia(action: 'next'))),
             ]),
-            const SizedBox(height: 14),
-            LabeledSlider(
-              icon: muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
-              iconColor: muted ? HyprTheme.danger : HyprTheme.accent,
-              onIconTap: () => s.controlMedia(action: 'mute'),
-              value: volume,
-              max: 150,
-              valueLabel: '${volume.round()}%',
-              onChanged: (v) => setState(() => _volumeDrag = v),
-              onChangeEnd: (v) {
-                setState(() => _volumeDrag = null);
-                s.controlMedia(volume: v.round());
-              },
-            ),
-            const SizedBox(height: 4),
-            Container(
-              decoration: BoxDecoration(color: HyprTheme.bgElevated, borderRadius: BorderRadius.circular(14)),
-              child: SwitchListTile(
-                secondary: Icon(Icons.notifications_active_outlined, color: HyprTheme.accent),
-                title: Text('Show media notification', style: TextStyle(fontSize: 13.5, color: HyprTheme.textPrimary)),
-                value: _notify,
-                onChanged: (v) {
-                  setState(() => _notify = v);
-                  DesktopMediaNotification.setEnabled(v);
-                },
-              ),
-            ),
+            const Gap(16),
+            VolumeSlider(state: s),
+            const Gap(12),
+            Group([
+              ToggleRow('Show in the notifications', icon: Icons.notifications_rounded, value: _notify, onChanged: (v) {
+                setState(() => _notify = v);
+                DesktopMediaNotification.setEnabled(v);
+              }),
+            ]),
           ]),
         );
       },
@@ -265,25 +224,23 @@ class _MediaPlayerSheetState extends State<MediaPlayerSheet> {
 
   Widget _seekBar(Map<String, dynamic> m) {
     final len = (m['length_sec'] as num?)?.toDouble() ?? 0;
-    final pos = _seekDrag ?? s.mediaPosition;
-    final style = TextStyle(fontSize: 12, color: HyprTheme.textMuted, fontFeatures: const [FontFeature.tabularFigures()]);
+    if (len <= 0) return const SizedBox.shrink();
+    final pos = (_seekDrag ?? s.mediaPosition).clamp(0.0, len);
+    final style = flex(13.5, w: 500, color: context.c.onSurfaceVariant).copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
     return Column(children: [
       Slider(
-        value: len > 0 ? pos.clamp(0, len) : 0,
-        max: len > 0 ? len : 1,
-        onChanged: len > 0 ? (v) => setState(() => _seekDrag = v) : null,
+        value: pos,
+        max: len,
+        semanticFormatterCallback: formatDuration,
+        onChanged: (v) => setState(() => _seekDrag = v),
         onChangeEnd: (v) {
           setState(() => _seekDrag = null);
           s.controlMedia(position: v);
         },
       ),
       Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        child: Row(children: [
-          Text(formatDuration(pos), style: style),
-          const Spacer(),
-          Text(len > 0 ? formatDuration(len) : '–:––', style: style),
-        ]),
+        padding: const EdgeInsets.symmetric(horizontal: 24),
+        child: Row(children: [Text(formatDuration(pos), style: style), const Spacer(), Text(formatDuration(len), style: style)]),
       ),
     ]);
   }

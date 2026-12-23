@@ -4,20 +4,15 @@ import 'package:flutter/services.dart';
 import '../services/device_key.dart';
 import '../services/hypr_api_client.dart';
 import '../services/native.dart';
-import '../theme/hypr_theme.dart';
 import 'ui.dart';
 
-/// Compact About sheet (accessible from overflow menu / login footer without cluttering main navigation).
+/// Version, how this phone is paired, screenshots, licences.
 class AboutSheet extends StatefulWidget {
   final HyprApiClient? api;
 
   const AboutSheet({super.key, this.api});
 
-  static Future<void> show(BuildContext context, {HyprApiClient? api}) => showModalBottomSheet<void>(
-        context: context,
-        isScrollControlled: true,
-        builder: (_) => AboutSheet(api: api),
-      );
+  static Future<void> show(BuildContext context, {HyprApiClient? api}) => showSheet<void>(context, (_) => AboutSheet(api: api));
 
   @override
   State<AboutSheet> createState() => _AboutSheetState();
@@ -59,11 +54,11 @@ class _AboutSheetState extends State<AboutSheet> {
     final rel = (_info['android_release'] ?? '').toString();
     final sdk = (_info['android_sdk'] ?? '').toString();
     if (rel.isEmpty) return model;
-    return '$model · Android $rel${sdk.isNotEmpty ? ' (API $sdk)' : ''}';
+    return '$model, Android $rel${sdk.isNotEmpty ? ' (API $sdk)' : ''}';
   }
 
   String get _keystoreLabel {
-    if (!_keyStatus.paired) return 'Not paired';
+    if (!_keyStatus.paired) return 'Not paired yet';
     final badge = _keyStatus.securityBadge;
     return badge.isNotEmpty ? badge : 'Android Keystore';
   }
@@ -86,126 +81,41 @@ class _AboutSheetState extends State<AboutSheet> {
       'License: GPL-3.0-or-later',
     ];
     await Clipboard.setData(ClipboardData(text: lines.join('\n')));
-    if (mounted) toast(context, 'Version & diagnostics copied');
+    if (mounted) toast(context, 'Copied');
   }
 
   @override
   Widget build(BuildContext context) {
     final api = widget.api;
     final pin = api?.session.certPin ?? '';
-    final pinShort = pin.length > 23 ? '${pin.substring(0, 23)}…' : pin;
-
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(children: [
-              Container(
-                width: 44,
-                height: 44,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(14),
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [HyprTheme.accent, HyprTheme.accentCyan],
-                  ),
-                ),
-                child: Icon(Icons.link_rounded, size: 24, color: HyprTheme.bgBase),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('HyprLink',
-                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: HyprTheme.textPrimary)),
-                  Text('v$_versionName (build $_versionCode)',
-                      style: TextStyle(fontSize: 12.5, fontFamily: 'JetBrainsMonoNF', color: HyprTheme.accent)),
-                ]),
-              ),
-              IconButton(
-                onPressed: () => Navigator.pop(context),
-                icon: Icon(Icons.close_rounded, color: HyprTheme.textMuted),
-              ),
-            ]),
-            const SizedBox(height: 16),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(
-                color: HyprTheme.bgElevated,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: HyprTheme.borderSubtle),
-              ),
-              child: Column(children: [
-                _row('Auth Protocol', 'v2 · QR + EC P-256'),
-                _row('Keystore', _keystoreLabel),
-                if (api != null && api.hostname.isNotEmpty) _row('Desktop', api.hostname),
-                if (pinShort.isNotEmpty) _row('TLS SHA-256', pinShort, mono: true),
-                _row('Device', _deviceLabel),
-                _row('License', 'GPL-3.0-or-later'),
-                _row('Author', 'Raphael Matjeschk', last: true),
-              ]),
-            ),
-            const SizedBox(height: 10),
-            SwitchListTile(
-              key: const Key('about-allow-screenshots'),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-              dense: true,
-              title: Text('Allow screenshots', style: TextStyle(fontSize: 13.5, color: HyprTheme.textPrimary)),
-              subtitle: Text(
-                _allowScreenshots
-                    ? 'Vault, terminal & live view can be captured by screenshots and screen recordings'
-                    : 'Vault, terminal & live view are hidden from screenshots and recents',
-                style: TextStyle(fontSize: 12, color: HyprTheme.textMuted),
-              ),
-              value: _allowScreenshots,
-              onChanged: _setAllowScreenshots,
-            ),
-            const SizedBox(height: 8),
-            Row(children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: _copyDiagnostics,
-                  icon: const Icon(Icons.copy_rounded, size: 17),
-                  label: const Text('Copy Info'),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: FilledButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('Close'),
-                ),
-              ),
-            ]),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _row(String label, String value, {bool mono = false, bool last = false}) => Padding(
-        padding: EdgeInsets.only(bottom: last ? 0 : 8),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          SizedBox(
-            width: 104,
-            child: Text(label, style: TextStyle(fontSize: 12.5, color: HyprTheme.textMuted)),
-          ),
-          Expanded(
-            child: Text(
-              value,
-              textAlign: TextAlign.right,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: mono ? 11.5 : 12.5,
-                fontFamily: mono ? 'JetBrainsMonoNF' : null,
-                color: HyprTheme.textPrimary,
-              ),
-            ),
+    return SheetBody(
+      title: 'HyprLink',
+      sub: 'Version $_versionName, build $_versionCode',
+      trailing: [IconAction(Icons.copy_rounded, tip: 'Copy this for a bug report', onTap: _copyDiagnostics)],
+      children: [
+        Group([
+          if (api != null && api.hostname.isNotEmpty) GroupRow(api.hostname, sub: 'Paired PC', icon: Icons.computer_rounded),
+          GroupRow(_deviceLabel, sub: 'This phone', icon: Icons.smartphone_rounded),
+          GroupRow('Keys', sub: _keystoreLabel, icon: Icons.key_rounded),
+          if (pin.isNotEmpty) GroupRow('Certificate', sub: pin, subLines: 3, icon: Icons.verified_user_rounded),
+        ]),
+        const Gap(10),
+        Group([
+          ToggleRow(
+            'Allow screenshots',
+            key: const Key('about-allow-screenshots'),
+            sub: _allowScreenshots ? 'Everything can be captured, also the terminal' : 'Terminal, live view and locked parts stay hidden',
+            icon: Icons.screenshot_rounded,
+            value: _allowScreenshots,
+            onChanged: _setAllowScreenshots,
           ),
         ]),
-      );
+        const Gap(10),
+        Group([
+          const GroupRow('Raphael Matjeschk', sub: 'Made by', icon: Icons.person_rounded),
+          GroupRow('Licences', sub: 'Free software, GPL-3.0-or-later', icon: Icons.description_rounded, chevron: true, onTap: () => showLicensePage(context: context, applicationName: 'HyprLink', applicationVersion: _versionName)),
+        ]),
+      ],
+    );
+  }
 }

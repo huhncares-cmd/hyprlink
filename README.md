@@ -22,28 +22,36 @@ Direct LAN bridge between your Android phone and your Hyprland Linux desktop. No
 
 <table>
   <tr>
-    <td width="20%" align="center">
-      <img src="assets/screenshots/phone-control.png" alt="HyprLink Control tab with Trackpad, Keyboard and Now Playing">
-      <p><sub>Control · Trackpad &amp; Now Playing</sub></p>
+    <td width="33%" align="center">
+      <img src="assets/screenshots/phone-control.png" alt="Control page: the trackpad fills the page, four panels at the bottom">
+      <p><sub>Control</sub></p>
     </td>
-    <td width="20%" align="center">
-      <img src="assets/screenshots/phone-macropad.png" alt="HyprLink context-aware Macro Pad, Workspaces and Desktop sliders">
-      <p><sub>Macro Pad · Workspaces &amp; Volume</sub></p>
+    <td width="33%" align="center">
+      <img src="assets/screenshots/phone-sheet.png" alt="Control page with the keyboard panel open">
+      <p><sub>Keys, macros, workspaces</sub></p>
     </td>
-    <td width="20%" align="center">
-      <img src="assets/screenshots/phone-files.png" alt="HyprLink Files tab with Clipboard sync and File browser">
-      <p><sub>Files · Clipboard &amp; File Transfer</sub></p>
+    <td width="33%" align="center">
+      <img src="assets/screenshots/phone-files.png" alt="Files page with the PC clipboard and the home folder">
+      <p><sub>Clipboard and files</sub></p>
     </td>
-    <td width="20%" align="center">
-      <img src="assets/screenshots/phone-pc.png" alt="HyprLink PC tab with live PTY Terminal and Quick Actions">
-      <p><sub>PC · Live Terminal &amp; Quick Actions</sub></p>
+  </tr>
+  <tr>
+    <td width="33%" align="center">
+      <img src="assets/screenshots/phone-pc.png" alt="PC page with a picture of the screen and quick actions">
+      <p><sub>Screen and quick actions</sub></p>
     </td>
-    <td width="20%" align="center">
-      <img src="assets/screenshots/phone-assistant.png" alt="HyprLink Assistant tab with AI chat and desktop context toggles">
-      <p><sub>Assistant · AI Chat &amp; Desktop Context</sub></p>
+    <td width="33%" align="center">
+      <img src="assets/screenshots/phone-terminal.png" alt="Terminal of the PC on the phone">
+      <p><sub>Terminal</sub></p>
+    </td>
+    <td width="33%" align="center">
+      <img src="assets/screenshots/phone-assistant.png" alt="Assistant page asking before it runs a command">
+      <p><sub>Assistant</sub></p>
     </td>
   </tr>
 </table>
+
+The app takes its colours from the wallpaper of the PC, dark or light. All pictures show an invented PC (`scripts/screenshots.sh`).
 
 <table>
   <tr>
@@ -77,10 +85,10 @@ sequenceDiagram
 
 | Tab / Module | Capabilities |
 |---|---|
-| **Control** | Trackpad (tap, double-tap, drag, scroll strip), keyboard input, media & PipeWire volume controls, display brightness, workspace switcher, and context-aware **Macro Pad** (auto-switches between Code, Browser, Slides, Terminal, Media + custom macros) |
+| **Control** | Trackpad on the whole page (tap, double-tap, hold for a right click, scroll strip). The bar below it opens one of four panels with a tap: keyboard input, context-aware **Macro Pad** (auto-switches between Code, Browser, Slides, Terminal, Media + custom macros), workspaces 1 to 10, and sound with PipeWire volume, display brightness and player |
 | **Live Screen & Audio** | Low-latency MJPEG desktop stream with direct touch-to-click/drag, multi-monitor picker, and live PipeWire desktop audio playback |
 | **Files & Clipboard** | Bidirectional live text clipboard sync (including background PC → Phone sync), toggleable image/file clipboard auto-sync, clipboard history, Android Share Sheet → `~/Downloads/HyprLink`, and scoped desktop file browser with direct open-on-phone |
-| **PC (Terminal & Windows)** | Interactive login shell (`xterm` + PTY) surviving disconnects, Hyprland window focus/move/close, process monitor, and 1-tap `scrcpy` phone screen mirroring on PC |
+| **PC (Terminal & Windows)** | Picture of the PC screen, quick actions, interactive login shell (`xterm` + PTY) surviving disconnects, Hyprland window focus/move/close, process monitor, and 1-tap `scrcpy` phone screen mirroring on PC |
 | **Background Services** | Native Android lock-screen media controls mirroring desktop MPRIS playback, plus phone notification mirroring with direct replies, quick actions, and automatic 2FA OTP extraction |
 | **Assistant Tab** | Built into [`hyprlink-desktop`](https://github.com/huhncares-cmd/hyprlink-desktop) (disabled by default until enabled in Settings); also shares live sessions with the docked sidebar in [`hyprlink-shell`](https://github.com/huhncares-cmd/hyprlink-shell) |
 
@@ -117,7 +125,7 @@ flutter pub get
 flutter build apk --release
 ```
 
-Install the resulting APK (`build/app/outputs/flutter-apk/app-release.apk`) on your phone, open **HyprLink** on your PC (`hyprlink gui`), click **Pair Phone**, and scan the single-use QR code in the Android app.
+Install the resulting APK (`build/app/outputs/flutter-apk/app-release.apk`) on your phone, open **HyprLink** on your PC (`hyprlink gui`), click **Show QR code**, and scan the single-use QR code in the Android app.
 
 ## Android permissions
 
@@ -153,4 +161,4 @@ This project was developed with the help of AI assistants: **Claude** (Anthropic
 ## License
 
 - Application source code: [GNU General Public License v3.0 or later (GPL-3.0-or-later)](LICENSE)
-- Bundled terminal font (`JetBrains Mono Nerd Font Mono`): [SIL Open Font License 1.1](assets/fonts/OFL.txt)
+- Bundled fonts: Google Sans Flex ([SIL Open Font License 1.1](assets/fonts/GoogleSansFlex-OFL.txt)) and JetBrains Mono Nerd Font Mono ([SIL Open Font License 1.1](assets/fonts/JetBrainsMono-OFL.txt)). Material Icons come with Flutter (Apache License 2.0).

@@ -7,44 +7,40 @@ import '../services/hypr_api_client.dart';
 import '../theme/hypr_theme.dart';
 import 'ui.dart';
 
-/// Shows a dialog to rename a chat session; returns true if the new title was saved.
+/// The model that answers; opens the list of all models.
+Widget modelRow(BuildContext context, AppState s) => GroupRow(
+      s.ai.model.isEmpty ? 'Choose a model' : s.ai.modelLabel,
+      sub: AppState.providerLabel(s.ai.provider),
+      icon: Icons.tune_rounded,
+      chevron: true,
+      onTap: () => ModelsSheet.show(context, s),
+    );
+
+/// Asks for a new chat title; returns true if it was saved.
 Future<bool> showRenameSessionDialog(BuildContext context, AppState state, String id, String current) async {
   final ctrl = TextEditingController(text: current)
     ..selection = TextSelection(baseOffset: 0, extentOffset: current.length);
-  final title = await showDialog<String>(
-    context: context,
-    builder: (ctx) => AlertDialog(
-      title: const Text('Rename chat'),
-      content: TextField(
-        controller: ctrl,
-        autofocus: true,
-        maxLength: 80,
-        decoration: const InputDecoration(hintText: 'Title'),
-        onSubmitted: (v) => Navigator.pop(ctx, v),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-        FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text), child: const Text('Save')),
-      ],
-    ),
+  final title = await showSheet<String>(
+    context,
+    (ctx) => SheetBody(title: 'Rename the chat', children: [
+      Field(controller: ctrl, hint: 'Title', autofocus: true, maxLength: 80, onSubmitted: (v) => Navigator.pop(ctx, v)),
+      const Gap(16),
+      Pill.main('Save', height: 54, size: 16, onTap: () => Navigator.pop(ctx, ctrl.text)),
+    ]),
   );
-  ctrl.dispose();
+  WidgetsBinding.instance.addPostFrameCallback((_) => ctrl.dispose());
   final trimmed = title?.trim() ?? '';
   if (trimmed.isEmpty || trimmed == current) return false;
   await state.sessionAction('rename', id: id, title: trimmed);
   return true;
 }
 
-/// Bottom sheet to search, switch, rename, and delete AI chat sessions.
+/// All chats: search, switch, rename, delete, and the model that answers.
 class SessionsSheet extends StatefulWidget {
   final AppState state;
   const SessionsSheet({super.key, required this.state});
 
-  static Future<void> show(BuildContext context, AppState state) => showModalBottomSheet<void>(
-        context: context,
-        isScrollControlled: true,
-        builder: (_) => SessionsSheet(state: state),
-      );
+  static Future<void> show(BuildContext context, AppState state) => showSheet<void>(context, (_) => SessionsSheet(state: state));
 
   @override
   State<SessionsSheet> createState() => _SessionsSheetState();
@@ -79,67 +75,56 @@ class _SessionsSheetState extends State<SessionsSheet> {
   @override
   Widget build(BuildContext context) {
     final items = _query.isEmpty ? _s.ai.sessions : _results;
-    return SizedBox(
-      height: MediaQuery.sizeOf(context).height * 0.7,
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(16, 0, 16, MediaQuery.viewInsetsOf(context).bottom + 12),
-        child: Column(children: [
-          TextField(
-            decoration: const InputDecoration(hintText: 'Search chats', prefixIcon: Icon(Icons.search_rounded, size: 20)),
-            onChanged: _onSearchChanged,
-          ),
-          const SizedBox(height: 8),
-          Expanded(
-            child: items.isEmpty
-                ? Hint(_query.isEmpty ? 'No chats yet' : 'No matches')
-                : ListView(children: [
-                    for (final c in items)
-                      ListTile(
-                        selected: c.id == _s.ai.sessionId,
-                        selectedTileColor: HyprTheme.bgElevated,
-                        title: Text(c.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-                        subtitle: (c.match.isNotEmpty || c.preview.isNotEmpty)
-                            ? Text(
-                                c.match.isNotEmpty ? c.match : c.preview,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(fontSize: 12, color: HyprTheme.textMuted),
-                              )
-                            : null,
-                        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                          SmallIconButton(Icons.edit_outlined, tooltip: 'Rename', onPressed: () async {
-                            if (!await showRenameSessionDialog(context, _s, c.id, c.title)) return;
-                            final found = _query.isEmpty ? <ChatSessionInfo>[] : await _s.api.searchSessions(_query);
-                            if (mounted) setState(() => _results = found);
-                          }),
-                          SmallIconButton(Icons.delete_outline_rounded, tooltip: 'Delete', onPressed: () async {
-                            await _s.sessionAction('delete', id: c.id);
-                            if (mounted) setState(() => _results = _results.where((e) => e.id != c.id).toList());
-                          }),
-                        ]),
-                        onTap: () {
-                          Navigator.pop(context);
-                          if (c.id != _s.ai.sessionId) _s.sessionAction('switch', id: c.id);
-                        },
-                      ),
-                  ]),
-          ),
+    return SheetBody(title: 'Chats', children: [
+      Field(hint: 'Search', icon: Icons.search_rounded, onChanged: _onSearchChanged),
+      const Gap(12),
+      if (items.isEmpty) Hint(_query.isEmpty ? 'No chats yet' : 'Nothing found'),
+      if (items.isNotEmpty)
+        Group([
+          for (final chat in items)
+            GroupRow(
+              chat.title,
+              sub: chat.match.isNotEmpty ? chat.match : chat.preview,
+              selected: chat.id == _s.ai.sessionId,
+              trailing: PopupMenuButton<String>(
+                tooltip: 'More',
+                icon: Icon(Icons.more_horiz_rounded, color: context.c.onSurfaceVariant),
+                onSelected: (a) => a == 'rename' ? _rename(chat) : _delete(chat),
+                itemBuilder: (_) => [
+                  menuItem(context, 'rename', 'Rename', icon: Icons.edit_rounded),
+                  menuItem(context, 'delete', 'Delete', icon: Icons.delete_outline_rounded, danger: true),
+                ],
+              ),
+              onTap: () {
+                Navigator.pop(context);
+                if (chat.id != _s.ai.sessionId) _s.sessionAction('switch', id: chat.id);
+              },
+            ),
         ]),
-      ),
-    );
+      const Heading('Answers come from'),
+      ListenableBuilder(listenable: _s, builder: (context, _) => Group([modelRow(context, _s)])),
+    ]);
+  }
+
+  Future<void> _rename(ChatSessionInfo chat) async {
+    if (!await showRenameSessionDialog(context, _s, chat.id, chat.title)) return;
+    final found = _query.isEmpty ? <ChatSessionInfo>[] : await _s.api.searchSessions(_query);
+    if (mounted) setState(() => _results = found);
+  }
+
+  Future<void> _delete(ChatSessionInfo chat) async {
+    if (!await confirm(context, title: 'Delete this chat?', text: chat.title, action: 'Delete')) return;
+    await _s.sessionAction('delete', id: chat.id);
+    if (mounted) setState(() => _results = _results.where((e) => e.id != chat.id).toList());
   }
 }
 
-/// Bottom sheet to pick the active AI provider & model or refresh models from the desktop.
+/// Provider and model; the list comes from the PC.
 class ModelsSheet extends StatefulWidget {
   final AppState state;
   const ModelsSheet({super.key, required this.state});
 
-  static Future<void> show(BuildContext context, AppState state) => showModalBottomSheet<void>(
-        context: context,
-        isScrollControlled: true,
-        builder: (_) => ModelsSheet(state: state),
-      );
+  static Future<void> show(BuildContext context, AppState state) => showSheet<void>(context, (_) => ModelsSheet(state: state));
 
   @override
   State<ModelsSheet> createState() => _ModelsSheetState();
@@ -162,88 +147,48 @@ class _ModelsSheetState extends State<ModelsSheet> {
   @override
   Widget build(BuildContext context) {
     final models = _s.ai.modelsFor(_provider);
-    return SizedBox(
-      height: MediaQuery.sizeOf(context).height * 0.65,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Row(children: [
-            Expanded(
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(children: [
-                  for (final p in HyprTheme.providerLabels.entries)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: ChoiceChip(
-                        label: Text(p.value),
-                        labelStyle: TextStyle(
-                          fontWeight: _provider == p.key ? FontWeight.w700 : FontWeight.w500,
-                          color: _provider == p.key ? HyprTheme.textPrimary : HyprTheme.textSecondary,
-                        ),
-                        selected: _provider == p.key,
-                        showCheckmark: false,
-                        color: WidgetStateProperty.resolveWith(
-                          (st) => st.contains(WidgetState.selected) ? HyprTheme.accent.withValues(alpha: 0.32) : HyprTheme.bgElevated,
-                        ),
-                        side: BorderSide(color: _provider == p.key ? HyprTheme.accent : Colors.transparent),
-                        onSelected: (_) => setState(() => _provider = p.key),
-                      ),
-                    ),
-                ]),
+    const providers = HyprTheme.providerLabels;
+    return SheetBody(
+      title: 'Model',
+      trailing: [
+        if (_syncing)
+          const Padding(padding: EdgeInsets.all(14), child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.4)))
+        else
+          IconAction(Icons.sync_rounded, tip: 'Load the list again', onTap: _sync),
+      ],
+      children: [
+        Segments(
+          [for (final p in providers.values) (null, p.replaceFirst(' API', ''))],
+          selected: providers.keys.toList().indexOf(_provider),
+          size: 14,
+          onTap: (i) => setState(() => _provider = providers.keys.elementAt(i)),
+        ),
+        const Gap(12),
+        if (models.isEmpty) const Hint('No models here. Set this provider up in HyprLink on the PC.'),
+        if (models.isNotEmpty)
+          Group([
+            for (final m in models)
+              GroupRow(
+                m['label'] ?? m['id']!,
+                sub: m['label'] != m['id'] ? m['id'] : null,
+                selected: _provider == _s.ai.provider && m['id'] == _s.ai.model,
+                onTap: () {
+                  Navigator.pop(context);
+                  _s.updateConfig({'provider': _provider, 'model': m['id']});
+                },
               ),
-            ),
-            IconButton(
-              onPressed: _syncing ? null : _sync,
-              icon: Icon(Icons.sync_rounded, color: HyprTheme.textSecondary),
-            ),
           ]),
-          const SizedBox(height: 6),
-          Expanded(
-            child: ListView(children: [
-              for (final m in models)
-                ListTile(
-                  selected: _provider == _s.ai.provider && m['id'] == _s.ai.model,
-                  selectedTileColor: HyprTheme.accent.withValues(alpha: 0.18),
-                  selectedColor: HyprTheme.textPrimary,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    side: BorderSide(
-                      color: _provider == _s.ai.provider && m['id'] == _s.ai.model
-                          ? HyprTheme.accent.withValues(alpha: 0.6)
-                          : Colors.transparent,
-                    ),
-                  ),
-                  title: Text(m['label'] ?? m['id']!, style: const TextStyle(fontWeight: FontWeight.w600)),
-                  subtitle: m['label'] != m['id']
-                      ? Text(m['id']!, style: TextStyle(fontSize: 12, color: HyprTheme.textSecondary))
-                      : null,
-                  trailing: _provider == _s.ai.provider && m['id'] == _s.ai.model
-                      ? Icon(Icons.radio_button_checked_rounded, color: HyprTheme.accent)
-                      : null,
-                  onTap: () {
-                    Navigator.pop(context);
-                    _s.updateConfig({'provider': _provider, 'model': m['id']});
-                  },
-                ),
-            ]),
-          ),
-        ]),
-      ),
+      ],
     );
   }
 }
 
-/// Bottom sheet to view, create, and delete Markdown memory notes in ~/ai-memory.
+/// Notes in ~/ai-memory that the assistant always knows: read, add, delete.
 class MemorySheet extends StatefulWidget {
   final AppState state;
   const MemorySheet({super.key, required this.state});
 
-  static Future<void> show(BuildContext context, AppState state) => showModalBottomSheet<void>(
-        context: context,
-        isScrollControlled: true,
-        builder: (_) => MemorySheet(state: state),
-      );
+  static Future<void> show(BuildContext context, AppState state) => showSheet<void>(context, (_) => MemorySheet(state: state));
 
   @override
   State<MemorySheet> createState() => _MemorySheetState();
@@ -281,8 +226,8 @@ class _MemorySheetState extends State<MemorySheet> {
       toast(
         context,
         res['requires_vault'] == true
-            ? 'Unlock the Vault to edit memory notes'
-            : (res['error'] ?? 'Memory update failed').toString(),
+            ? 'Unlock first to change the notes'
+            : (res['error'] ?? 'Not saved').toString(),
       );
     }
     return false;
@@ -299,39 +244,29 @@ class _MemorySheetState extends State<MemorySheet> {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: MediaQuery.sizeOf(context).height * 0.75,
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(16, 0, 16, MediaQuery.viewInsetsOf(context).bottom + 12),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('Notes in ~/ai-memory that the assistant always remembers.',
-              style: TextStyle(fontSize: 13, color: HyprTheme.textMuted)),
-          const SizedBox(height: 10),
-          Expanded(
-            child: ListView(children: [
-              for (final m in _memories)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text((m['title'] ?? m['filename']).toString()),
-                  subtitle: Text(
-                    (m['content'] ?? '').toString(),
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12, color: HyprTheme.textMuted),
-                  ),
-                  trailing: SmallIconButton(Icons.delete_outline_rounded, onPressed: () async {
-                    if (_accepted(await _s.api.deleteMemory((m['filename'] ?? '').toString()))) await _load();
-                  }),
-                ),
-            ]),
-          ),
-          TextField(controller: _title, decoration: const InputDecoration(hintText: 'Topic')),
-          const SizedBox(height: 6),
-          TextField(controller: _body, minLines: 1, maxLines: 4, decoration: const InputDecoration(hintText: 'Content (Markdown)')),
-          const SizedBox(height: 8),
-          FilledButton(onPressed: _save, child: const Text('Save')),
+    return SheetBody(title: 'What it remembers', sub: 'Notes in ~/ai-memory on the PC', children: [
+      if (_memories.isEmpty) const Hint('Nothing yet. Add what the assistant should always know.'),
+      if (_memories.isNotEmpty)
+        Group([
+          for (final m in _memories)
+            GroupRow(
+              (m['title'] ?? m['filename']).toString(),
+              sub: (m['content'] ?? '').toString().trim(),
+              subLines: 3,
+              trailing: IconAction(Icons.delete_outline_rounded, tip: 'Delete', onTap: () => _delete(m)),
+            ),
         ]),
-      ),
-    );
+      const Heading('Add a note'),
+      Field(controller: _title, hint: 'Topic', action: TextInputAction.next),
+      const Gap(8),
+      Field(controller: _body, hint: 'What it should know', maxLines: 5),
+      const Gap(12),
+      Pill.main('Save', height: 54, size: 16, onTap: _save),
+    ]);
+  }
+
+  Future<void> _delete(Map<String, dynamic> m) async {
+    if (!await confirm(context, title: 'Delete this note?', text: (m['title'] ?? m['filename']).toString(), action: 'Delete')) return;
+    if (_accepted(await _s.api.deleteMemory((m['filename'] ?? '').toString()))) await _load();
   }
 }

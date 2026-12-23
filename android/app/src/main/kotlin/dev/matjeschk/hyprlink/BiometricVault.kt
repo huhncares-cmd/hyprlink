@@ -219,8 +219,8 @@ class BiometricVault(private val activity: Activity) : MethodChannel.MethodCallH
             }
         }
         val prompt = BiometricPrompt.Builder(activity)
-            .setTitle("Unlock Vault")
-            .setSubtitle("HyprLink · Authorize protected desktop access")
+            .setTitle("Unlock your PC")
+            .setSubtitle("Opens what HyprLink keeps locked")
             .setAllowedAuthenticators(AUTHENTICATORS)
             .build()
         prompt.authenticate(

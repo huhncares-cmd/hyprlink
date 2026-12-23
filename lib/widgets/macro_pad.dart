@@ -1,30 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../services/app_state.dart';
 import '../theme/hypr_theme.dart';
 import 'ui.dart';
 
-class _MacroButton {
-  final String label;
-  final IconData icon;
-  final Color? tint;
-  final VoidCallback onTap;
-  final VoidCallback? onLongPress;
-
-  const _MacroButton({
-    required this.label,
-    required this.icon,
-    this.tint,
-    required this.onTap,
-    this.onLongPress,
-  });
-}
-
-/// Context-aware Macro Pad that adapts automatically to the focused
-/// Hyprland window (Code, Browser, Presentation, Terminal, Media) and supports custom macros.
+/// Shortcuts for the window that has the focus on the PC, plus the user's own macros.
 class MacroPadSection extends StatefulWidget {
   final AppState state;
   const MacroPadSection({super.key, required this.state});
@@ -87,7 +69,7 @@ class _MacroPadSectionState extends State<MacroPadSection> {
   }
 
   void _sendKey(String key, [List<String> mods = const []]) {
-    HapticFeedback.selectionClick();
+    tick();
     s.api.sendKeyboard(key: key, mods: mods);
   }
 
@@ -111,74 +93,68 @@ class _MacroPadSectionState extends State<MacroPadSection> {
     });
   }
 
-  String _fmtDuration(int secs) {
-    final m = (secs ~/ 60).toString().padLeft(2, '0');
-    final r = (secs % 60).toString().padLeft(2, '0');
-    return '$m:$r';
-  }
-
-  List<_MacroButton> _presetButtons(String profile) {
+  List<CircleAction> _presetButtons(String profile) {
     switch (profile) {
       case 'code':
         return [
-          _MacroButton(label: 'Save', icon: Icons.save_rounded, tint: HyprTheme.success, onTap: () => _sendKey('s', ['ctrl'])),
-          _MacroButton(label: 'Palette', icon: Icons.terminal_rounded, tint: HyprTheme.accent, onTap: () => _sendKey('p', ['ctrl', 'shift'])),
-          _MacroButton(label: 'Search', icon: Icons.search_rounded, onTap: () => _sendKey('f', ['ctrl', 'shift'])),
-          _MacroButton(label: 'Terminal', icon: Icons.code_rounded, onTap: () => _sendKey('j', ['ctrl'])),
-          _MacroButton(label: 'Format', icon: Icons.auto_fix_high_rounded, tint: HyprTheme.accentCyan, onTap: () => _sendKey('i', ['ctrl', 'shift'])),
-          _MacroButton(label: 'Undo', icon: Icons.undo_rounded, onTap: () => _sendKey('z', ['ctrl'])),
-          _MacroButton(label: 'Close Tab', icon: Icons.close_rounded, tint: HyprTheme.warning, onTap: () => _sendKey('w', ['ctrl'])),
-          _MacroButton(label: 'Fullscreen', icon: Icons.fullscreen_rounded, onTap: () => s.api.desktopAction('fullscreen')),
+          CircleAction('Save', Icons.save_rounded, () => _sendKey('s', ['ctrl'])),
+          CircleAction('Palette', Icons.terminal_rounded, () => _sendKey('p', ['ctrl', 'shift'])),
+          CircleAction('Search', Icons.search_rounded, () => _sendKey('f', ['ctrl', 'shift'])),
+          CircleAction('Terminal', Icons.code_rounded, () => _sendKey('j', ['ctrl'])),
+          CircleAction('Format', Icons.auto_fix_high_rounded, () => _sendKey('i', ['ctrl', 'shift'])),
+          CircleAction('Undo', Icons.undo_rounded, () => _sendKey('z', ['ctrl'])),
+          CircleAction('Close tab', Icons.close_rounded, () => _sendKey('w', ['ctrl'])),
+          CircleAction('Fullscreen', Icons.fullscreen_rounded, () => s.api.desktopAction('fullscreen')),
         ];
       case 'browser':
         return [
-          _MacroButton(label: 'New Tab', icon: Icons.add_box_outlined, tint: HyprTheme.accent, onTap: () => _sendKey('t', ['ctrl'])),
-          _MacroButton(label: 'Close Tab', icon: Icons.close_rounded, tint: HyprTheme.warning, onTap: () => _sendKey('w', ['ctrl'])),
-          _MacroButton(label: 'Tab ←', icon: Icons.chevron_left_rounded, onTap: () => _sendKey('tab', ['ctrl', 'shift'])),
-          _MacroButton(label: 'Tab →', icon: Icons.chevron_right_rounded, onTap: () => _sendKey('tab', ['ctrl'])),
-          _MacroButton(label: 'Reload', icon: Icons.refresh_rounded, tint: HyprTheme.accentCyan, onTap: () => _sendKey('r', ['ctrl'])),
-          _MacroButton(label: 'Back', icon: Icons.arrow_back_rounded, onTap: () => _sendKey('left', ['alt'])),
-          _MacroButton(label: 'Forward', icon: Icons.arrow_forward_rounded, onTap: () => _sendKey('right', ['alt'])),
-          _MacroButton(label: 'Fullscreen', icon: Icons.fullscreen_rounded, onTap: () => _sendKey('f11')),
+          CircleAction('New tab', Icons.add_rounded, () => _sendKey('t', ['ctrl'])),
+          CircleAction('Close tab', Icons.close_rounded, () => _sendKey('w', ['ctrl'])),
+          CircleAction('Tab back', Icons.chevron_left_rounded, () => _sendKey('tab', ['ctrl', 'shift'])),
+          CircleAction('Tab next', Icons.chevron_right_rounded, () => _sendKey('tab', ['ctrl'])),
+          CircleAction('Reload', Icons.refresh_rounded, () => _sendKey('r', ['ctrl'])),
+          CircleAction('Back', Icons.arrow_back_rounded, () => _sendKey('left', ['alt'])),
+          CircleAction('Forward', Icons.arrow_forward_rounded, () => _sendKey('right', ['alt'])),
+          CircleAction('Fullscreen', Icons.fullscreen_rounded, () => _sendKey('f11')),
         ];
       case 'presentation':
         return [
-          _MacroButton(label: 'Slide ←', icon: Icons.arrow_back_rounded, tint: HyprTheme.accent, onTap: () => _sendKey('left')),
-          _MacroButton(label: 'Slide →', icon: Icons.arrow_forward_rounded, tint: HyprTheme.success, onTap: () => _sendKey('right')),
-          _MacroButton(label: 'Start (F5)', icon: Icons.slideshow_rounded, tint: HyprTheme.accentCyan, onTap: () => _sendKey('f5')),
-          _MacroButton(label: 'End', icon: Icons.stop_rounded, tint: HyprTheme.danger, onTap: () => _sendKey('esc')),
-          _MacroButton(label: 'Mirror', icon: Icons.cast_connected_rounded, tint: HyprTheme.warning, onTap: () => _sendKey('p', ['super', 'shift'])),
-          _MacroButton(label: 'Black (B)', icon: Icons.brightness_2_rounded, onTap: () => _sendKey('b')),
-          _MacroButton(label: 'First', icon: Icons.first_page_rounded, onTap: () => _sendKey('home')),
-          _MacroButton(label: 'Fullscreen', icon: Icons.fullscreen_rounded, onTap: () => _sendKey('f11')),
+          CircleAction('Back', Icons.arrow_back_rounded, () => _sendKey('left')),
+          CircleAction('Next', Icons.arrow_forward_rounded, () => _sendKey('right')),
+          CircleAction('Start', Icons.slideshow_rounded, () => _sendKey('f5')),
+          CircleAction('End', Icons.stop_rounded, () => _sendKey('esc')),
+          CircleAction('Mirror', Icons.cast_connected_rounded, () => _sendKey('p', ['super', 'shift'])),
+          CircleAction('Black', Icons.brightness_2_rounded, () => _sendKey('b')),
+          CircleAction('First', Icons.first_page_rounded, () => _sendKey('home')),
+          CircleAction('Fullscreen', Icons.fullscreen_rounded, () => _sendKey('f11')),
         ];
       case 'terminal':
         return [
-          _MacroButton(label: 'Cancel ^C', icon: Icons.cancel_outlined, tint: HyprTheme.danger, onTap: () => _sendKey('c', ['ctrl'])),
-          _MacroButton(label: 'Clear ^L', icon: Icons.cleaning_services_rounded, onTap: () => _sendKey('l', ['ctrl'])),
-          _MacroButton(label: 'Copy', icon: Icons.copy_rounded, tint: HyprTheme.accent, onTap: () => _sendKey('c', ['ctrl', 'shift'])),
-          _MacroButton(label: 'Paste', icon: Icons.paste_rounded, tint: HyprTheme.accentCyan, onTap: () => _sendKey('v', ['ctrl', 'shift'])),
-          _MacroButton(label: 'New Tab', icon: Icons.tab_rounded, onTap: () => _sendKey('t', ['ctrl', 'shift'])),
-          _MacroButton(label: 'Tab ←', icon: Icons.chevron_left_rounded, onTap: () => _sendKey('left', ['ctrl', 'shift'])),
-          _MacroButton(label: 'Tab →', icon: Icons.chevron_right_rounded, onTap: () => _sendKey('right', ['ctrl', 'shift'])),
-          _MacroButton(label: 'Fullscreen', icon: Icons.fullscreen_rounded, onTap: () => s.api.desktopAction('fullscreen')),
+          CircleAction('Cancel', Icons.block_rounded, () => _sendKey('c', ['ctrl'])),
+          CircleAction('Clear', Icons.cleaning_services_rounded, () => _sendKey('l', ['ctrl'])),
+          CircleAction('Copy', Icons.copy_rounded, () => _sendKey('c', ['ctrl', 'shift'])),
+          CircleAction('Paste', Icons.content_paste_rounded, () => _sendKey('v', ['ctrl', 'shift'])),
+          CircleAction('New tab', Icons.add_rounded, () => _sendKey('t', ['ctrl', 'shift'])),
+          CircleAction('Tab back', Icons.chevron_left_rounded, () => _sendKey('left', ['ctrl', 'shift'])),
+          CircleAction('Tab next', Icons.chevron_right_rounded, () => _sendKey('right', ['ctrl', 'shift'])),
+          CircleAction('Fullscreen', Icons.fullscreen_rounded, () => s.api.desktopAction('fullscreen')),
         ];
       default:
         return [
-          _MacroButton(label: 'Play/Pause', icon: Icons.play_arrow_rounded, tint: HyprTheme.accent, onTap: () => s.controlMedia(action: 'play_pause')),
-          _MacroButton(label: 'Prev', icon: Icons.skip_previous_rounded, onTap: () => s.controlMedia(action: 'prev')),
-          _MacroButton(label: 'Next', icon: Icons.skip_next_rounded, onTap: () => s.controlMedia(action: 'next')),
-          _MacroButton(label: 'Mute', icon: Icons.volume_off_rounded, tint: HyprTheme.warning, onTap: () => s.controlMedia(action: 'mute')),
-          _MacroButton(label: 'Mirror', icon: Icons.cast_connected_rounded, tint: HyprTheme.accentCyan, onTap: () => _sendKey('p', ['super', 'shift'])),
-          _MacroButton(label: 'Fullscreen', icon: Icons.fullscreen_rounded, onTap: () => s.api.desktopAction('fullscreen')),
-          _MacroButton(label: 'Close Win', icon: Icons.close_rounded, onTap: () => s.api.desktopAction('close_window')),
-          _MacroButton(label: 'Lock', icon: Icons.lock_rounded, tint: HyprTheme.danger, onTap: () => s.api.desktopAction('lock_screen')),
+          CircleAction('Play', Icons.play_arrow_rounded, () => s.controlMedia(action: 'play_pause')),
+          CircleAction('Previous', Icons.skip_previous_rounded, () => s.controlMedia(action: 'prev')),
+          CircleAction('Next', Icons.skip_next_rounded, () => s.controlMedia(action: 'next')),
+          CircleAction('Mute', Icons.volume_off_rounded, () => s.controlMedia(action: 'mute')),
+          CircleAction('Mirror', Icons.cast_connected_rounded, () => _sendKey('p', ['super', 'shift'])),
+          CircleAction('Fullscreen', Icons.fullscreen_rounded, () => s.api.desktopAction('fullscreen')),
+          CircleAction('Close', Icons.close_rounded, () => s.api.desktopAction('close_window')),
+          CircleAction('Lock', Icons.lock_rounded, () => s.api.desktopAction('lock_screen')),
         ];
     }
   }
 
   void _runCustomMacro(Map<String, dynamic> m) {
-    HapticFeedback.selectionClick();
+    tick();
     final kind = (m['kind'] ?? 'keys').toString();
     if (kind == 'text') {
       final t = (m['text'] ?? '').toString();
@@ -193,183 +169,139 @@ class _MacroPadSectionState extends State<MacroPadSection> {
     }
   }
 
-  void _showAddMacroDialog() {
-    final labelCtrl = TextEditingController();
-    final comboCtrl = TextEditingController();
-    var kind = 'keys';
-    var profile = _selectedProfile == 'auto' ? 'all' : _selectedProfile;
-
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheet) => SafeArea(
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(20, 10, 20, MediaQuery.viewInsetsOf(ctx).bottom + 20),
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text('Add Custom Macro', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: HyprTheme.textPrimary)),
-              const SizedBox(height: 12),
-              TextField(
-                controller: labelCtrl,
-                decoration: const InputDecoration(hintText: 'Name (e.g. Run Build)'),
-              ),
-              const SizedBox(height: 8),
-              Wrap(spacing: 6, children: [
-                ChoiceChip(label: const Text('Shortcut'), selected: kind == 'keys', onSelected: (_) => setSheet(() => kind = 'keys')),
-                ChoiceChip(label: const Text('Type text'), selected: kind == 'text', onSelected: (_) => setSheet(() => kind = 'text')),
-              ]),
-              const SizedBox(height: 8),
-              TextField(
-                controller: comboCtrl,
-                decoration: InputDecoration(
-                  hintText: kind == 'keys' ? 'e.g. ctrl+shift+b or f5' : 'Text to type',
-                ),
-              ),
-              const SizedBox(height: 12),
-              FilledButton.icon(
-                onPressed: () {
-                  final label = labelCtrl.text.trim();
-                  final raw = comboCtrl.text.trim();
-                  if (label.isEmpty || raw.isEmpty) return;
-                  if (kind == 'text') {
-                    s.saveMacro({'label': label, 'profile': profile, 'kind': 'text', 'text': raw});
-                  } else {
-                    final parts = raw.toLowerCase().split('+').map((p) => p.trim()).where((p) => p.isNotEmpty).toList();
-                    if (parts.isEmpty) return;
-                    final key = parts.removeLast();
-                    s.saveMacro({'label': label, 'profile': profile, 'kind': 'keys', 'key': key, 'mods': parts});
-                  }
-                  Navigator.pop(ctx);
-                },
-                icon: const Icon(Icons.add_rounded),
-                label: const Text('Save'),
-              ),
-            ]),
-          ),
-        ),
-      ),
-    ).whenComplete(() {
-      labelCtrl.dispose();
-      comboCtrl.dispose();
-    });
+  Future<void> _deleteMacro(Map<String, dynamic> m) async {
+    final label = (m['label'] ?? 'Macro').toString();
+    if (await confirm(context, title: 'Delete "$label"?', action: 'Delete')) await s.deleteMacro((m['id'] ?? '').toString());
   }
+
+  static const _profiles = {
+    'auto': 'Auto',
+    'code': 'Code',
+    'browser': 'Browser',
+    'presentation': 'Slides',
+    'terminal': 'Terminal',
+    'media': 'Media',
+  };
 
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: s,
       builder: (context, _) {
-        final detected = _detectProfile();
-        final activeProfile = _selectedProfile == 'auto' ? detected : _selectedProfile;
-        const profileNames = {
-          'auto': 'Auto',
-          'code': 'Code',
-          'browser': 'Browser',
-          'presentation': 'Slides',
-          'terminal': 'Terminal',
-          'media': 'Media',
-        };
-        final ctxLabel = s.activeWindowClass.isNotEmpty
-            ? '${s.activeWindowClass} · ${profileNames[activeProfile] ?? activeProfile}'
-            : (profileNames[activeProfile] ?? activeProfile);
-
-        final custom = s.macros.where((m) {
+        final active = _selectedProfile == 'auto' ? _detectProfile() : _selectedProfile;
+        final window = s.activeWindowClass;
+        final title = _selectedProfile != 'auto'
+            ? 'Macros for ${_profiles[active]!.toLowerCase()}'
+            : window.isEmpty
+                ? 'Macros'
+                : 'Macros for ${window.split('.').last}';
+        final own = s.macros.where((m) {
           final p = (m['profile'] ?? 'all').toString();
-          return p == 'all' || p == activeProfile;
-        }).map((m) => _MacroButton(
-              label: (m['label'] ?? 'Macro').toString(),
-              icon: (m['kind'] == 'text') ? Icons.text_fields_rounded : Icons.bolt_rounded,
-              tint: HyprTheme.accentCyan,
-              onTap: () => _runCustomMacro(m),
-              onLongPress: () {
-                HapticFeedback.heavyImpact();
-                s.deleteMacro((m['id'] ?? '').toString());
-                toast(context, 'Deleted macro "${m['label']}"');
-              },
-            ));
+          return p == 'all' || p == active;
+        });
 
-        final buttons = [..._presetButtons(activeProfile), ...custom];
-
-        return Section(
-          icon: Icons.grid_view_rounded,
-          tint: HyprTheme.accentCyan,
-          title: 'Macro Pad',
-          subtitle: ctxLabel,
-          actions: [
-            SmallIconButton(Icons.add_rounded, tooltip: 'Add macro', color: HyprTheme.accent, onPressed: _showAddMacroDialog),
-          ],
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(children: [
-                for (final entry in profileNames.entries)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: ChoiceChip(
-                      label: Text(entry.value, style: const TextStyle(fontSize: 11.5)),
-                      visualDensity: VisualDensity.compact,
-                      selected: _selectedProfile == entry.key,
-                      onSelected: (_) => setState(() => _selectedProfile = entry.key),
-                    ),
-                  ),
-              ]),
-            ),
-            if (activeProfile == 'presentation') ...[
-              const SizedBox(height: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(color: HyprTheme.bgElevated, borderRadius: BorderRadius.circular(12)),
-                child: Row(children: [
-                  Icon(Icons.timer_outlined, size: 18, color: _presRunning ? HyprTheme.success : HyprTheme.textMuted),
-                  const SizedBox(width: 8),
-                  Text(
-                    _fmtDuration(_presSeconds),
-                    style: TextStyle(fontFamily: 'monospace', fontSize: 16, fontWeight: FontWeight.w700, color: HyprTheme.textPrimary),
-                  ),
-                  const Spacer(),
-                  TextButton(onPressed: _togglePresTimer, child: Text(_presRunning ? 'Pause' : 'Start')),
-                  TextButton(onPressed: _resetPresTimer, child: const Text('Reset')),
-                ]),
-              ),
-            ],
-            const SizedBox(height: 8),
-            GridView.count(
-              crossAxisCount: 4,
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              mainAxisSpacing: 8,
-              crossAxisSpacing: 8,
-              childAspectRatio: 1.05,
-              children: [
-                for (final b in buttons)
-                  Material(
-                    color: HyprTheme.bgElevated,
-                    borderRadius: BorderRadius.circular(14),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(14),
-                      onTap: b.onTap,
-                      onLongPress: b.onLongPress,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-                        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                          Icon(b.icon, size: 20, color: b.tint ?? HyprTheme.accent),
-                          const SizedBox(height: 5),
-                          Text(
-                            b.label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.center,
-                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: HyprTheme.textPrimary),
-                          ),
-                        ]),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+          Heading(title, trailing: [
+            IconAction(Icons.add_rounded, tip: 'Add a macro', onTap: () => showSheet<void>(context, (_) => _AddMacroSheet(state: s, profile: _selectedProfile == 'auto' ? 'all' : active))),
+            _ProfilePill(label: _profiles[_selectedProfile]!, profiles: _profiles, onSelected: (v) => setState(() => _selectedProfile = v)),
           ]),
-        );
+          if (active == 'presentation') ...[_timer(), const Gap(12)],
+          Circles([
+            ..._presetButtons(active),
+            for (final m in own)
+              CircleAction((m['label'] ?? 'Macro').toString(), m['kind'] == 'text' ? Icons.text_fields_rounded : Icons.bolt_rounded, () => _runCustomMacro(m), onLongPress: () => _deleteMacro(m)),
+          ], size: 50),
+          if (own.isNotEmpty) const Hint('Hold one of your own macros to delete it.'),
+        ]);
       },
     );
   }
+
+  Widget _timer() => Group([
+        Padding(
+          padding: const EdgeInsets.fromLTRB(18, 8, 8, 8),
+          child: Row(children: [
+            Expanded(
+              child: Text(formatDuration(_presSeconds),
+                  style: flex(24, w: 600, color: context.c.onSurface).copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
+            ),
+            if (_presSeconds > 0) IconAction(Icons.restart_alt_rounded, tip: 'Reset the timer', onTap: _resetPresTimer),
+            const Gap(4),
+            Pill(_presRunning ? 'Pause' : 'Start timer', height: 40, onTap: _togglePresTimer),
+          ]),
+        ),
+      ]);
+}
+
+class _ProfilePill extends StatelessWidget {
+  final String label;
+  final Map<String, String> profiles;
+  final ValueChanged<String> onSelected;
+
+  const _ProfilePill({required this.label, required this.profiles, required this.onSelected});
+
+  @override
+  Widget build(BuildContext context) => PopupMenuButton<String>(
+        tooltip: 'Choose the macros',
+        borderRadius: BorderRadius.circular(17),
+        onSelected: onSelected,
+        itemBuilder: (_) => [for (final p in profiles.entries) menuItem(context, p.key, p.value)],
+        child: Container(
+          height: 34,
+          padding: const EdgeInsets.only(left: 10, right: 14),
+          decoration: BoxDecoration(color: Raised.control(context), borderRadius: BorderRadius.circular(17)),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(Icons.expand_more_rounded, size: 20, color: context.c.onSurface),
+            const Gap(6),
+            Txt(label, 14, w: 550, color: context.c.onSurface),
+          ]),
+        ),
+      );
+}
+
+class _AddMacroSheet extends StatefulWidget {
+  final AppState state;
+  final String profile;
+  const _AddMacroSheet({required this.state, required this.profile});
+
+  @override
+  State<_AddMacroSheet> createState() => _AddMacroSheetState();
+}
+
+class _AddMacroSheetState extends State<_AddMacroSheet> {
+  final _label = TextEditingController();
+  final _content = TextEditingController();
+  bool _isText = false;
+
+  @override
+  void dispose() {
+    _label.dispose();
+    _content.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final label = _label.text.trim(), raw = _content.text.trim();
+    if (label.isEmpty || raw.isEmpty) return;
+    if (_isText) {
+      widget.state.saveMacro({'label': label, 'profile': widget.profile, 'kind': 'text', 'text': raw});
+    } else {
+      final parts = raw.toLowerCase().split('+').map((p) => p.trim()).where((p) => p.isNotEmpty).toList();
+      if (parts.isEmpty) return;
+      final key = parts.removeLast();
+      widget.state.saveMacro({'label': label, 'profile': widget.profile, 'kind': 'keys', 'key': key, 'mods': parts});
+    }
+    Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) => SheetBody(title: 'New macro', children: [
+        Field(controller: _label, hint: 'Name, e.g. Build', maxLength: 28, action: TextInputAction.next),
+        const Gap(8),
+        Segments(const [(null, 'Press keys'), (null, 'Type text')], selected: _isText ? 1 : 0, onTap: (i) => setState(() => _isText = i == 1)),
+        const Gap(8),
+        Field(controller: _content, hint: _isText ? 'Text to type' : 'ctrl+shift+b or f5', maxLength: 120, onSubmitted: (_) => _save()),
+        const Gap(16),
+        Pill.main('Save', height: 54, size: 16, onTap: _save),
+      ]);
 }

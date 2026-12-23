@@ -7,6 +7,7 @@ import 'package:hyprlink/screens/tabs/control_tab.dart';
 import 'package:hyprlink/screens/tabs/files_tab.dart';
 import 'package:hyprlink/services/app_state.dart';
 import 'package:hyprlink/theme/hypr_theme.dart';
+import 'package:hyprlink/widgets/media_player.dart';
 import 'package:hyprlink/widgets/vault_gate.dart';
 
 import 'support/fake_api.dart';
@@ -34,7 +35,7 @@ void main() {
       messenger.setMockMethodCallHandler(c, (_) async => null);
     }
     api = FakeApi();
-    state = AppState(api, onSessionLost: () {});
+    state = AppState(api, onSessionLost: () {})..connection = ConnectionStatus.connected;
   });
 
   tearDown(() {
@@ -53,7 +54,7 @@ void main() {
       await tester.pump();
 
       expect(find.byType(VaultGate), findsOneWidget);
-      expect(find.text('Pick file'), findsNothing);
+      expect(find.text('Send file'), findsNothing);
       expect(api.to('/api/v1/files'), isEmpty);
     });
 
@@ -76,7 +77,7 @@ void main() {
 
       expect(api.to('/api/v1/files'), hasLength(1));
       expect(find.byType(VaultGate), findsNothing);
-      expect(find.text('Pick file'), findsOneWidget);
+      expect(find.text('Send file'), findsOneWidget);
       expect(find.textContaining('Projects'), findsWidgets);
       expect(find.textContaining('notes.md'), findsWidgets);
     });
@@ -125,7 +126,7 @@ void main() {
       await tester.pumpWidget(_wrap(ControlTab(state: state)));
       await tester.pump();
 
-      await tester.enterText(find.widgetWithText(TextField, 'Send text to desktop'), 'hello');
+      await tester.enterText(find.widgetWithText(TextField, 'Type on the PC'), 'hello');
       await tester.tap(find.byIcon(Icons.send_rounded));
       await tester.pump();
 
@@ -137,15 +138,190 @@ void main() {
       state.modules = {'trackpad': false, 'macropad': false, 'workspaces': false, 'media': false, 'keyboard': false};
       await tester.pumpWidget(_wrap(ControlTab(state: state)));
       await tester.pump();
-      expect(find.widgetWithText(TextField, 'Send text to desktop'), findsNothing);
+      expect(find.widgetWithText(TextField, 'Type on the PC'), findsNothing);
 
       state.modules = {...state.modules, 'keyboard': true};
       state.vaultModules = {'keyboard': true};
       state.notifyListeners();
       await tester.pump();
-      expect(find.widgetWithText(TextField, 'Send text to desktop'), findsNothing);
+      expect(find.widgetWithText(TextField, 'Type on the PC'), findsNothing);
       expect(find.byType(VaultGate), findsOneWidget);
     });
+  });
+
+  group('Control panels', () {
+    Future<void> open(WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 2.625;
+      addTearDown(tester.view.reset);
+      state.modules = {for (final m in const ['trackpad', 'keyboard', 'macropad', 'workspaces', 'media']) m: true};
+      state.activeWindowClass = 'kitty';
+      await tester.pumpWidget(_wrap(ControlTab(state: state)));
+      await tester.pumpAndSettle();
+    }
+
+    double pad(WidgetTester tester) => tester.getSize(find.byType(Trackpad)).height;
+
+    testWidgets('one tap opens, one tap switches, a second tap closes', (tester) async {
+      await open(tester);
+      final before = pad(tester);
+      expect(before, greaterThan(550));
+      expect(find.text('Esc'), findsNothing);
+      final places = {for (final name in const ['Keyboard', 'Macros', 'Spaces', 'Sound']) name: tester.getCenter(find.text(name))};
+
+      await tester.tap(find.text('Keyboard'));
+      await tester.pumpAndSettle();
+      final small = pad(tester);
+      expect(small, inInclusiveRange(250, before - 200));
+      expect(find.text('Esc'), findsOneWidget);
+
+      await tester.tap(find.text('Sound'));
+      await tester.pumpAndSettle();
+      expect(find.text('Esc'), findsNothing);
+      expect(find.byType(VolumeSlider), findsOneWidget);
+      expect(pad(tester), small, reason: 'switching must not move anything');
+      for (final p in places.entries) {
+        expect(tester.getCenter(find.text(p.key)), p.value, reason: '${p.key} stays where it was');
+      }
+
+      await tester.tap(find.text('Sound'));
+      await tester.pumpAndSettle();
+      expect(pad(tester), before);
+      expect(find.byType(VolumeSlider), findsNothing);
+    });
+
+    testWidgets('quick taps during the animation end where the last one says', (tester) async {
+      await open(tester);
+      for (final name in const ['Keyboard', 'Macros', 'Sound', 'Spaces']) {
+        await tester.tap(find.text(name).last);
+        await tester.pump(const Duration(milliseconds: 40));
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('10'), findsOneWidget);
+      expect(find.text('Esc'), findsNothing);
+    });
+
+    testWidgets('a finger that moves a little still counts as a tap', (tester) async {
+      await open(tester);
+      final finger = await tester.startGesture(tester.getCenter(find.text('Keyboard')));
+      for (var i = 0; i < 4; i++) {
+        await finger.moveBy(const Offset(7, 0));
+        await tester.pump(const Duration(milliseconds: 30));
+      }
+      await finger.up();
+      await tester.pumpAndSettle();
+      expect(find.text('Esc'), findsOneWidget);
+
+      // Sliding off the button takes it back.
+      final off = await tester.startGesture(tester.getCenter(find.text('Sound')));
+      await off.moveBy(const Offset(0, -200));
+      await off.up();
+      await tester.pumpAndSettle();
+      expect(find.text('Esc'), findsOneWidget);
+    });
+
+    testWidgets('going back closes the panel first', (tester) async {
+      await open(tester);
+      final before = pad(tester);
+      await tester.tap(find.text('Spaces'));
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(pad(tester), before);
+    });
+
+    testWidgets('half-typed text survives a look at another panel', (tester) async {
+      await open(tester);
+      await tester.tap(find.text('Keyboard'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'half');
+      await tester.tap(find.text('Sound'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Keyboard'));
+      await tester.pumpAndSettle();
+      expect(find.text('half'), findsOneWidget);
+    });
+
+    testWidgets('every panel fits small phones, landscape and an open phone keyboard', (tester) async {
+      addTearDown(tester.view.reset);
+      tester.view.devicePixelRatio = 1;
+      state.modules = {for (final m in const ['trackpad', 'keyboard', 'macropad', 'workspaces', 'media']) m: true};
+      for (final (size, keyboard) in const [(Size(320, 480), 0.0), (Size(780, 300), 0.0), (Size(412, 800), 330.0), (Size(320, 560), 290.0), (Size(1000, 700), 0.0)]) {
+        tester.view.physicalSize = size;
+        tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+        await tester.pumpWidget(_wrap(ControlTab(key: ValueKey(size), state: state)));
+        await tester.pumpAndSettle();
+        for (final name in const ['Keyboard', 'Macros', 'Spaces', 'Sound', 'Sound']) {
+          await tester.tap(find.text(name).last);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull, reason: '$name on $size');
+        }
+      }
+    });
+
+    testWidgets('a locked part keeps its place and asks for the fingerprint', (tester) async {
+      await open(tester);
+      state.vaultModules = {'keyboard': true};
+      state.notifyListeners();
+      await tester.pumpAndSettle();
+      expect(find.byType(VaultGate), findsNothing);
+      await tester.tap(find.text('Keyboard'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byType(VaultGate), findsOneWidget);
+      expect(find.byType(Trackpad), findsOneWidget);
+    });
+
+    testWidgets('tapping, dragging and the strip reach the mouse of the PC', (tester) async {
+      await open(tester);
+      final mouse = api.to('/api/v1/input/mouse');
+
+      await tester.tapAt(tester.getTopLeft(find.byType(Trackpad)) + const Offset(80, 80));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(mouse.last.body?['button'], 'left');
+
+      await tester.dragFrom(tester.getTopLeft(find.byType(Trackpad)) + const Offset(60, 60), const Offset(80, 30));
+      await tester.pumpAndSettle();
+      expect(mouse.any((c) => (c.body?['dx'] as num? ?? 0) > 0), isTrue);
+
+      await tester.drag(find.byKey(const Key('scroll-strip')), const Offset(0, -60));
+      await tester.pumpAndSettle();
+      expect(mouse.any((c) => (c.body?['scroll_y'] as num? ?? 0) > 0), isTrue);
+
+      await tester.tap(find.text('Right'));
+      await tester.pumpAndSettle();
+      expect(mouse.last.body?['button'], 'right');
+    });
+
+    testWidgets('workspaces switch and the current one is marked', (tester) async {
+      await open(tester);
+      await tester.tap(find.text('Spaces'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('8'));
+      await tester.pumpAndSettle();
+
+      expect(api.to('/api/v1/desktop/action').last.body?['action'], 'workspace_8');
+      expect(state.activeWorkspace, 8);
+    });
+
+    testWidgets('macros fit the window in front', (tester) async {
+      await open(tester);
+      await tester.tap(find.text('Macros'));
+      await tester.pumpAndSettle();
+      expect(find.text('Macros for kitty'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(api.to('/api/v1/input/keyboard').last.body, containsPair('key', 'c'));
+    });
+  });
+
+  test('the offline page stays while the phone searches again', () {
+    state.connection = ConnectionStatus.offline;
+    expect(state.unreachable, isTrue);
+    state.connection = ConnectionStatus.reconnecting;
+    expect(state.unreachable, isTrue);
+    state.connection = ConnectionStatus.connected;
+    expect(state.unreachable, isFalse);
   });
 
   group('AssistantTab', () {
@@ -174,10 +350,10 @@ void main() {
       await tester.pumpWidget(_wrap(AssistantTab(state: state, onRunInShell: (_) {})));
       await tester.pump();
 
-      expect(find.text('Confirm: Clean cache'), findsOneWidget);
-      expect(find.text('\$ rm -rf ~/tmp/cache'), findsOneWidget);
+      expect(find.text('Clean cache'), findsOneWidget);
+      expect(find.text('rm -rf ~/tmp/cache'), findsOneWidget);
 
-      await tester.tap(find.text('Run Command'));
+      await tester.tap(find.text('Run'));
       await tester.pump();
 
       expect(state.pendingConfirmation, isNull);

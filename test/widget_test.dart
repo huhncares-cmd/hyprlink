@@ -29,7 +29,7 @@ void main() {
     );
 
     expect(find.text('HyprLink'), findsOneWidget);
-    expect(find.text('Scan QR Code on PC'), findsOneWidget);
+    expect(find.text('Scan the QR code'), findsOneWidget);
     expect(find.text('About HyprLink'), findsOneWidget);
     expect(find.text('Linux Account'), findsNothing);
     expect(find.text('Password'), findsNothing);
@@ -46,17 +46,17 @@ void main() {
       ),
     );
 
-    await tester.tap(find.text('Enter pairing code manually'));
+    await tester.tap(find.text('Type the code instead'));
     await tester.pumpAndSettle();
 
     await tester.enterText(find.byType(TextField), 'http://insecure.example/not-hyprlink');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('Invalid HyprLink pairing QR code'), findsOneWidget);
+    expect(find.textContaining('not a HyprLink code'), findsOneWidget);
   });
 
-  testWidgets('AboutSheet displays version, protocol, license, author, and Copy Info button', (WidgetTester tester) async {
+  testWidgets('AboutSheet shows version, author, paired PC, certificate and licence', (WidgetTester tester) async {
     final api = HyprApiClient(
       const StoredSession(
         hostname: 'test-desktop',
@@ -67,11 +67,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('HyprLink'), findsOneWidget);
-    expect(find.text('v2 · QR + EC P-256'), findsOneWidget);
-    expect(find.text('GPL-3.0-or-later'), findsOneWidget);
+    expect(find.textContaining('GPL-3.0-or-later'), findsOneWidget);
+    expect(find.textContaining('01:23:45'), findsOneWidget);
     expect(find.text('Raphael Matjeschk'), findsOneWidget);
     expect(find.text('test-desktop'), findsOneWidget);
-    expect(find.text('Copy Info'), findsOneWidget);
+    expect(find.byTooltip('Copy this for a bug report'), findsOneWidget);
   });
 
   testWidgets('VaultGate blocks protected content when locked and renders child when unlocked', (WidgetTester tester) async {
@@ -102,7 +102,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('PROTECTED_CONTENT'), findsNothing);
-    expect(find.text('Unlock Vault'), findsOneWidget);
+    expect(find.text('Unlock'), findsOneWidget);
     expect(find.textContaining('StrongBox'), findsOneWidget);
     expect(find.textContaining('Terminal'), findsWidgets);
 
@@ -124,7 +124,7 @@ void main() {
 
   testWidgets('PcTab Quick Actions renders universal desktop controls and gates optional tiles by capability', (WidgetTester tester) async {
     final api = HyprApiClient(const StoredSession());
-    final state = AppState(api, onSessionLost: () {});
+    final state = AppState(api, onSessionLost: () {})..connection = ConnectionStatus.connected;
     addTearDown(state.dispose);
 
     state.modules = {
@@ -141,13 +141,12 @@ void main() {
     await tester.pumpWidget(_wrap(Scaffold(body: PcTab(state: state))));
     await tester.pumpAndSettle();
 
-    expect(find.text('Quick Actions'), findsOneWidget);
     expect(find.text('Lock'), findsOneWidget);
     expect(find.text('Wake'), findsOneWidget);
     expect(find.text('Sleep'), findsOneWidget);
     expect(find.text('Fullscreen'), findsOneWidget);
     expect(find.text('Float'), findsOneWidget);
-    expect(find.text('Close Win'), findsOneWidget);
+    expect(find.text('Close'), findsOneWidget);
 
     // Bar-specific buttons must be gone
     expect(find.text('Reload Bar'), findsNothing);
@@ -156,7 +155,7 @@ void main() {
 
     // Theme & Media tiles are gated by capability/module flags
     expect(find.text('Theme'), findsNothing);
-    expect(find.text('Vol +'), findsNothing);
+    expect(find.text('Mute'), findsNothing);
 
     // Enabling hasThemeToggle + media makes them appear
     state.hasThemeToggle = true;
@@ -164,13 +163,13 @@ void main() {
     state.notifyListeners();
     await tester.pumpAndSettle();
     expect(find.text('Theme'), findsOneWidget);
-    expect(find.text('Vol +'), findsOneWidget);
+    expect(find.text('Mute'), findsOneWidget);
   });
 
   testWidgets('MarkdownMessageView hides Run on untagged code blocks and requires confirmation for bash blocks', (WidgetTester tester) async {
     final executed = <String>[];
 
-    // 1. Untagged code fence must NOT expose Run in Shell
+    // 1. Untagged code fence must NOT offer to run it
     await tester.pumpWidget(
       _wrap(
         Scaffold(
@@ -182,7 +181,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Run in Shell'), findsNothing);
+    expect(find.text('Run'), findsNothing);
 
     // 2. Explicit bash block requires explicit dialog confirmation
     await tester.pumpWidget(
@@ -196,11 +195,11 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Run in Shell'), findsOneWidget);
+    expect(find.text('Run'), findsOneWidget);
 
-    await tester.tap(find.text('Run in Shell'));
+    await tester.tap(find.text('Run'));
     await tester.pumpAndSettle();
-    expect(find.text('Run command in desktop shell?'), findsOneWidget);
+    expect(find.text('Run this in the terminal?'), findsOneWidget);
     expect(executed, isEmpty);
 
     // Cancel must not run the command
@@ -209,9 +208,9 @@ void main() {
     expect(executed, isEmpty);
 
     // Confirming Run executes the exact command
-    await tester.tap(find.text('Run in Shell'));
-    await tester.pumpAndSettle();
     await tester.tap(find.text('Run'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Run').last);
     await tester.pumpAndSettle();
     expect(executed, ['echo hello']);
   });

@@ -5,7 +5,7 @@ import '../services/device_key.dart';
 import '../theme/hypr_theme.dart';
 import 'ui.dart';
 
-/// Shows [child] while the desktop Vault is unlocked.
+/// Shows [child] while the Vault on the PC is unlocked, otherwise a card that unlocks it.
 ///
 /// Uses the dedicated biometric-bound Android Keystore Vault Key (`hyprlink_vault_key_v2`),
 /// completely separate from the regular Device Key.
@@ -80,47 +80,18 @@ class _VaultGateState extends State<VaultGate> {
     if (!_loaded) return const SizedBox(height: 120, child: Center(child: CircularProgressIndicator()));
 
     final badge = _status.securityBadge;
-    return Section(
-      icon: Icons.lock_rounded,
-      tint: HyprTheme.warning,
-      title: s.strictVault ? 'Strict Vault Locked' : 'Vault Locked',
-      subtitle: badge.isNotEmpty ? 'Biometric unlock · $badge' : 'Unlock with fingerprint or screen lock',
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text(widget.purpose, style: TextStyle(fontSize: 13, height: 1.35, color: HyprTheme.textMuted)),
-        const SizedBox(height: 14),
-        if (!_status.available)
-          Text(
-            'Set up a screen lock or fingerprint on your phone to use the biometric Vault Key.',
-            style: TextStyle(fontSize: 13, height: 1.35, color: HyprTheme.warning),
-          )
-        else if (_status.paired)
-          FilledButton.icon(
-            onPressed: _busy ? null : _unlock,
-            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
-            icon: _busy
-                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                : const Icon(Icons.fingerprint_rounded),
-            label: const Text('Unlock Vault'),
-          )
-        else
-          FilledButton.icon(
-            onPressed: _busy ? null : _repairViaQr,
-            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
-            icon: const Icon(Icons.qr_code_scanner_rounded),
-            label: const Text('Re-pair Phone via QR'),
-          ),
-        if (_error.isNotEmpty)
-          Container(
-            margin: const EdgeInsets.only(top: 12),
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(color: HyprTheme.danger.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
-            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Icon(Icons.error_outline_rounded, size: 18, color: HyprTheme.danger),
-              const SizedBox(width: 8),
-              Expanded(child: Text(_error, style: TextStyle(fontSize: 12.5, height: 1.35, color: HyprTheme.textPrimary))),
-            ]),
-          ),
-      ]),
-    );
+    return BigCard(title: 'Locked', text: widget.purpose, children: [
+      if (!_status.available)
+        const Notice('Set up a screen lock or a fingerprint on this phone first.')
+      else if (_status.paired)
+        Pill.main('Unlock', icon: Icons.fingerprint_rounded, height: 56, size: 16, busy: _busy, onTap: _busy ? null : _unlock)
+      else
+        Pill.main('Pair this phone again', icon: Icons.qr_code_scanner_rounded, height: 56, size: 16, onTap: _busy ? null : _repairViaQr),
+      if (_error.isNotEmpty) ...[const Gap(10), Notice(_error)],
+      if (badge.isNotEmpty) ...[
+        const Gap(14),
+        Text('The key is kept in this phone ($badge).', textAlign: TextAlign.center, style: flex(13, color: context.c.onSurfaceVariant)),
+      ],
+    ]);
   }
 }

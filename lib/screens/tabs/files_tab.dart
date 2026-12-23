@@ -5,10 +5,12 @@ import '../../services/app_state.dart';
 import '../../services/native.dart';
 import '../../theme/hypr_theme.dart';
 import '../../widgets/clipboard_section.dart';
+import '../../widgets/pc_pill.dart';
+import '../../widgets/share_sheet.dart';
 import '../../widgets/ui.dart';
 import '../../widgets/vault_gate.dart';
 
-/// Clipboard sync, sending files to the desktop, and the scoped desktop file browser.
+/// Clipboard, sending files to the PC, and the files in the home folder of the PC.
 class FilesTab extends StatefulWidget {
   final AppState state;
   const FilesTab({super.key, required this.state});
@@ -19,11 +21,10 @@ class FilesTab extends StatefulWidget {
 
 class FilesTabState extends State<FilesTab> {
   final _clipboardKey = GlobalKey<ClipboardSectionState>();
-  String _dir = '';
+  String _dir = '~';
   String _parent = '';
   List<Map<String, dynamic>> _dirs = const [];
   List<Map<String, dynamic>> _files = const [];
-  bool _uploading = false;
   bool _loadedOnce = false;
   bool _showHidden = false;
 
@@ -63,14 +64,11 @@ class FilesTabState extends State<FilesTab> {
     }
   }
 
-  Future<void> _sendFile({bool open = false}) async {
+  /// Pick first, then the same sheet as when another app shares a file: name, "Open on the PC", send.
+  Future<void> _sendFile() async {
     final file = await Native.pickFile();
-    if (file == null) return;
-    setState(() => _uploading = true);
-    final res = await s.api.shareToDesktop(filename: file.name, bytes: file.bytes, open: open);
-    if (!mounted) return;
-    setState(() => _uploading = false);
-    toast(context, res['ok'] == true ? '"${file.name}" saved to ~/Downloads/HyprLink' : 'Send failed: ${res['error']}');
+    if (file == null || !mounted) return;
+    await ShareToDesktopSheet.show(context, s, filename: file.name, bytes: file.bytes);
   }
 
   Future<void> openDir(String dir) async {
@@ -89,35 +87,27 @@ class FilesTabState extends State<FilesTab> {
 
   Future<void> _openOnPhone(Map<String, dynamic> f) async {
     final name = (f['name'] ?? 'file').toString();
-    toast(context, 'Opening "$name"…');
+    toast(context, 'Opening $name');
     final bytes = await s.api.downloadFile((f['path'] ?? '').toString());
     if (!mounted) return;
-    if (bytes == null) return toast(context, 'Download failed');
+    if (bytes == null) return toast(context, 'Could not load the file');
     final opened = await Native.openFileOnPhone(name, bytes);
     if (!mounted) return;
     if (!opened) {
       final saved = await Native.saveToDownloads(name, bytes);
-      if (mounted) toast(context, 'No app found — saved: ${saved ?? name}');
+      if (mounted) toast(context, 'No app opens this. Saved: ${saved ?? name}');
     }
   }
 
   Future<void> _download(Map<String, dynamic> f) async {
     final name = (f['name'] ?? 'file').toString();
-    toast(context, 'Downloading "$name"…');
+    toast(context, 'Loading $name');
     final bytes = await s.api.downloadFile((f['path'] ?? '').toString());
     if (!mounted) return;
-    if (bytes == null) return toast(context, 'Download failed');
+    if (bytes == null) return toast(context, 'Could not load the file');
     final saved = await Native.saveToDownloads(name, bytes);
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..clearSnackBars()
-      ..showSnackBar(SnackBar(
-        content: Text('Saved: ${saved ?? name}'),
-        action: SnackBarAction(
-          label: 'Open',
-          onPressed: () => Native.openFileOnPhone(name, bytes),
-        ),
-      ));
+    toast(context, 'Saved: ${saved ?? name}', action: 'Open', onAction: () => Native.openFileOnPhone(name, bytes));
   }
 
   @override
@@ -127,136 +117,132 @@ class FilesTabState extends State<FilesTab> {
       builder: (context, _) {
         final clipLocked = s.moduleVaultLocked('clipboard');
         final filesLocked = s.moduleVaultLocked('files');
-        final cards = <Widget>[
-          if (clipLocked || filesLocked)
-            VaultGate(
-              state: s,
-              purpose: s.strictLocked
-                  ? 'Strict Vault is enabled on desktop — unlock to access clipboard & files.'
-                  : 'Vault protection is enabled on desktop for ${[if (clipLocked) 'Clipboard', if (filesLocked) 'Files'].join(' & ')}.',
-              child: const SizedBox.shrink(),
-            ),
-          if (s.moduleEnabled('clipboard') && !clipLocked) ClipboardSection(key: _clipboardKey, state: s),
-          if (s.moduleEnabled('files') && !filesLocked) ...[
-            Section(
-              icon: Icons.upload_file_rounded,
-              tint: HyprTheme.accentCyan,
-              title: 'Send File to PC',
-              subtitle: 'Saved to ~/Downloads/HyprLink',
-              child: Row(children: [
-                Expanded(
-                  child: FilledButton.icon(
-                    style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(46)),
-                    onPressed: _uploading ? null : () => _sendFile(),
-                    icon: _uploading
-                        ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                        : const Icon(Icons.attach_file_rounded, size: 18),
-                    label: Text(_uploading ? 'Sending…' : 'Pick file'),
+        final showFiles = s.moduleEnabled('files') && !filesLocked;
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          PageTop('Files', trailing: [PcPill(state: s)]),
+          Expanded(
+            child: Stack(children: [
+              Positioned.fill(
+                child: RefreshIndicator(
+                  onRefresh: () async {
+                    if (s.moduleEnabled('clipboard') && !clipLocked) await _clipboardKey.currentState?.reload();
+                    if (showFiles) await openDir(_dir);
+                  },
+                  child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: EdgeInsets.fromLTRB(16, 0, 16, showFiles ? 94 : 16),
+                    children: [
+                      if (s.moduleEnabled('clipboard') && !clipLocked) ClipboardSection(key: _clipboardKey, state: s),
+                      if (clipLocked || filesLocked) ...[
+                        const Gap(10),
+                        VaultGate(
+                          state: s,
+                          purpose: 'Your PC asks for your fingerprint before it shows ${[if (clipLocked) 'the clipboard', if (filesLocked) 'your files'].join(' and ')}.',
+                          child: const SizedBox.shrink(),
+                        ),
+                      ],
+                      if (showFiles) ..._browser(),
+                    ],
                   ),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46)),
-                    onPressed: _uploading ? null : () => _sendFile(open: true),
-                    icon: Icon(Icons.open_in_new_rounded, size: 18, color: HyprTheme.accent),
-                    label: const Text('Open on PC'),
+              ),
+              if (showFiles)
+                Positioned(
+                  right: 16,
+                  bottom: 16,
+                  child: Material(
+                    color: context.c.primary,
+                    elevation: 3,
+                    borderRadius: BorderRadius.circular(20),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: _sendFile,
+                      child: Container(
+                        height: 62,
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          Icon(Icons.upload_file_rounded, color: context.c.onPrimary),
+                          const Gap(10),
+                          Txt('Send file', 16, w: 600, color: context.c.onPrimary),
+                        ]),
+                      ),
+                    ),
                   ),
                 ),
-              ]),
-            ),
-            _browser(),
-          ],
-        ];
-        return RefreshIndicator(
-          onRefresh: () async {
-            if (s.moduleEnabled('clipboard') && !s.moduleVaultLocked('clipboard')) await _clipboardKey.currentState?.reload();
-            if (s.moduleEnabled('files') && !s.moduleVaultLocked('files')) await openDir(_dir);
-          },
-          child: ListView.separated(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-            itemCount: cards.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 12),
-            itemBuilder: (_, i) => cards[i],
+            ]),
           ),
-        );
+        ]);
       },
     );
   }
 
-  Widget _browser() {
-    final home = _dir.split('/').take(3).join('/');
-    String label(String path) => path.startsWith(home) ? '~${path.substring(home.length)}' : path;
-    return Section(
-      icon: Icons.folder_open_rounded,
-      tint: HyprTheme.warning,
-      title: label(_dir).isEmpty ? 'Desktop' : label(_dir),
-      subtitle: '${_dirs.length} folders · ${_files.length} files',
-      actions: [
-        SmallIconButton(Icons.arrow_upward_rounded, tooltip: 'Parent folder', onPressed: _parent.isEmpty ? null : () => openDir(_parent)),
-        SmallIconButton(
-          _showHidden ? Icons.visibility_rounded : Icons.visibility_off_rounded,
-          tooltip: _showHidden ? 'Hide hidden files' : 'Show hidden files',
-          color: _showHidden ? HyprTheme.accent : null,
-          onPressed: _toggleHidden,
-        ),
-        SmallIconButton(Icons.lock_outline_rounded, tooltip: 'Lock', onPressed: () async {
-          await s.api.lockVault();
-          s.setVault(false);
-        }),
-      ],
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Wrap(spacing: 6, runSpacing: 6, children: [
-            for (final q in const [
-              ('Home', '~', Icons.home_rounded),
-              ('Downloads', '~/Downloads', Icons.download_rounded),
-              ('HyprLink', '~/Downloads/HyprLink', Icons.phone_android_rounded),
-              ('Documents', '~/Documents', Icons.description_rounded),
-              ('Pictures', '~/Pictures', Icons.image_rounded),
-            ])
-              KeyChip(q.$1, icon: q.$3, mono: false, onTap: () => openDir(q.$2)),
+  static const _places = [
+    ('Home folder', '~', Icons.home_rounded),
+    ('Downloads', '~/Downloads', Icons.download_rounded),
+    ('Sent from the phone', '~/Downloads/HyprLink', Icons.smartphone_rounded),
+    ('Documents', '~/Documents', Icons.description_rounded),
+    ('Pictures', '~/Pictures', Icons.image_rounded),
+  ];
+
+  Future<void> _choosePlace() => showSheet<void>(
+        context,
+        (ctx) => SheetBody(title: 'Go to', children: [
+          Group([
+            for (final p in _places)
+              GroupRow(p.$1, icon: p.$3, onTap: () {
+                Navigator.pop(ctx);
+                openDir(p.$2);
+              }),
           ]),
-          const SizedBox(height: 8),
-          if (_dirs.isEmpty && _files.isEmpty) const Hint('Folder is empty'),
-          for (final d in _dirs)
-            ListTile(
-              dense: true,
-              contentPadding: EdgeInsets.zero,
-              leading: Icon(Icons.folder_rounded, color: HyprTheme.warning),
-              title: Text((d['name'] ?? '').toString()),
-              onTap: () => openDir((d['path'] ?? '').toString()),
-            ),
+        ]),
+      );
+
+  List<Widget> _browser() {
+    final home = _dir.split('/').take(3).join('/');
+    final title = _dir == '~' || _dir == home ? 'Home folder' : (_dir.startsWith('$home/') ? _dir.substring(home.length + 1) : _dir);
+    return [
+      Heading(title, onTap: _choosePlace, trailing: [
+        IconAction(_showHidden ? Icons.visibility_rounded : Icons.visibility_off_rounded, tip: _showHidden ? 'Hide hidden files' : 'Show hidden files', onTap: _toggleHidden),
+        if (s.vaultOpen) IconAction(Icons.lock_open_rounded, tip: 'Lock again', onTap: s.lockVault),
+        IconAction(Icons.arrow_upward_rounded, tip: 'Parent folder', onTap: _parent.isEmpty ? null : () => openDir(_parent)),
+      ]),
+      if (_dirs.isEmpty && _files.isEmpty)
+        const Group([GroupRow('This folder is empty', icon: Icons.folder_open_rounded)])
+      else
+        Group([
+          for (final d in _dirs) GroupRow((d['name'] ?? '').toString(), icon: Icons.folder_rounded, minHeight: 54, onTap: () => openDir((d['path'] ?? '').toString())),
           for (final f in _files)
-            ListTile(
-              dense: true,
-              contentPadding: EdgeInsets.zero,
-              leading: Icon(_fileIcon((f['name'] ?? '').toString()), color: HyprTheme.accent),
-              title: Text((f['name'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
-              subtitle: Text(formatBytes((f['size'] as num?) ?? 0), style: TextStyle(fontSize: 12, color: HyprTheme.textMuted)),
-              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                SmallIconButton(Icons.desktop_windows_rounded, tooltip: 'Open on PC', onPressed: () => s.api.openOnDesktop((f['path'] ?? '').toString())),
-                SmallIconButton(Icons.download_rounded, tooltip: 'Save', onPressed: () => _download(f)),
-              ]),
+            GroupRow(
+              (f['name'] ?? '').toString(),
+              sub: formatBytes((f['size'] as num?) ?? 0),
+              icon: _fileIcon((f['name'] ?? '').toString()),
               onTap: () => _openOnPhone(f),
+              trailing: PopupMenuButton<String>(
+                tooltip: 'More',
+                icon: Icon(Icons.more_horiz_rounded, color: context.c.onSurfaceVariant),
+                onSelected: (a) => switch (a) { 'pc' => s.api.openOnDesktop((f['path'] ?? '').toString()), 'save' => _download(f), _ => _openOnPhone(f) },
+                itemBuilder: (_) => [
+                  menuItem(context, 'open', 'Open on the phone', icon: Icons.smartphone_rounded),
+                  menuItem(context, 'pc', 'Open on the PC', icon: Icons.computer_rounded),
+                  menuItem(context, 'save', 'Save on the phone', icon: Icons.download_rounded),
+                ],
+              ),
             ),
-        ],
-      ),
-    );
+        ]),
+    ];
   }
 
   static IconData _fileIcon(String name) {
     final ext = name.contains('.') ? name.split('.').last.toLowerCase() : '';
-    if (const ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'heic'].contains(ext)) return Icons.image_outlined;
-    if (const ['mp4', 'mkv', 'webm', 'mov', 'avi'].contains(ext)) return Icons.movie_outlined;
-    if (const ['mp3', 'flac', 'wav', 'ogg', 'm4a', 'opus'].contains(ext)) return Icons.audiotrack_outlined;
-    if (const ['pdf'].contains(ext)) return Icons.picture_as_pdf_outlined;
-    if (const ['zip', 'tar', 'gz', 'xz', 'zst', '7z', 'rar'].contains(ext)) return Icons.inventory_2_outlined;
+    if (const ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'heic'].contains(ext)) return Icons.image_rounded;
+    if (const ['mp4', 'mkv', 'webm', 'mov', 'avi'].contains(ext)) return Icons.movie_rounded;
+    if (const ['mp3', 'flac', 'wav', 'ogg', 'm4a', 'opus'].contains(ext)) return Icons.audiotrack_rounded;
+    if (const ['pdf'].contains(ext)) return Icons.picture_as_pdf_rounded;
+    if (const ['zip', 'tar', 'gz', 'xz', 'zst', '7z', 'rar'].contains(ext)) return Icons.inventory_2_rounded;
     if (const ['py', 'dart', 'js', 'ts', 'kt', 'c', 'cpp', 'h', 'hpp', 'rs', 'go', 'java', 'sh', 'lua', 'qml', 'json', 'yaml', 'toml'].contains(ext)) {
       return Icons.code_rounded;
     }
-    if (const ['txt', 'md', 'log', 'csv', 'doc', 'docx', 'odt'].contains(ext)) return Icons.article_outlined;
-    return Icons.insert_drive_file_outlined;
+    if (const ['txt', 'md', 'log', 'csv', 'doc', 'docx', 'odt'].contains(ext)) return Icons.article_rounded;
+    return Icons.insert_drive_file_rounded;
   }
 }

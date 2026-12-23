@@ -4,12 +4,16 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.os.Bundle
 import android.util.Size
 import android.view.Gravity
 import android.view.View
+import android.view.WindowInsets
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -72,10 +76,25 @@ class QrScannerActivity : Activity(), LifecycleOwner {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
+    /** The font of the app itself, which Flutter keeps in its assets. */
+    private val appFont: Typeface? by lazy {
+        runCatching { Typeface.createFromAsset(assets, "flutter_assets/assets/fonts/GoogleSansFlex.ttf") }.getOrNull()
+    }
+
+    private fun TextView.style(size: Float, weight: Int, ink: Int) {
+        textSize = size
+        setTextColor(ink)
+        appFont?.let { typeface = it }
+        fontVariationSettings = "'wght' $weight, 'opsz' ${size.toInt().coerceIn(12, 36)}"
+    }
+
+    private fun shape(fill: Int, radius: Int) = GradientDrawable().apply {
+        setColor(fill)
+        cornerRadius = dp(radius).toFloat()
+    }
+
     private fun buildUi(): View {
-        val root = FrameLayout(this).apply {
-            setBackgroundColor(Color.parseColor("#101216"))
-        }
+        val root = FrameLayout(this).apply { setBackgroundColor(SURFACE) }
 
         previewView = PreviewView(this).apply {
             layoutParams = FrameLayout.LayoutParams(
@@ -86,61 +105,63 @@ class QrScannerActivity : Activity(), LifecycleOwner {
         }
         root.addView(previewView)
 
-        // Centered viewfinder frame
+        // Where the code belongs
         val frameSize = dp(248)
-        val reticle = View(this).apply {
-            layoutParams = FrameLayout.LayoutParams(frameSize, frameSize, Gravity.CENTER)
-            background = GradientDrawable().apply {
-                setColor(Color.TRANSPARENT)
-                setStroke(dp(3), Color.parseColor("#7AA2F7"))
-                cornerRadius = dp(20).toFloat()
-            }
-        }
-        root.addView(reticle)
+        root.addView(
+            View(this).apply {
+                layoutParams = FrameLayout.LayoutParams(frameSize, frameSize, Gravity.CENTER).apply { bottomMargin = dp(90) }
+                background = shape(Color.TRANSPARENT, 40).apply { setStroke(dp(4), PRIMARY) }
+            },
+        )
 
-        // Bottom hint + Cancel button
-        val overlay = LinearLayout(this).apply {
+        val sheet = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(24), dp(20), dp(24), dp(42))
-            setBackgroundColor(Color.parseColor("#CC101216"))
+            background = GradientDrawable().apply {
+                setColor(SHEET)
+                val r = dp(32).toFloat()
+                cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+            }
+            setPadding(dp(22), dp(26), dp(22), dp(20))
+            // Keep the button clear of the gesture bar.
+            setOnApplyWindowInsetsListener { v, insets ->
+                val bar = insets.getInsets(WindowInsets.Type.systemBars()).bottom
+                v.setPadding(dp(22), dp(26), dp(22), dp(20) + bar)
+                insets
+            }
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM,
             )
         }
-
-        val title = TextView(this).apply {
-            text = "Scan HyprLink QR Code"
-            setTextColor(Color.parseColor("#F2F4F8"))
-            textSize = 17f
-            gravity = Gravity.CENTER
-        }
-        val sub = TextView(this).apply {
-            text = "Open HyprLink on your PC and click Pair Phone"
-            setTextColor(Color.parseColor("#9BA4B5"))
-            textSize = 13f
-            gravity = Gravity.CENTER
-            setPadding(0, dp(4), 0, dp(16))
-        }
-        val cancelBtn = Button(this).apply {
-            text = "Cancel"
-            setTextColor(Color.parseColor("#F2F4F8"))
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#222731"))
-                cornerRadius = dp(12).toFloat()
-            }
-            setPadding(dp(24), dp(10), dp(24), dp(10))
-            setOnClickListener {
-                setResult(RESULT_CANCELED)
-                finish()
-            }
-        }
-        overlay.addView(title)
-        overlay.addView(sub)
-        overlay.addView(cancelBtn)
-        root.addView(overlay)
+        sheet.addView(
+            TextView(this).apply {
+                text = "Scan the QR code"
+                style(24f, 600, INK)
+            },
+        )
+        sheet.addView(
+            TextView(this).apply {
+                text = "Open HyprLink on the PC and choose \"Show QR code\"."
+                style(16f, 400, INK_SOFT)
+                setPadding(0, dp(6), 0, dp(18))
+            },
+        )
+        sheet.addView(
+            Button(this).apply {
+                text = "Cancel"
+                isAllCaps = false
+                stateListAnimator = null
+                style(16f, 550, BUTTON_INK)
+                background = RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), shape(BUTTON, 27), null)
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(54))
+                setOnClickListener {
+                    setResult(RESULT_CANCELED)
+                    finish()
+                }
+            },
+        )
+        root.addView(sheet)
         return root
     }
 
@@ -176,7 +197,7 @@ class QrScannerActivity : Activity(), LifecycleOwner {
         if (requestCode == REQ_CAMERA && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
             startCamera()
         } else {
-            setResult(RESULT_CANCELED, Intent().putExtra(EXTRA_ERROR, "Camera permission denied"))
+            setResult(RESULT_CANCELED, Intent().putExtra(EXTRA_ERROR, "HyprLink needs the camera to scan the code."))
             finish()
         }
     }
@@ -253,6 +274,15 @@ class QrScannerActivity : Activity(), LifecycleOwner {
 
     companion object {
         const val EXTRA_QR_TEXT = "qr_text"
+
+        // The default palette of the app (lib/theme/hypr_theme.dart), dark because the camera picture is behind it.
+        private val SURFACE = Color.parseColor("#131318")
+        private val SHEET = Color.parseColor("#1F1F25")
+        private val PRIMARY = Color.parseColor("#C2C1FF")
+        private val INK = Color.parseColor("#E4E1E9")
+        private val INK_SOFT = Color.parseColor("#C8C5D0")
+        private val BUTTON = Color.parseColor("#454559")
+        private val BUTTON_INK = Color.parseColor("#E2E0F9")
         const val EXTRA_ERROR = "error"
         private const val REQ_CAMERA = 9101
     }
