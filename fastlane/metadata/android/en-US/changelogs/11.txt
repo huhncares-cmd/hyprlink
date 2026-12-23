@@ -1,0 +1,2 @@
+- Unlock the Vault with your fingerprint directly from the share sheet
+- About: an unreadable app version is shown as "?" instead of a wrong number
