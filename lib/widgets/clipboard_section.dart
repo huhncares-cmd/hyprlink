@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import '../l10n/l10n.dart';
 import '../models/hypr_models.dart';
 import '../services/app_state.dart';
 import '../services/native.dart';
@@ -106,15 +107,14 @@ class ClipboardSectionState extends State<ClipboardSection> {
         await _copyMediaToPhone(
           mediaId: mediaId,
           filename: filename,
-          labelPrefix: 'Copied',
-          showDownloadingToast: true,
+                    showDownloadingToast: true,
         );
         return;
       }
 
       final text = (res['text'] ?? '').toString();
       if (text.trim().isEmpty) {
-        toast(context, 'Nothing to copy on the PC');
+        toast(context, tr('The PC clipboard is empty'));
         return;
       }
       _s.rememberSyncedClip(text);
@@ -122,9 +122,9 @@ class ClipboardSectionState extends State<ClipboardSection> {
       if (!mounted) return;
       final preview = text.trim().replaceAll(RegExp(r'\s+'), ' ');
       final short = preview.length > 36 ? '${preview.substring(0, 36)}…' : preview;
-      toast(context, ok ? 'Copied: $short' : 'Could not copy');
+      toast(context, ok ? tr('Copied: {text}', {'text': short}) : tr("Couldn't copy"));
     } catch (e) {
-      if (mounted) toast(context, 'The PC did not answer');
+      if (mounted) toast(context, tr("The PC isn't responding"));
     }
   }
 
@@ -135,26 +135,26 @@ class ClipboardSectionState extends State<ClipboardSection> {
       if (kind == 'image' || kind == 'file') {
         final bytes = item['bytes'];
         if (bytes is! Uint8List || bytes.isEmpty) {
-          if (mounted) toast(context, 'Nothing to copy on the phone');
+          if (mounted) toast(context, tr('The phone clipboard is empty'));
           return;
         }
         final filename = (item['filename'] ?? (kind == 'image' ? 'clipboard.png' : 'clipboard.bin')).toString();
         final mime = (item['mime'] ?? 'application/octet-stream').toString();
         final sig = (item['sig'] ?? '').toString();
         if (sig.isNotEmpty) _s.rememberSyncedClip(sig);
-        if (mounted) toast(context, 'Sending $filename');
+        if (mounted) toast(context, tr('Sending {name}…', {'name': filename}));
         final res = await _s.api.sendClipboardMedia(filename, mime, bytes, notify: true);
         if (!mounted) return;
         await _applyHistoryOrReload(res);
         if (mounted) {
-          toast(context, res['ok'] == true ? '$filename is on the PC clipboard' : 'Not sent: ${res['error'] ?? ''}');
+          toast(context, res['ok'] == true ? tr('{name} copied to the PC clipboard', {'name': filename}) : tr("Couldn't send: {error}", {'error': res['error'] ?? ''}));
         }
         return;
       }
 
       final text = (item['text'] ?? '').toString();
       if (text.trim().isEmpty) {
-        if (mounted) toast(context, 'Nothing to copy on the phone');
+        if (mounted) toast(context, tr('The phone clipboard is empty'));
         return;
       }
       _s.rememberSyncedClip(text);
@@ -162,10 +162,10 @@ class ClipboardSectionState extends State<ClipboardSection> {
       if (!mounted) return;
       await _applyHistoryOrReload(res);
       if (mounted) {
-        toast(context, res['ok'] == true ? 'On the PC clipboard' : 'Not sent: ${res['error'] ?? ''}');
+        toast(context, res['ok'] == true ? tr('Copied to the PC clipboard') : tr("Couldn't send: {error}", {'error': res['error'] ?? ''}));
       }
     } catch (e) {
-      if (mounted) toast(context, 'The PC did not answer');
+      if (mounted) toast(context, tr("The PC isn't responding"));
     }
   }
 
@@ -177,12 +177,11 @@ class ClipboardSectionState extends State<ClipboardSection> {
   Future<void> _copyMediaToPhone({
     required String mediaId,
     required String filename,
-    required String labelPrefix,
     bool showDownloadingToast = false,
   }) async {
     Uint8List? bytes = _thumbCache[mediaId];
     if (bytes == null) {
-      if (showDownloadingToast) toast(context, 'Loading $filename');
+      if (showDownloadingToast) toast(context, tr('Downloading {name}…', {'name': filename}));
       bytes = await _s.api.downloadClipboardMedia(mediaId);
       if (!mounted) return;
       if (bytes != null && bytes.isNotEmpty) {
@@ -190,14 +189,14 @@ class ClipboardSectionState extends State<ClipboardSection> {
       }
     }
     if (bytes == null || bytes.isEmpty) {
-      toast(context, showDownloadingToast ? 'Could not load $filename' : 'The PC no longer has it');
+      toast(context, showDownloadingToast ? tr("Couldn't load {name}", {'name': filename}) : tr('No longer available on the PC'));
       return;
     }
     _s.rememberSyncedClip('media:$mediaId');
     final ok = await Native.setClipboardMedia(filename, bytes, mediaId: mediaId);
     if (!mounted) return;
     final data = bytes;
-    toast(context, ok ? '$labelPrefix: $filename' : 'Could not copy', action: 'Open', onAction: () => Native.openFileOnPhone(filename, data));
+    toast(context, ok ? tr('Copied: {text}', {'text': filename}) : tr("Couldn't copy"), action: tr('Open'), onAction: () => Native.openFileOnPhone(filename, data));
   }
 
   Future<void> _onTapHistoryItem(Map<String, dynamic> c) async {
@@ -207,15 +206,14 @@ class ClipboardSectionState extends State<ClipboardSection> {
       await _copyMediaToPhone(
         mediaId: mediaId,
         filename: (c['filename'] ?? 'clipboard.bin').toString(),
-        labelPrefix: 'Copied',
-      );
+              );
       return;
     }
     final text = (c['text'] ?? '').toString();
     _s.rememberSyncedClip(text);
     await Native.setClipboard(text);
     await _s.api.sendClipboard(text, notify: false);
-    if (mounted) toast(context, 'Copied on the phone and the PC');
+    if (mounted) toast(context, tr('Copied on both devices'));
   }
 
   void _showImagePreview(String mediaId, String filename, Uint8List bytes) {
@@ -235,16 +233,16 @@ class ClipboardSectionState extends State<ClipboardSection> {
         const Gap(16),
         Row(children: [
           Expanded(
-            child: Pill('Open', icon: Icons.open_in_new_rounded, height: 54, onTap: () {
+            child: Pill(tr('Open'), icon: Icons.open_in_new_rounded, height: 54, onTap: () {
               Navigator.pop(ctx);
               Native.openFileOnPhone(filename, bytes);
             }),
           ),
           const Gap(8),
           Expanded(
-            child: Pill.main('Copy', icon: Icons.copy_rounded, height: 54, onTap: () {
+            child: Pill.main(tr('Copy'), icon: Icons.copy_rounded, height: 54, onTap: () {
               Navigator.pop(ctx);
-              _copyMediaToPhone(mediaId: mediaId, filename: filename, labelPrefix: 'Copied');
+              _copyMediaToPhone(mediaId: mediaId, filename: filename);
             }),
           ),
         ]),
@@ -266,7 +264,7 @@ class ClipboardSectionState extends State<ClipboardSection> {
             for (final c in older.take(_expanded ? 15 : 2)) _historyRow(c),
             if (hidden > 0)
               GroupRow(
-                _expanded ? 'Show less' : 'Show $hidden more',
+                _expanded ? tr('Show less') : tr('Show {n} more', {'n': hidden}),
                 icon: _expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
                 onTap: () {
                   setState(() => _expanded = !_expanded);
@@ -300,12 +298,12 @@ class ClipboardSectionState extends State<ClipboardSection> {
             SizedBox(
               height: 40,
               child: Row(children: [
-                Expanded(child: Txt('On the PC clipboard', 14, w: 550, color: ink)),
+                Expanded(child: Txt(tr('PC clipboard'), 14, w: 550, color: ink)),
                 if (!empty) _menu(_current, color: ink, all: true),
               ]),
             ),
             if (empty)
-              Text('Nothing copied yet', style: flex(16, color: ink))
+              Text(tr('Nothing copied yet'), style: flex(16, color: ink))
             else if (_isMedia(_current))
               Row(children: [
                 _thumb(_current, 64),
@@ -316,15 +314,15 @@ class ClipboardSectionState extends State<ClipboardSection> {
                     if (_current['size'] is num) Txt(formatBytes(_current['size'] as num), 13.5, color: ink),
                   ]),
                 ),
-                if (image != null) IconAction(Icons.zoom_out_map_rounded, tip: 'Look at it', color: ink, onTap: () => _showImagePreview(_current['media_id'].toString(), _titleOf(_current), image)),
+                if (image != null) IconAction(Icons.zoom_out_map_rounded, tip: tr('Preview'), color: ink, onTap: () => _showImagePreview(_current['media_id'].toString(), _titleOf(_current), image)),
               ])
             else
               Text(_titleOf(_current), maxLines: 3, overflow: TextOverflow.ellipsis, style: mono(16, color: ink)),
             const Gap(16),
             Row(children: [
-              Expanded(child: Pill.main('From PC', icon: Icons.download_rounded, onTap: _pullClipboard)),
+              Expanded(child: Pill.main(tr('From PC'), icon: Icons.download_rounded, onTap: _pullClipboard)),
               const Gap(8),
-              Expanded(child: Pill('To PC', icon: Icons.upload_rounded, bg: c.surface, fg: c.onSurface, onTap: _pushClipboard)),
+              Expanded(child: Pill(tr('To PC'), icon: Icons.upload_rounded, bg: c.surface, fg: c.onSurface, onTap: _pushClipboard)),
             ]),
           ]),
         ),
@@ -349,13 +347,13 @@ class ClipboardSectionState extends State<ClipboardSection> {
   }
 
   Widget _menu(Map<String, dynamic> clip, {Color? color, bool all = false}) => PopupMenuButton<String>(
-        tooltip: 'More',
+        tooltip: tr('More options'),
         icon: Icon(Icons.more_horiz_rounded, color: color ?? context.c.onSurfaceVariant),
         onSelected: (a) => a == 'clear' ? _clipAction('clear') : _clipAction(a, clip['id'].toString()),
         itemBuilder: (_) => [
-          menuItem(context, 'pin', clip['pinned'] == true ? 'Unpin' : 'Pin', icon: Icons.push_pin_outlined),
-          menuItem(context, 'delete', 'Delete', icon: Icons.delete_outline_rounded, danger: true),
-          if (all) menuItem(context, 'clear', 'Delete the whole list', icon: Icons.delete_sweep_rounded, danger: true),
+          menuItem(context, 'pin', clip['pinned'] == true ? tr('Unpin') : tr('Pin'), icon: Icons.push_pin_outlined),
+          menuItem(context, 'delete', tr('Delete'), icon: Icons.delete_outline_rounded, danger: true),
+          if (all) menuItem(context, 'clear', tr('Clear all'), icon: Icons.delete_sweep_rounded, danger: true),
         ],
       );
 
@@ -364,7 +362,7 @@ class ClipboardSectionState extends State<ClipboardSection> {
     final bytes = _thumbCache[(c['media_id'] ?? '').toString()];
     return GroupRow(
       _titleOf(c).replaceAll(RegExp(r'\s+'), ' '),
-      sub: media && c['size'] is num ? '${c['kind'] == 'image' ? 'Picture' : 'File'}, ${formatBytes(c['size'] as num)}' : null,
+      sub: media && c['size'] is num ? '${c['kind'] == 'image' ? tr('Image') : tr('File')}, ${formatBytes(c['size'] as num)}' : null,
       leading: media
           ? GestureDetector(
               onTap: c['kind'] == 'image' && bytes != null ? () => _showImagePreview(c['media_id'].toString(), _titleOf(c), bytes) : null,

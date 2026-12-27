@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../l10n/l10n.dart';
 import '../services/device_key.dart';
 import '../services/hypr_api_client.dart';
 import '../services/native.dart';
@@ -57,7 +58,7 @@ class _AboutSheetState extends State<AboutSheet> {
   }
 
   String get _keystoreLabel {
-    if (!_keyStatus.paired) return 'Not paired yet';
+    if (!_keyStatus.paired) return tr('Not paired');
     final badge = _keyStatus.securityBadge;
     return badge.isNotEmpty ? badge : 'Android Keystore';
   }
@@ -75,7 +76,7 @@ class _AboutSheetState extends State<AboutSheet> {
       'License: GPL-3.0-or-later',
     ];
     await Clipboard.setData(ClipboardData(text: lines.join('\n')));
-    if (mounted) toast(context, 'Copied');
+    if (mounted) toast(context, tr('Copied'));
   }
 
   @override
@@ -84,19 +85,19 @@ class _AboutSheetState extends State<AboutSheet> {
     final pin = api?.session.certPin ?? '';
     return SheetBody(
       title: 'HyprLink',
-      sub: 'Version $_versionName, build $_versionCode',
-      trailing: [IconAction(Icons.copy_rounded, tip: 'Copy this for a bug report', onTap: _copyDiagnostics)],
+      sub: tr('Version {version}, build {build}', {'version': _versionName, 'build': _versionCode}),
+      trailing: [IconAction(Icons.copy_rounded, tip: tr('Copy details for a bug report'), onTap: _copyDiagnostics)],
       children: [
         Group([
-          if (api != null && api.hostname.isNotEmpty) GroupRow(api.hostname, sub: 'Paired PC', icon: Icons.computer_rounded),
-          GroupRow(_deviceLabel, sub: 'This phone', icon: Icons.smartphone_rounded),
-          GroupRow('Where the keys are stored', sub: _keystoreLabel, icon: Icons.key_rounded),
-          if (pin.isNotEmpty) GroupRow('Certificate of the PC', sub: pin, subLines: 3, icon: Icons.verified_user_rounded),
+          if (api != null && api.hostname.isNotEmpty) GroupRow(api.hostname, sub: tr('Paired PC'), icon: Icons.computer_rounded),
+          GroupRow(_deviceLabel, sub: tr('This phone'), icon: Icons.smartphone_rounded),
+          GroupRow(tr('Key storage'), sub: _keystoreLabel, icon: Icons.key_rounded),
+          if (pin.isNotEmpty) GroupRow(tr('PC certificate'), sub: pin, subLines: 3, icon: Icons.verified_user_rounded),
         ]),
         const Gap(10),
         Group([
-          const GroupRow('Raphael Matjeschk', sub: 'Made by', icon: Icons.person_rounded),
-          GroupRow('Licences', sub: 'Free software, GPL-3.0-or-later', icon: Icons.description_rounded, chevron: true, onTap: () => showLicensePage(context: context, applicationName: 'HyprLink', applicationVersion: _versionName)),
+          GroupRow('Raphael Matjeschk', sub: tr('Developed by'), icon: Icons.person_rounded),
+          GroupRow(tr('Licences'), sub: tr('Free software, GPL-3.0-or-later'), icon: Icons.description_rounded, chevron: true, onTap: () => showLicensePage(context: context, applicationName: 'HyprLink', applicationVersion: _versionName)),
         ]),
       ],
     );

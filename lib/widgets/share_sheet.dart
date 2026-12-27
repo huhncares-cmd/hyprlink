@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import '../l10n/l10n.dart';
 import '../services/app_state.dart';
 import '../theme/hypr_theme.dart';
 import 'ui.dart';
@@ -77,7 +78,7 @@ class _ShareToDesktopSheetState extends State<ShareToDesktopSheet> {
 
   /// Runs the biometric prompt; returns false (and shows why) when the Vault stayed locked.
   Future<bool> _unlock() async {
-    setState(() => _progress = 'Waiting for your fingerprint');
+    setState(() => _progress = tr('Waiting for your fingerprint…'));
     final error = await s.unlockVaultWithBiometrics();
     if (error == null) return true;
     if (mounted) {
@@ -97,13 +98,13 @@ class _ShareToDesktopSheetState extends State<ShareToDesktopSheet> {
     });
     if (await s.shareNeedsVault() && !await _unlock()) return;
     if (!mounted) return;
-    setState(() => _progress = 'Sending');
+    setState(() => _progress = tr('Sending…'));
     var res = await _upload();
     if (_vaultRejected(res) && mounted) {
       // The desktop locked the Vault in the meantime (idle timeout or locked from the tray).
       s.setVault(false, triggerRefresh: false);
       if (!await _unlock() || !mounted) return;
-      setState(() => _progress = 'Sending');
+      setState(() => _progress = tr('Sending…'));
       res = await _upload();
     }
     if (!mounted) return;
@@ -112,30 +113,30 @@ class _ShareToDesktopSheetState extends State<ShareToDesktopSheet> {
         _sending = false;
         _progress = '';
         _needsVault = !s.vaultOpen && s.moduleRequiresVault('files');
-        _error = (res['error'] ?? 'Not sent').toString();
+        _error = (res['error'] ?? tr("Couldn't send")).toString();
       });
       return;
     }
-    toast(context, 'Sent to the PC');
+    toast(context, tr('Sent to the PC'));
     Navigator.pop(context);
   }
 
   @override
   Widget build(BuildContext context) {
-    final host = s.api.hostname.isEmpty ? 'your PC' : s.api.hostname;
-    return SheetBody(title: 'Send to $host', children: [
+    final host = s.api.hostname;
+    return SheetBody(title: host.isEmpty ? tr('Send to your PC') : tr('Send to {host}', {'host': host}), children: [
       Group([
         if (widget.text.isNotEmpty)
           Padding(
             padding: const EdgeInsets.all(18),
             child: Text(widget.text, maxLines: 5, overflow: TextOverflow.ellipsis, style: flex(15.5, h: 1.4, color: context.c.onSurface)),
           ),
-        if (widget.bytes != null) GroupRow(widget.filename ?? 'File', sub: formatBytes(widget.bytes!.length), icon: Icons.insert_drive_file_rounded),
-        ToggleRow('Open it on the PC', sub: widget.bytes != null ? 'It is saved in Downloads either way' : null, value: _open, onChanged: (v) => setState(() => _open = v)),
+        if (widget.bytes != null) GroupRow(widget.filename ?? tr('File'), sub: formatBytes(widget.bytes!.length), icon: Icons.insert_drive_file_rounded),
+        ToggleRow(tr('Open on PC'), sub: widget.bytes != null ? tr('Always saved to Downloads as well') : null, value: _open, onChanged: (v) => setState(() => _open = v)),
       ]),
       const Gap(16),
       Pill.main(
-        _sending ? _progress : (_needsVault ? 'Unlock and send' : 'Send'),
+        _sending ? _progress : (_needsVault ? tr('Unlock and send') : tr('Send')),
         icon: _needsVault ? Icons.fingerprint_rounded : Icons.send_rounded,
         height: 56,
         size: 16,

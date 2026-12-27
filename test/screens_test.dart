@@ -5,7 +5,10 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hyprlink/l10n/de.dart';
+import 'package:hyprlink/l10n/l10n.dart';
 import 'package:hyprlink/main.dart';
 import 'package:hyprlink/screens/home_screen.dart';
 import 'package:hyprlink/screens/login_screen.dart';
@@ -14,8 +17,9 @@ import 'package:hyprlink/theme/hypr_theme.dart';
 
 import 'support/demo_pc.dart';
 
-// Opens every page of the real app against [DemoPc]: nothing may throw or run out of its box.
-// With OUT=<folder> it also writes the pictures for the README and the stores:
+// Opens every page of the real app against [DemoPc], in every language: nothing may throw or run
+// out of its box. With OUT=<folder> it also writes the pictures for the README and the stores, the
+// German ones as <name>-de.png:
 //   OUT=/tmp/shots flutter test test/screens_test.dart
 //   ONLY=files   only scenes with this in their name
 //   LIGHT=1      light colours
@@ -52,74 +56,93 @@ void main() {
 
   void shot(String name, Future<void> Function(WidgetTester tester) steps, {bool login = false}) {
     if (_only.isNotEmpty && !name.contains(_only)) return;
-    testWidgets(name, (tester) async {
-      tester.view.physicalSize = const Size(1080, 2410);
-      tester.view.devicePixelRatio = _ratio;
-      tester.view.padding = const FakeViewPadding(top: 100, bottom: 40);
-      addTearDown(tester.view.reset);
-      debugDisableShadows = false;
-      AppUpdate.instance.reset();
-      const update = MethodChannel('dev.matjeschk.hyprlink/update');
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(update, (call) async => switch (call.method) {
+    for (final locale in L10n.supported) {
+      final lang = locale.languageCode;
+      final title = lang == 'en' ? name : '$name-$lang';
+      testWidgets(title, (tester) async {
+        L10n.update([locale]);
+        addTearDown(() => L10n.update(const [Locale('en')]));
+        tester.view.physicalSize = const Size(1080, 2410);
+        tester.view.devicePixelRatio = _ratio;
+        tester.view.padding = const FakeViewPadding(top: 100, bottom: 40);
+        addTearDown(tester.view.reset);
+        debugDisableShadows = false;
+        AppUpdate.instance.reset();
+        const update = MethodChannel('dev.matjeschk.hyprlink/update');
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          update,
+          (call) async => switch (call.method) {
             'status' => {'official': true, 'store': '', 'enabled': true, 'auto': true},
             'check' => {'version': '3.1.0', 'newer': true, 'size': 58074181, 'notes': '- Updates straight from GitHub\n- Sleeps while the PC is out of reach'},
             _ => null,
-          });
-      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(update, null));
-      for (final c in const ['files', 'media', 'vault', 'store']) {
-        final channel = MethodChannel('dev.matjeschk.hyprlink/$c');
-        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async => switch (call.method) {
+          },
+        );
+        addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(update, null));
+        for (final c in const ['files', 'media', 'vault', 'store']) {
+          final channel = MethodChannel('dev.matjeschk.hyprlink/$c');
+          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            channel,
+            (call) async => switch (call.method) {
               'notificationMirrorStatus' => {'permission': true, 'enabled': true},
               'isEnabled' => true,
               'getAppInfo' => {'version_name': '3.0.0', 'version_code': 12, 'device_model': 'Fairphone 5', 'android_release': '15', 'android_sdk': 35},
               'status' => {'available': true, 'paired': true, 'hasDeviceKey': true, 'hasVaultKey': true, 'deviceKeyHw': 'strongbox', 'vaultKeyHw': 'strongbox'},
               'createKeyPairSet' => {'device_public_key': 'a', 'vault_public_key': 'b'},
               _ => null,
-            });
-        addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
-      }
-      HyprTheme.paletteNotifier.value = HyprPalette(isDark: !_light);
-      final (screen, cover) = (await tester.runAsync(() async => (await picture('SCREEN', Colors.indigo, Colors.teal), await picture('COVER', Colors.pink, Colors.orange))))!;
-      pc = DemoPc(screen: screen, cover: cover);
-      final frame = GlobalKey();
-      await tester.pumpWidget(RepaintBoundary(
-        key: frame,
-        child: MaterialApp(
-          debugShowCheckedModeBanner: false,
-          theme: HyprTheme.buildTheme(HyprTheme.paletteNotifier.value),
-          builder: (context, child) => AnnotatedRegion(value: systemBars(!_light), child: child!),
-          home: login ? LoginScreen(api: pc, onAuthenticated: () {}, autoScan: false) : HomeScreen(api: pc, onLogout: () {}),
-        ),
-      ));
-      await _settle(tester);
-      await steps(tester);
-      await tester.pump(const Duration(seconds: 2));
-      await _settle(tester);
-      if (_out.isNotEmpty) {
-        await tester.runAsync(() async {
-          final img = await (frame.currentContext!.findRenderObject()! as RenderRepaintBoundary).toImage(pixelRatio: _ratio);
-          final png = await img.toByteData(format: ui.ImageByteFormat.png);
-          File('$_out/$name.png').writeAsBytesSync(png!.buffer.asUint8List());
-        });
-      }
-      debugDisableShadows = true;
-      expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox());
-      await tester.pump(const Duration(seconds: 6));
-    });
+            },
+          );
+          addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+        }
+        HyprTheme.paletteNotifier.value = HyprPalette(isDark: !_light);
+        final (screen, cover) = (await tester.runAsync(() async => (await picture('SCREEN', Colors.indigo, Colors.teal), await picture('COVER', Colors.pink, Colors.orange))))!;
+        pc = DemoPc(screen: screen, cover: cover);
+        final frame = GlobalKey();
+        await tester.pumpWidget(
+          RepaintBoundary(
+            key: frame,
+            child: MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: HyprTheme.buildTheme(HyprTheme.paletteNotifier.value),
+              builder: (context, child) => AnnotatedRegion(value: systemBars(!_light), child: child!),
+              locale: locale,
+              supportedLocales: L10n.supported,
+              localizationsDelegates: GlobalMaterialLocalizations.delegates,
+              home: login ? LoginScreen(api: pc, onAuthenticated: () {}, autoScan: false) : HomeScreen(api: pc, onLogout: () {}),
+            ),
+          ),
+        );
+        await _settle(tester);
+        await steps(tester);
+        await tester.pump(const Duration(seconds: 2));
+        await _settle(tester);
+        if (_out.isNotEmpty) {
+          await tester.runAsync(() async {
+            final img = await (frame.currentContext!.findRenderObject()! as RenderRepaintBoundary).toImage(pixelRatio: _ratio);
+            final png = await img.toByteData(format: ui.ImageByteFormat.png);
+            File('$_out/$title.png').writeAsBytesSync(png!.buffer.asUint8List());
+          });
+        }
+        debugDisableShadows = true;
+        expect(tester.takeException(), isNull);
+        expect(_forgotten(tester), isEmpty, reason: 'still in English');
+      expect(_cut(tester), isEmpty, reason: 'cut off');
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 6));
+      });
+    }
   }
 
   Future<void> go(WidgetTester t, String tab) async {
-    await t.tap(find.text(tab).last);
+    await t.tap(find.text(tr(tab)).last);
     await _settle(t);
   }
 
   shot('control', (t) async {});
-  shot('control-sheet', (t) async => t.tap(find.text('Keyboard')));
-  shot('control-macros', (t) async => t.tap(find.text('Macros')));
-  shot('control-spaces', (t) async => t.tap(find.text('Spaces')));
-  shot('control-sound', (t) async => t.tap(find.text('Sound')));
-  shot('settings', (t) async => t.tap(find.byTooltip('Settings').first));
+  shot('control-sheet', (t) async => t.tap(find.text(tr('Keyboard'))));
+  shot('control-macros', (t) async => t.tap(find.text(tr('Macros'))));
+  shot('control-spaces', (t) async => t.tap(find.text(tr('Spaces'))));
+  shot('control-sound', (t) async => t.tap(find.text(tr('Sound'))));
+  shot('settings', (t) async => t.tap(find.byTooltip(tr('Settings')).first));
   shot('offline', (t) async {
     pc.away = true;
     await t.pump(const Duration(seconds: 5));
@@ -134,40 +157,44 @@ void main() {
     pc.responses['/api/v1/live'] = {...DemoPc.live, 'capabilities': caps};
     await t.pump(const Duration(seconds: 5));
     await _settle(t);
-    expect(find.text('Assistant'), findsNothing);
-    expect(find.text('Files'), findsWidgets);
+    expect(find.text(tr('Assistant')), findsNothing);
+    expect(find.text(tr('Files')), findsWidgets);
   });
   shot('files', (t) => go(t, 'Files'));
   shot('pc', (t) => go(t, 'PC'));
   shot('terminal', (t) async {
     await go(t, 'PC');
-    await t.tap(find.text('Terminal'));
+    await t.tap(find.text(tr('Terminal')));
     await _settle(t);
     pc.streams.last.add({'d': base64Encode(utf8.encode(_shell.replaceAll('\n', '\r\n'))), 'o': _shell.length});
   });
   shot('windows', (t) async {
     await go(t, 'PC');
-    await t.tap(find.text('Windows'));
+    await t.tap(find.text(tr('Windows')));
   });
   shot('window-menu', (t) async {
     await go(t, 'PC');
-    await t.tap(find.text('Windows'));
+    await t.tap(find.text(tr('Windows')));
     await _settle(t);
-    await t.tap(find.byTooltip('More').first);
+    await t.tap(find.byTooltip(tr('More options')).first);
   });
   shot('system', (t) async {
     await go(t, 'PC');
-    await t.tap(find.text('System'));
+    await t.tap(find.text(tr('System')));
   });
   shot('assistant', (t) async {
     await t.pump(const Duration(seconds: 3));
     await go(t, 'Assistant');
   });
   shot('assistant-new', (t) async {
-    pc.responses['/api/v1/status'] = {...DemoPc.status, 'history': const [], 'session': const {'id': 's9', 'title': 'New chat'}};
+    const session = {'id': 's9', 'title': 'New Chat'};
+    pc.responses['/api/v1/status'] = {...DemoPc.status, 'history': const [], 'session': session};
     pc.responses['/api/v1/live'] = {'ok': true, '_status': 200, 'busy': false};
-    await t.pump(const Duration(seconds: 3));
+    pc.responses['/api/v1/sessions'] = {'ok': true, '_status': 200, 'history': const [], 'session': session};
     await go(t, 'Assistant');
+    await t.tap(find.byTooltip(tr('New chat')));
+    await _settle(t);
+    expect(find.text(tr('How can I help?')), findsOneWidget);
   });
   shot('chats', (t) async {
     await go(t, 'Assistant');
@@ -181,7 +208,7 @@ void main() {
   });
   shot('memory', (t) async {
     await go(t, 'Assistant');
-    await t.tap(find.byTooltip('What it remembers'));
+    await t.tap(find.byTooltip(tr('Memory')));
   });
   shot('my-pc', (t) async => t.tap(find.text('arch-pc').first));
   shot('player', (t) async {
@@ -189,21 +216,21 @@ void main() {
     await t.tap(find.text('Night Train North').last);
   });
   shot('about', (t) async {
-    await t.tap(find.byTooltip('Settings').first);
+    await t.tap(find.byTooltip(tr('Settings')).first);
     await _settle(t);
-    await t.ensureVisible(find.text('About HyprLink'));
-    await t.tap(find.text('About HyprLink'));
+    await t.ensureVisible(find.text(tr('About HyprLink')));
+    await t.tap(find.text(tr('About HyprLink')));
   });
   shot('update', (t) async {
-    await t.tap(find.byTooltip('Settings').first);
+    await t.tap(find.byTooltip(tr('Settings')).first);
     await _settle(t);
-    await t.ensureVisible(find.text('Check for updates'));
-    await t.tap(find.text('Check for updates'));
+    await t.ensureVisible(find.text(tr('Check for updates')));
+    await t.tap(find.text(tr('Check for updates')));
   });
   shot('new-macro', (t) async {
-    await t.tap(find.text('Macros').last);
+    await t.tap(find.text(tr('Macros')).last);
     await _settle(t);
-    await t.tap(find.byTooltip('Add a macro'));
+    await t.tap(find.byTooltip(tr('Add macro')));
   });
   shot('locked', (t) async {
     final caps = Map<String, dynamic>.from(DemoPc.status['capabilities'] as Map)..['effective_vault_modules'] = {'files': true, 'clipboard': true};
@@ -214,14 +241,14 @@ void main() {
   });
   shot('live', (t) async {
     await go(t, 'PC');
-    await t.tap(find.byTooltip('Fullscreen').first);
+    await t.tap(find.byTooltip(tr('Fullscreen')).first);
     await _settle(t);
     t.view.physicalSize = const Size(2410, 1080);
     t.view.padding = FakeViewPadding.zero;
   });
   shot('login', (t) async {}, login: true);
   shot('login-wait', (t) async {
-    await t.tap(find.text('Type the code instead'));
+    await t.tap(find.text(tr('Enter code manually')));
     await _settle(t);
     final pin = List.filled(32, 'AB').join();
     await t.enterText(find.byType(TextField), 'hyprlink://pair?v=2&t=abcdefghijklmnopqrstuvwx&h=arch-pc&fp=$pin&u=https://192.168.1.20:8765');
@@ -229,7 +256,8 @@ void main() {
   }, login: true);
 }
 
-const _shell = '\x1b[34m~\x1b[0m git -C dotfiles status -s\n'
+const _shell =
+    '\x1b[34m~\x1b[0m git -C dotfiles status -s\n'
     '\x1b[31m M\x1b[0m quickshell/Bar.qml\n'
     '\x1b[31m??\x1b[0m hypr/monitors.lua\n\n'
     '\x1b[34m~\x1b[0m df -h /\n'
@@ -237,6 +265,20 @@ const _shell = '\x1b[34m~\x1b[0m git -C dotfiles status -s\n'
     '\x1b[34m~\x1b[0m systemctl --user status hyprlink\n'
     'hyprlink.service - HyprLink bridge\n  Active: \x1b[32mactive (running)\x1b[0m\n  Memory: 61.2M\n\n'
     '\x1b[34m~\x1b[0m ';
+
+/// Texts on the screen that have a German version but are shown in English.
+Iterable<String> _forgotten(WidgetTester tester) =>
+    L10n.language == 'en' ? const [] : tester.widgetList<Text>(find.byType(Text)).map((w) => w.data ?? '').where((s) => (de[s] ?? s) != s && !de.containsValue(s) && !_names.contains(s));
+
+/// Texts of the app that do not fit where they stand. Names and messages from the PC may be cut.
+Iterable<String> _cut(WidgetTester tester) => tester
+    .widgetList<Text>(find.byType(Text))
+    .where((w) => de.containsKey(w.data) || de.containsValue(w.data))
+    .where((w) => tester.renderObject<RenderParagraph>(find.descendant(of: find.byWidget(w), matching: find.byType(RichText)).first).didExceedMaxLines)
+    .map((w) => w.data!);
+
+/// Folders on the PC, their names are not translated.
+const _names = {'Documents', 'Pictures'};
 
 /// Spinners never stop, so waiting for "settled" would hang: a fixed second is enough here.
 Future<void> _settle(WidgetTester tester) async {

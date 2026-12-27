@@ -177,7 +177,7 @@ class PhoneNotificationListener : NotificationListenerService() {
         allowedOpenPackages.add(pkg)
 
         var canReply = false
-        var replyTitle = "Reply"
+        var replyTitle = getString(R.string.reply)
         val actionsJson = JSONArray()
         val rawActions = n.actions?.toList() ?: emptyList()
         if (rawActions.isNotEmpty()) {

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../l10n/l10n.dart';
 import '../services/app_state.dart';
 import '../services/native.dart';
 import '../theme/hypr_theme.dart';
@@ -192,7 +193,7 @@ class _LiveScreenState extends State<LiveScreen> {
     if (!mounted) return;
     setState(() => _audioOn = ok);
     if (!ok) {
-      toast(context, 'The sound of the PC is not available');
+      toast(context, tr('PC audio is not available'));
     }
   }
 
@@ -278,11 +279,11 @@ class _LiveScreenState extends State<LiveScreen> {
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Field(
             controller: ctrl,
-            hint: 'Type on ${api.hostname.isEmpty ? 'the PC' : api.hostname}',
+            hint: api.hostname.isEmpty ? tr('Type on the PC') : tr('Type on {host}', {'host': api.hostname}),
             autofocus: true,
             action: TextInputAction.send,
             onSubmitted: (_) => send(),
-            trailing: [RoundButton(Icons.send_rounded, tip: 'Send', size: 42, iconSize: 20, bg: ctx.c.primary, fg: ctx.c.onPrimary, onTap: send)],
+            trailing: [RoundButton(Icons.send_rounded, tip: tr('Send'), size: 42, iconSize: 20, bg: ctx.c.primary, fg: ctx.c.onPrimary, onTap: send)],
           ),
           const Gap(8),
           KeyGrid(api: api),
@@ -316,7 +317,7 @@ class _LiveScreenState extends State<LiveScreen> {
               child: _frame == null
                   ? Column(mainAxisSize: MainAxisSize.min, children: [
                       if (!_failed) ...[const CircularProgressIndicator(strokeWidth: 3), const Gap(16)],
-                      Txt(_failed ? 'The PC sends no picture' : 'Loading the picture', 16, color: c.onSurfaceVariant),
+                      Txt(_failed ? tr('No picture from the PC') : tr('Loading…'), 16, color: c.onSurfaceVariant),
                     ])
                   : AspectRatio(
                       aspectRatio: _aspect,
@@ -378,7 +379,7 @@ class _LiveScreenState extends State<LiveScreen> {
           ),
         // Brings the controls back without clicking on the PC.
         if (!_controls)
-          Positioned(top: 10, right: 8, child: RoundButton(Icons.more_horiz_rounded, tip: 'Show the controls', size: 44, bg: bar, fg: c.onSurface, onTap: _toggleControls)),
+          Positioned(top: 10, right: 8, child: RoundButton(Icons.more_horiz_rounded, tip: tr('Show controls'), size: 44, bg: bar, fg: c.onSurface, onTap: _toggleControls)),
         AnimatedPositioned(
           duration: const Duration(milliseconds: 220),
           curve: Curves.easeOutCubic,
@@ -388,7 +389,7 @@ class _LiveScreenState extends State<LiveScreen> {
           child: SafeArea(
             bottom: false,
             child: Row(children: [
-              RoundButton(Icons.close_rounded, tip: 'Close', bg: bar, fg: c.onSurface, onTap: () => Navigator.of(context).pop()),
+              RoundButton(Icons.close_rounded, tip: tr('Close'), bg: bar, fg: c.onSurface, onTap: () => Navigator.of(context).pop()),
               const Gap(8),
               Expanded(
                 child: SingleChildScrollView(
@@ -396,7 +397,7 @@ class _LiveScreenState extends State<LiveScreen> {
                   child: SizedBox(
                     width: outputs.length * 104.0,
                     child: Segments(
-                      [for (final o in outputs) (null, o == 'focused' ? 'Active' : o == 'all' ? 'All' : o)],
+                      [for (final o in outputs) (null, o == 'focused' ? tr('Active') : o == 'all' ? tr('All') : o)],
                       selected: outputs.indexOf(_output),
                       bg: bar,
                       onTap: (i) => _selectOutput(outputs[i]),
@@ -407,12 +408,12 @@ class _LiveScreenState extends State<LiveScreen> {
               const Gap(8),
               Txt('${_fps.round()} fps', 13, w: 500, color: Colors.white70),
               const Gap(10),
-              Pill(_hdMode ? 'Sharp' : 'Smooth', onTap: _toggleQuality, bg: _hdMode ? c.primary : bar, fg: _hdMode ? c.onPrimary : c.onSurface),
+              Pill(_hdMode ? tr('Sharp') : tr('Smooth'), onTap: _toggleQuality, bg: _hdMode ? c.primary : bar, fg: _hdMode ? c.onPrimary : c.onSurface),
               const Gap(6),
               RoundButton(_audioOn ? Icons.volume_up_rounded : Icons.volume_off_rounded,
-                  tip: _audioOn ? 'Sound of the PC off' : 'Hear the PC on the phone', bg: _audioOn ? c.primary : bar, fg: _audioOn ? c.onPrimary : c.onSurface, onTap: _toggleAudio),
+                  tip: _audioOn ? tr('Stop PC audio') : tr('Play PC audio on this phone'), bg: _audioOn ? c.primary : bar, fg: _audioOn ? c.onPrimary : c.onSurface, onTap: _toggleAudio),
               const Gap(6),
-              RoundButton(Icons.keyboard_rounded, tip: 'Keyboard', bg: bar, fg: c.onSurface, onTap: _keyboard),
+              RoundButton(Icons.keyboard_rounded, tip: tr('Keyboard'), bg: bar, fg: c.onSurface, onTap: _keyboard),
             ]),
           ),
         ),

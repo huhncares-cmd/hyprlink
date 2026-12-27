@@ -124,6 +124,12 @@ class MainActivity : FlutterActivity() {
                 FileStorageHelper.clearPrivateCaches(this)
                 result.success(true)
             }
+            // Android has a language per app since 13.
+            "hasLanguageSettings" -> result.success(Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
+            "openLanguageSettings" -> result.success(
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    runCatching { startActivity(Intent(Settings.ACTION_APP_LOCALE_SETTINGS, Uri.parse("package:$packageName"))) }.isSuccess
+            )
             "openNotificationSettings" -> {
                 val ok = runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }.isSuccess
                 result.success(ok)
@@ -321,14 +327,14 @@ class MainActivity : FlutterActivity() {
         val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, java.util.Locale.getDefault())
-            putExtra(RecognizerIntent.EXTRA_PROMPT, "What should the assistant do?")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, getString(R.string.voice_prompt))
         }
         try {
             pendingVoiceResult = result
             startActivityForResult(speechIntent, voiceRequestCode)
         } catch (_: Exception) {
             pendingVoiceResult = null
-            result.error("UNAVAILABLE", "No speech recognition installed", null)
+            result.error("UNAVAILABLE", getString(R.string.no_voice), null)
         }
     }
 

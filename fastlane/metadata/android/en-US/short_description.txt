@@ -1,1 +1,1 @@
-TLS-pinned LAN remote, clipboard, files, terminal & notifications for Hyprland
+Control your Linux PC: trackpad, clipboard, files, terminal and notifications

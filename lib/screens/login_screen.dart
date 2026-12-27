@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../l10n/l10n.dart';
 import '../services/device_key.dart';
 import '../services/hypr_api_client.dart';
 import '../services/native.dart';
@@ -57,16 +58,16 @@ class _LoginScreenState extends State<LoginScreen> {
       if (!mounted || raw == null || raw.isEmpty) return;
       await _startQrPairing(raw);
     } on PlatformException catch (e) {
-      if (mounted) setState(() => _error = e.message ?? 'HyprLink needs the camera to scan the code.');
+      if (mounted) setState(() => _error = e.message ?? tr('Camera access is needed to scan the code.'));
     } catch (e) {
-      if (mounted) setState(() => _error = 'Could not scan the code.');
+      if (mounted) setState(() => _error = tr("Couldn't scan the code."));
     }
   }
 
   Future<void> _startQrPairing(String rawUri) async {
     final parsed = QrPairingPayload.tryParse(rawUri);
     if (parsed == null) {
-      setState(() => _error = 'This is not a HyprLink code. Open HyprLink on the PC and choose "Show QR code".');
+      setState(() => _error = tr('This is not a HyprLink code. On your PC, open HyprLink and select “Show QR code”.'));
       return;
     }
 
@@ -89,21 +90,21 @@ class _LoginScreenState extends State<LoginScreen> {
       if (!mounted) return;
       if (res['ok'] != true) {
         await DeviceKey.clear();
-        setState(() => _error = (res['error'] ?? 'Pairing did not work').toString());
+        setState(() => _error = (res['error'] ?? tr('Pairing failed')).toString());
         return;
       }
       setState(() {
         _pairRequestId = (res['request_id'] ?? '').toString();
         _pairPollSecret = (res['poll_secret'] ?? '').toString();
         _pairCode = (res['code'] ?? '').toString();
-        _pairHost = parsed.hostname.isNotEmpty ? parsed.hostname : 'the PC';
+        _pairHost = parsed.hostname;
       });
       _pollTimer?.cancel();
       _pollTimer = Timer.periodic(const Duration(milliseconds: 1400), (_) => _pollApproval());
     } on DeviceKeyException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } catch (e) {
-      if (mounted) setState(() => _error = 'Could not reach the PC. Is the phone in the same network?');
+      if (mounted) setState(() => _error = tr("Can't reach the PC. Make sure both devices are on the same network."));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -129,8 +130,8 @@ class _LoginScreenState extends State<LoginScreen> {
         _pairPollSecret = '';
         _pairCode = '';
         _error = status == 'denied'
-            ? 'The PC said no.'
-            : 'That took too long. Show a new QR code on the PC.';
+            ? tr('Pairing was declined on the PC.')
+            : tr('The request timed out. Create a new QR code on the PC.');
       });
     } catch (_) {
       // transient network hiccup — next poll retries
@@ -167,7 +168,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Txt('HyprLink', 44, w: 650, round: 100, color: c.onSurface),
                         const Gap(6),
-                        Text(waiting ? 'Compare the numbers' : 'Connect this phone with your PC', style: flex(18, h: 1.35, color: c.onSurfaceVariant)),
+                        Text(waiting ? tr('Compare the codes') : tr('Connect your phone to your PC'), style: flex(18, h: 1.35, color: c.onSurfaceVariant)),
                       ]),
                     ),
                     const Gap(28),
@@ -175,7 +176,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     if (_error != null) ...[const Gap(12), Notice(_error!)],
                     const Spacer(),
                     const Gap(24),
-                    Center(child: TextButton(onPressed: () => SettingsSheet.show(context, api: widget.api), child: const Text('Settings'))),
+                    Center(child: TextButton(onPressed: () => SettingsSheet.show(context, api: widget.api), child: Text(tr('Settings')))),
                   ]),
                 ),
               ),
@@ -188,14 +189,14 @@ class _LoginScreenState extends State<LoginScreen> {
 
   List<Widget> _start() => [
         Group([
-          _step(1, 'Open HyprLink on the PC and choose "Show QR code".'),
-          _step(2, 'Scan the code. It also proves that it really is your PC.'),
-          _step(3, 'Compare the six digits on both screens and allow the phone on the PC.'),
+          _step(1, tr('On your PC, open HyprLink and select “Show QR code”.')),
+          _step(2, tr('Scan the QR code. It confirms the identity of your PC.')),
+          _step(3, tr('Check that both screens show the same code, then allow the phone on your PC.')),
         ]),
         const Gap(16),
-        Pill.main(_busy ? 'Creating the keys' : 'Scan the QR code', icon: Icons.qr_code_scanner_rounded, height: 60, size: 17, busy: _busy, onTap: _busy ? null : _scanQr),
+        Pill.main(_busy ? tr('Creating keys…') : tr('Scan QR code'), icon: Icons.qr_code_scanner_rounded, height: 60, size: 17, busy: _busy, onTap: _busy ? null : _scanQr),
         const Gap(8),
-        Pill('Type the code instead', icon: Icons.keyboard_rounded, height: 54, size: 16, onTap: _busy ? null : () => setState(() => _showManual = !_showManual)),
+        Pill(tr('Enter code manually'), icon: Icons.keyboard_rounded, height: 54, size: 16, onTap: _busy ? null : () => setState(() => _showManual = !_showManual)),
         if (_showManual) ...[
           const Gap(12),
           Field(
@@ -205,7 +206,7 @@ class _LoginScreenState extends State<LoginScreen> {
             keyboardType: TextInputType.url,
             onSubmitted: _startQrPairing,
             trailing: [
-              RoundButton(Icons.arrow_forward_rounded, tip: 'Pair', size: 42, iconSize: 20, bg: context.c.primary, fg: context.c.onPrimary, onTap: _busy ? null : () => _startQrPairing(_manualInput.text)),
+              RoundButton(Icons.arrow_forward_rounded, tip: tr('Pair'), size: 42, iconSize: 20, bg: context.c.primary, fg: context.c.onPrimary, onTap: _busy ? null : () => _startQrPairing(_manualInput.text)),
             ],
           ),
         ],
@@ -240,14 +241,14 @@ class _LoginScreenState extends State<LoginScreen> {
           Row(mainAxisAlignment: MainAxisAlignment.center, children: [
             SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.4, color: ink)),
             const Gap(12),
-            Flexible(child: Txt('Waiting for $_pairHost', 16, w: 500, color: ink)),
+            Flexible(child: Txt(_pairHost.isEmpty ? tr('Waiting for your PC') : tr('Waiting for {host}', {'host': _pairHost}), 16, w: 500, color: ink)),
           ]),
         ]),
       ),
       const Gap(10),
-      const Group([GroupRow('Allow the phone on the PC', sub: 'Only if the PC shows exactly this number', subLines: 2, icon: Icons.verified_user_rounded)]),
+      Group([GroupRow(tr('Confirm on your PC'), sub: tr('Only allow it if your PC shows this code'), subLines: 2, icon: Icons.verified_user_rounded)]),
       const Gap(16),
-      Pill('Cancel', height: 54, size: 16, onTap: _cancelWaiting),
+      Pill(tr('Cancel'), height: 54, size: 16, onTap: _cancelWaiting),
     ];
   }
 }

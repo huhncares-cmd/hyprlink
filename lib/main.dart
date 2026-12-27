@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 
+import 'l10n/l10n.dart';
 import 'screens/home_screen.dart';
 import 'screens/login_screen.dart';
 import 'services/hypr_api_client.dart';
@@ -38,13 +40,14 @@ class HyprLinkApp extends StatefulWidget {
   State<HyprLinkApp> createState() => _HyprLinkAppState();
 }
 
-class _HyprLinkAppState extends State<HyprLinkApp> {
+class _HyprLinkAppState extends State<HyprLinkApp> with WidgetsBindingObserver {
   HyprApiClient? _api;
   bool _signedIn = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     Native.loadAllowScreenshots();
     HyprTheme.paletteNotifier.addListener(_rememberPalette);
     Future.wait([SessionStore.load(), Native.secureGet(_paletteKey)]).then((loaded) {
@@ -64,8 +67,23 @@ class _HyprLinkAppState extends State<HyprLinkApp> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     HyprTheme.paletteNotifier.removeListener(_rememberPalette);
     super.dispose();
+  }
+
+  /// Another language in the Android settings, for the phone or only for HyprLink. The texts do not
+  /// depend on an inherited widget, so every widget is built again; pages keep their state.
+  @override
+  void didChangeLocales(List<Locale>? locales) {
+    if (!L10n.update(locales)) return;
+    void rebuild(Element e) {
+      e.markNeedsBuild();
+      e.visitChildren(rebuild);
+    }
+
+    (context as Element).visitChildren(rebuild);
+    setState(() {});
   }
 
   /// The colours of the last time, so the app does not start in others and then change.
@@ -82,6 +100,9 @@ class _HyprLinkAppState extends State<HyprLinkApp> {
         return MaterialApp(
           title: 'HyprLink',
           debugShowCheckedModeBanner: false,
+          locale: Locale(L10n.language),
+          supportedLocales: L10n.supported,
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
           theme: HyprTheme.buildTheme(palette),
           // Rows and buttons grow with the text size of the phone, but only as far as they can.
           builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(

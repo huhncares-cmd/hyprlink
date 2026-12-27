@@ -136,20 +136,20 @@ class QrScannerActivity : Activity(), LifecycleOwner {
         }
         sheet.addView(
             TextView(this).apply {
-                text = "Scan the QR code"
+                text = getString(R.string.scan_title)
                 style(24f, 600, INK)
             },
         )
         sheet.addView(
             TextView(this).apply {
-                text = "Open HyprLink on the PC and choose \"Show QR code\"."
+                text = getString(R.string.scan_text)
                 style(16f, 400, INK_SOFT)
                 setPadding(0, dp(6), 0, dp(18))
             },
         )
         sheet.addView(
             Button(this).apply {
-                text = "Cancel"
+                text = getString(R.string.cancel)
                 isAllCaps = false
                 stateListAnimator = null
                 style(16f, 550, BUTTON_INK)
@@ -197,7 +197,7 @@ class QrScannerActivity : Activity(), LifecycleOwner {
         if (requestCode == REQ_CAMERA && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
             startCamera()
         } else {
-            setResult(RESULT_CANCELED, Intent().putExtra(EXTRA_ERROR, "HyprLink needs the camera to scan the code."))
+            setResult(RESULT_CANCELED, Intent().putExtra(EXTRA_ERROR, getString(R.string.camera_needed)))
             finish()
         }
     }
@@ -220,7 +220,7 @@ class QrScannerActivity : Activity(), LifecycleOwner {
                 provider.unbindAll()
                 provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
             } catch (e: Exception) {
-                setResult(RESULT_CANCELED, Intent().putExtra(EXTRA_ERROR, e.message ?: "Camera error"))
+                setResult(RESULT_CANCELED, Intent().putExtra(EXTRA_ERROR, getString(R.string.camera_error)))
                 finish()
             }
         }, ContextCompat.getMainExecutor(this))

@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:xterm/xterm.dart';
 
+import '../l10n/l10n.dart';
 import 'hypr_api_client.dart';
 
 /// The desktop's login shell running in a PTY, mirrored into an xterm [Terminal].
@@ -49,12 +50,12 @@ class RemoteTerminal extends ChangeNotifier {
   String error = '';
 
   String get status => exited
-      ? 'The shell has ended. Start a new one with the arrow above.'
+      ? tr('The session has ended. Start a new one with the arrow above.')
       : connected
-          ? 'Connected'
+          ? tr('Connected')
           : connecting
-              ? 'Connecting'
-              : (error.isNotEmpty ? error : 'Not connected');
+              ? tr('Connecting…')
+              : (error.isNotEmpty ? error : tr('Not connected'));
 
   /// Opens (or re-attaches to) the shell and starts streaming. Safe to call repeatedly.
   Future<void> connect() async {
@@ -71,7 +72,7 @@ class RemoteTerminal extends ChangeNotifier {
         return;
       }
       if (res['ok'] != true) {
-        error = (res['error'] ?? 'The terminal is not available').toString();
+        error = (res['error'] ?? tr('The terminal is not available')).toString();
         return;
       }
       final id = res['id'].toString();
@@ -84,7 +85,7 @@ class RemoteTerminal extends ChangeNotifier {
       exited = false;
       _listen();
     } catch (e) {
-      error = 'The PC does not answer';
+      error = tr("The PC isn't responding");
       _scheduleRetry();
     } finally {
       connecting = false;
@@ -102,7 +103,7 @@ class RemoteTerminal extends ChangeNotifier {
           _offset = (ev['o'] as num).toInt();
         } else if (ev['exit'] != null) {
           exited = true;
-          terminal.write('\r\n\x1b[2m[The shell has ended]\x1b[0m\r\n');
+          terminal.write('\r\n\x1b[2m[${tr('Session ended')}]\x1b[0m\r\n');
         } else if (ev['error'] == 403 || ev['error'] == 401) {
           _wanted = false;
           onVaultLost();

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../l10n/l10n.dart';
 import '../../services/app_state.dart';
 import '../../services/hypr_api_client.dart';
 import '../../services/native.dart';
@@ -57,7 +58,7 @@ class _AssistantTabState extends State<AssistantTab> {
     return ListenableBuilder(
       listenable: s,
       builder: (context, _) {
-        final top = PageTop('Assistant', trailing: topActions(s));
+        final top = PageTop(tr('Assistant'), trailing: topActions(s));
         if (s.moduleVaultLocked('ai')) {
           return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             top,
@@ -100,7 +101,7 @@ class _AssistantTabState extends State<AssistantTab> {
       child: Row(children: [
         Expanded(
           child: Pill(
-            ai.sessionTitle,
+            chatTitle(ai.sessionTitle),
             icon: Icons.expand_more_rounded,
             bg: c.surfaceContainerHigh,
             fg: c.onSurface,
@@ -109,9 +110,9 @@ class _AssistantTabState extends State<AssistantTab> {
           ),
         ),
         const Gap(8),
-        RoundButton(Icons.psychology_rounded, tip: 'What it remembers', bg: c.surfaceContainerHigh, fg: c.onSurface, onTap: () => MemorySheet.show(context, s)),
+        RoundButton(Icons.psychology_rounded, tip: tr('Memory'), bg: c.surfaceContainerHigh, fg: c.onSurface, onTap: () => MemorySheet.show(context, s)),
         const Gap(8),
-        RoundButton(Icons.add_rounded, tip: 'New chat', onTap: () => s.sessionAction('new')),
+        RoundButton(Icons.add_rounded, tip: tr('New chat'), onTap: () => s.sessionAction('new')),
       ]),
     );
   }
@@ -123,18 +124,18 @@ class _AssistantTabState extends State<AssistantTab> {
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 6),
-            child: Txt('What do you need?', 26, w: 600, round: 100, color: context.c.onSurface),
+            child: Txt(tr('How can I help?'), 26, w: 600, round: 100, color: context.c.onSurface),
           ),
           const Gap(16),
           Group([
-            for (final (icon, q) in const [
-              (Icons.monitor_rounded, 'What is on my screen right now?'),
-              (Icons.storage_rounded, 'What takes up space on my disk?'),
-              (Icons.web_asset_rounded, 'List all open windows'),
+            for (final (icon, q) in [
+              (Icons.monitor_rounded, tr("What's on my screen right now?")),
+              (Icons.storage_rounded, tr("What's using my disk space?")),
+              (Icons.web_asset_rounded, tr('List all open windows')),
             ])
               GroupRow(q, icon: icon, onTap: () => s.send(q)),
           ]),
-          const Heading('Answers come from'),
+          Heading(tr('Model')),
           Group([modelRow(context, s)]),
         ]),
       ),
@@ -158,17 +159,17 @@ class _AssistantTabState extends State<AssistantTab> {
       );
     }
     final work = [
-      if (m.thinking.isNotEmpty) 'thoughts',
-      if (m.actions.length == 1) '1 command' else if (m.actions.isNotEmpty) '${m.actions.length} commands',
-      if (m.actions.isEmpty && m.steps.isNotEmpty) m.steps.length == 1 ? '1 step' : '${m.steps.length} steps',
+      if (m.thinking.isNotEmpty) tr('reasoning'),
+      if (m.actions.length == 1) tr('1 command') else if (m.actions.isNotEmpty) tr('{n} commands', {'n': m.actions.length}),
+      if (m.actions.isEmpty && m.steps.isNotEmpty) m.steps.length == 1 ? tr('1 step') : tr('{n} steps', {'n': m.steps.length}),
     ];
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      if (work.isNotEmpty) _Work(live && s.liveStatus.isNotEmpty ? s.liveStatus : 'Show ${work.join(' and ')}', m),
+      if (work.isNotEmpty) _Work(live && s.liveStatus.isNotEmpty ? s.liveStatus : tr('Show {what}', {'what': work.join(tr(' and '))}), m),
       if (m.text.trim().isNotEmpty)
         GestureDetector(
           onLongPress: () {
             Clipboard.setData(ClipboardData(text: m.text));
-            toast(context, 'Answer copied');
+            toast(context, tr('Answer copied'));
           },
           child: Container(
             constraints: BoxConstraints(maxWidth: width * 0.92),
@@ -182,12 +183,12 @@ class _AssistantTabState extends State<AssistantTab> {
 
   Widget _confirmation(PendingCommandConfirmation pend) {
     final c = context.c;
-    final host = s.api.hostname.isEmpty ? 'the PC' : s.api.hostname;
+    final host = s.api.hostname;
     return Group([
       Padding(
         padding: const EdgeInsets.fromLTRB(18, 14, 18, 16),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Txt('Run this on $host?', 15, w: 600, color: c.onSurface),
+          Txt(host.isEmpty ? tr('Run this command on your PC?') : tr('Run this command on {host}?', {'host': host}), 15, w: 600, color: c.onSurface),
           if (pend.description.isNotEmpty) Text(pend.description, style: flex(14, h: 1.35, color: c.onSurfaceVariant)),
           const Gap(8),
           SelectableText(pend.command, style: mono(16, color: c.onSurface)),
@@ -196,9 +197,9 @@ class _AssistantTabState extends State<AssistantTab> {
       Padding(
         padding: const EdgeInsets.all(10),
         child: Row(children: [
-          Expanded(child: Pill('Reject', bg: c.surfaceContainerHighest, fg: c.onSurface, onTap: () => s.confirmAiCommand(false))),
+          Expanded(child: Pill(tr('Deny'), bg: c.surfaceContainerHighest, fg: c.onSurface, onTap: () => s.confirmAiCommand(false))),
           const Gap(8),
-          Expanded(child: Pill.main('Run', onTap: () => s.confirmAiCommand(true))),
+          Expanded(child: Pill.main(tr('Run'), onTap: () => s.confirmAiCommand(true))),
         ]),
       ),
     ]);
@@ -215,10 +216,10 @@ class _AssistantTabState extends State<AssistantTab> {
   Widget _composer(HyprAiState ai) {
     final c = context.c;
     final rights = [
-      ('Windows', ai.screenContext),
-      ('Screen', ai.screenContext && ai.attachScreenshot),
+      (tr('Windows'), ai.screenContext),
+      (tr('Screen'), ai.screenContext && ai.attachScreenshot),
       ('Terminal', ai.systemActions),
-      ('Memory', ai.memoryWrites),
+      (tr('Memory'), ai.memoryWrites),
     ];
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
@@ -226,15 +227,15 @@ class _AssistantTabState extends State<AssistantTab> {
         // Only the PC may change what the assistant is allowed to use.
         Segments(
           [for (final (name, on) in rights) (on ? Icons.check_rounded : null, name)],
-          tips: [for (final (name, on) in rights) '$name, ${on ? 'allowed' : 'not allowed'}'],
+          tips: [for (final (name, on) in rights) tr(on ? '{name}, allowed' : '{name}, not allowed', {'name': name})],
           height: 40,
           size: 13.5,
-          onTap: (_) => toast(context, 'Change this in HyprLink on the PC'),
+          onTap: (_) => toast(context, tr('You can change this in HyprLink on your PC')),
         ),
         const Gap(8),
         Field(
           controller: _input,
-          hint: 'Message',
+          hint: tr('Message'),
           maxLines: 5,
           minHeight: 58,
           action: TextInputAction.send,
@@ -243,12 +244,12 @@ class _AssistantTabState extends State<AssistantTab> {
             GestureDetector(
               onLongPress: s.busy ? null : () => _speak(send: false),
               child: Tooltip(
-                message: 'Speak. Hold to only fill in the text.',
+                message: tr('Tap to speak and send, hold to dictate'),
                 triggerMode: TooltipTriggerMode.manual,
                 child: IconButton(icon: const Icon(Icons.mic_rounded), color: c.onSurfaceVariant, onPressed: s.busy ? null : () => _speak(send: true)),
               ),
             ),
-            RoundButton(Icons.arrow_upward_rounded, tip: 'Send', size: 46, bg: c.primary, fg: c.onPrimary, busy: s.busy, onTap: s.busy ? null : _send),
+            RoundButton(Icons.arrow_upward_rounded, tip: tr('Send'), size: 46, bg: c.primary, fg: c.onPrimary, busy: s.busy, onTap: s.busy ? null : _send),
           ],
         ),
       ]),
@@ -267,7 +268,7 @@ class _Working extends StatelessWidget {
         child: Row(children: [
           const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.4)),
           const Gap(12),
-          Expanded(child: Txt(status.isEmpty ? 'Thinking' : status, 14, color: context.c.onSurfaceVariant)),
+          Expanded(child: Txt(status.isEmpty ? tr('Thinking…') : status, 14, color: context.c.onSurfaceVariant)),
         ]),
       );
 }

@@ -77,6 +77,14 @@ class ReleaseRulesTest {
     }
 
     @Test
+    fun germanNotesForGermanPhones() {
+        val both = release().apply { put("body", getString("body") + "\r\n### Deutsch\r\n- Eins\r\n- Zwei\r\n") }
+        assertEquals("- Eins\n- Zwei", ReleaseRules.parse(both, "de")!!.notes)
+        assertEquals("- One\n- Two", ReleaseRules.parse(both, "en")!!.notes)
+        assertEquals("- One\n- Two", ReleaseRules.parse(release(), "de")!!.notes)
+    }
+
+    @Test
     fun refusesEverythingElse() {
         val good = "$base/v3.1.0/hyprlink-v3.1.0.apk"
         val bad = listOf(

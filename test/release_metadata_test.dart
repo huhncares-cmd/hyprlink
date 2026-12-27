@@ -63,6 +63,24 @@ void main() {
     expect(recipe, contains('/releases/download/v%v/hyprlink-v%v.apk'));
   });
 
+  test('the store texts exist in both languages and fit', () {
+    final code = _match(pubspec, r'^version: .+\+(\d+)');
+    for (final lang in const ['en-US', 'de-DE']) {
+      final folder = 'fastlane/metadata/android/$lang';
+      expect(_read('$folder/short_description.txt').trim().length, inInclusiveRange(20, 80), reason: lang);
+      expect(_read('$folder/full_description.txt').trim().length, inInclusiveRange(500, 4000), reason: lang);
+      expect(_read('$folder/title.txt').trim(), 'HyprLink');
+      // F-Droid cuts off longer ones. German exists since version code 17.
+      final notes = File('$folder/changelogs/$code.txt');
+      if (lang == 'en-US' || int.parse(code!) >= 17) expect(notes.readAsStringSync().trim().length, inInclusiveRange(1, 500), reason: lang);
+    }
+  });
+
+  test('the German notes stand where the updater looks for them', () {
+    expect(release.indexOf('### Deutsch'), greaterThan(release.indexOf('### Verification')));
+    expect(_read('android/app/src/main/kotlin/dev/matjeschk/hyprlink/AppUpdater.kt'), contains('GERMAN = "### Deutsch'));
+  });
+
   test('release signing keeps the APK bytes F-Droid compares', () {
     expect(release, contains('--alignment-preserved'));
     expect(release, contains('--v1-signing-enabled false'));

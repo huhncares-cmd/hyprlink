@@ -2,13 +2,14 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../l10n/l10n.dart';
 import '../services/app_state.dart';
 import '../services/hypr_api_client.dart';
 import '../theme/hypr_theme.dart';
 import 'ui.dart';
 import 'vault_gate.dart';
 
-const assistantLocked = 'Your PC asks for your fingerprint before it shows the chats and what the assistant remembers.';
+String get assistantLocked => tr('Unlock with your fingerprint to see your chats and the memory.');
 
 /// The PC can lock itself while a sheet is open. Then the sheet asks for the fingerprint, too, instead
 /// of looking empty. Afterwards [builder] makes the content anew.
@@ -32,7 +33,7 @@ class _Unlocked extends StatelessWidget {
 
 /// The model that answers; opens the list of all models.
 Widget modelRow(BuildContext context, AppState s) => GroupRow(
-      s.ai.model.isEmpty ? 'Choose a model' : s.ai.modelLabel,
+      s.ai.model.isEmpty ? tr('Select model') : s.ai.modelLabel,
       sub: AppState.providerLabel(s.ai.provider),
       icon: Icons.tune_rounded,
       chevron: true,
@@ -45,10 +46,10 @@ Future<bool> showRenameSessionDialog(BuildContext context, AppState state, Strin
     ..selection = TextSelection(baseOffset: 0, extentOffset: current.length);
   final title = await showSheet<String>(
     context,
-    (ctx) => SheetBody(title: 'Rename the chat', children: [
-      Field(controller: ctrl, hint: 'Title', autofocus: true, maxLength: 80, onSubmitted: (v) => Navigator.pop(ctx, v)),
+    (ctx) => SheetBody(title: tr('Rename chat'), children: [
+      Field(controller: ctrl, hint: tr('Title'), autofocus: true, maxLength: 80, onSubmitted: (v) => Navigator.pop(ctx, v)),
       const Gap(16),
-      Pill.main('Save', height: 54, size: 16, onTap: () => Navigator.pop(ctx, ctrl.text)),
+      Pill.main(tr('Save'), height: 54, size: 16, onTap: () => Navigator.pop(ctx, ctrl.text)),
     ]),
   );
   WidgetsBinding.instance.addPostFrameCallback((_) => ctrl.dispose());
@@ -63,7 +64,7 @@ class SessionsSheet extends StatefulWidget {
   final AppState state;
   const SessionsSheet({super.key, required this.state});
 
-  static Future<void> show(BuildContext context, AppState state) => _Unlocked.show(context, state, 'Chats', (_) => SessionsSheet(state: state));
+  static Future<void> show(BuildContext context, AppState state) => _Unlocked.show(context, state, tr('Chats'), (_) => SessionsSheet(state: state));
 
   @override
   State<SessionsSheet> createState() => _SessionsSheetState();
@@ -98,24 +99,24 @@ class _SessionsSheetState extends State<SessionsSheet> {
   @override
   Widget build(BuildContext context) {
     final items = _query.isEmpty ? _s.ai.sessions : _results;
-    return SheetBody(title: 'Chats', children: [
-      Field(hint: 'Search', icon: Icons.search_rounded, onChanged: _onSearchChanged),
+    return SheetBody(title: tr('Chats'), children: [
+      Field(hint: tr('Search'), icon: Icons.search_rounded, onChanged: _onSearchChanged),
       const Gap(12),
-      if (items.isEmpty) Hint(_query.isNotEmpty ? 'Nothing found' : _s.aiLocked ? 'Loading' : 'No chats yet'),
+      if (items.isEmpty) Hint(_query.isNotEmpty ? tr('No results') : _s.aiLocked ? tr('Loading…') : tr('No chats yet')),
       if (items.isNotEmpty)
         Group([
           for (final chat in items)
             GroupRow(
-              chat.title,
+              chatTitle(chat.title),
               sub: chat.match.isNotEmpty ? chat.match : chat.preview,
               selected: chat.id == _s.ai.sessionId,
               trailing: PopupMenuButton<String>(
-                tooltip: 'More',
+                tooltip: tr('More options'),
                 icon: Icon(Icons.more_horiz_rounded, color: context.c.onSurfaceVariant),
                 onSelected: (a) => a == 'rename' ? _rename(chat) : _delete(chat),
                 itemBuilder: (_) => [
-                  menuItem(context, 'rename', 'Rename', icon: Icons.edit_rounded),
-                  menuItem(context, 'delete', 'Delete', icon: Icons.delete_outline_rounded, danger: true),
+                  menuItem(context, 'rename', tr('Rename'), icon: Icons.edit_rounded),
+                  menuItem(context, 'delete', tr('Delete'), icon: Icons.delete_outline_rounded, danger: true),
                 ],
               ),
               onTap: () {
@@ -124,7 +125,7 @@ class _SessionsSheetState extends State<SessionsSheet> {
               },
             ),
         ]),
-      const Heading('Answers come from'),
+      Heading(tr('Model')),
       Group([modelRow(context, _s)]),
     ]);
   }
@@ -136,7 +137,7 @@ class _SessionsSheetState extends State<SessionsSheet> {
   }
 
   Future<void> _delete(ChatSessionInfo chat) async {
-    if (!await confirm(context, title: 'Delete this chat?', text: chat.title, action: 'Delete')) return;
+    if (!await confirm(context, title: tr('Delete chat?'), text: chatTitle(chat.title), action: tr('Delete'))) return;
     await _s.sessionAction('delete', id: chat.id);
     if (mounted) setState(() => _results = _results.where((e) => e.id != chat.id).toList());
   }
@@ -147,7 +148,7 @@ class ModelsSheet extends StatefulWidget {
   final AppState state;
   const ModelsSheet({super.key, required this.state});
 
-  static Future<void> show(BuildContext context, AppState state) => _Unlocked.show(context, state, 'Model', (_) => ModelsSheet(state: state));
+  static Future<void> show(BuildContext context, AppState state) => _Unlocked.show(context, state, tr('Model'), (_) => ModelsSheet(state: state));
 
   @override
   State<ModelsSheet> createState() => _ModelsSheetState();
@@ -171,22 +172,22 @@ class _ModelsSheetState extends State<ModelsSheet> {
     final models = _s.ai.modelsFor(provider);
     const providers = HyprTheme.providerLabels;
     return SheetBody(
-      title: 'Model',
+      title: tr('Model'),
       trailing: [
         if (_syncing)
           const Padding(padding: EdgeInsets.all(14), child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.4)))
         else
-          IconAction(Icons.sync_rounded, tip: 'Load the list again', onTap: _sync),
+          IconAction(Icons.sync_rounded, tip: tr('Refresh list'), onTap: _sync),
       ],
       children: [
         Segments(
-          [for (final p in providers.values) (null, p.replaceFirst(' API', ''))],
+          [for (final id in providers.keys) (null, id == 'custom' ? tr('Custom') : AppState.providerLabel(id))],
           selected: providers.keys.toList().indexOf(provider),
           size: 14,
           onTap: (i) => setState(() => _picked = providers.keys.elementAt(i)),
         ),
         const Gap(12),
-        if (models.isEmpty) Hint(_s.aiLocked ? 'Loading' : 'No models here. Set this provider up in HyprLink on the PC.'),
+        if (models.isEmpty) Hint(_s.aiLocked ? tr('Loading…') : tr('No models available. Set up this provider in HyprLink on your PC.')),
         if (models.isNotEmpty)
           Group([
             for (final m in models)
@@ -210,7 +211,7 @@ class MemorySheet extends StatefulWidget {
   final AppState state;
   const MemorySheet({super.key, required this.state});
 
-  static Future<void> show(BuildContext context, AppState state) => _Unlocked.show(context, state, 'What it remembers', (_) => MemorySheet(state: state));
+  static Future<void> show(BuildContext context, AppState state) => _Unlocked.show(context, state, tr('Memory'), (_) => MemorySheet(state: state));
 
   @override
   State<MemorySheet> createState() => _MemorySheetState();
@@ -248,8 +249,8 @@ class _MemorySheetState extends State<MemorySheet> {
       toast(
         context,
         res['requires_vault'] == true
-            ? 'Unlock first to change the notes'
-            : (res['error'] ?? 'Not saved').toString(),
+            ? tr('Unlock to edit notes')
+            : (res['error'] ?? tr("Couldn't save")).toString(),
       );
     }
     return false;
@@ -266,8 +267,8 @@ class _MemorySheetState extends State<MemorySheet> {
 
   @override
   Widget build(BuildContext context) {
-    return SheetBody(title: 'What it remembers', sub: 'Notes in ~/ai-memory on the PC', children: [
-      if (_memories.isEmpty) const Hint('Nothing yet. Add what the assistant should always know.'),
+    return SheetBody(title: tr('Memory'), sub: tr('Stored in ~/ai-memory on the PC'), children: [
+      if (_memories.isEmpty) Hint(tr('No notes yet. Add what the assistant should keep in mind.')),
       if (_memories.isNotEmpty)
         Group([
           for (final m in _memories)
@@ -275,20 +276,20 @@ class _MemorySheetState extends State<MemorySheet> {
               (m['title'] ?? m['filename']).toString(),
               sub: (m['content'] ?? '').toString().trim(),
               subLines: 3,
-              trailing: IconAction(Icons.delete_outline_rounded, tip: 'Delete', onTap: () => _delete(m)),
+              trailing: IconAction(Icons.delete_outline_rounded, tip: tr('Delete'), onTap: () => _delete(m)),
             ),
         ]),
-      const Heading('Add a note'),
-      Field(controller: _title, hint: 'Topic', action: TextInputAction.next),
+      Heading(tr('Add note')),
+      Field(controller: _title, hint: tr('Topic'), action: TextInputAction.next),
       const Gap(8),
-      Field(controller: _body, hint: 'What it should know', maxLines: 5),
+      Field(controller: _body, hint: tr('Note'), maxLines: 5),
       const Gap(12),
-      Pill.main('Save', height: 54, size: 16, onTap: _save),
+      Pill.main(tr('Save'), height: 54, size: 16, onTap: _save),
     ]);
   }
 
   Future<void> _delete(Map<String, dynamic> m) async {
-    if (!await confirm(context, title: 'Delete this note?', text: (m['title'] ?? m['filename']).toString(), action: 'Delete')) return;
+    if (!await confirm(context, title: tr('Delete note?'), text: (m['title'] ?? m['filename']).toString(), action: tr('Delete'))) return;
     if (_accepted(await _s.api.deleteMemory((m['filename'] ?? '').toString()))) await _load();
   }
 }

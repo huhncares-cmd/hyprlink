@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:xterm/xterm.dart';
 
+import '../l10n/l10n.dart';
 import '../services/app_state.dart';
 import '../services/native.dart';
 import '../services/remote_terminal.dart';
@@ -105,22 +106,22 @@ class TerminalKeyBar extends StatelessWidget {
             ),
           );
       Widget key(String label, TerminalKey code, {IconData? icon, String? name}) => k(label, () => t.keyInput(code), icon: icon, name: name);
-      Widget ctrl(String letter) => k('^$letter', () => t.charInput(letter.toLowerCase().codeUnitAt(0), ctrl: true), strong: true, name: 'Control $letter');
+      Widget ctrl(String letter) => k('^$letter', () => t.charInput(letter.toLowerCase().codeUnitAt(0), ctrl: true), strong: true, name: tr('Control {key}', {'key': letter}));
 
       return SizedBox(
         height: 48,
         child: ListView(scrollDirection: Axis.horizontal, children: [
-          key('Esc', TerminalKey.escape, name: 'Escape'),
+          key('Esc', TerminalKey.escape, name: tr('Escape')),
           key('Tab', TerminalKey.tab),
           for (final l in const ['C', 'D', 'Z', 'L', 'R']) ctrl(l),
-          key('', TerminalKey.arrowLeft, icon: Icons.keyboard_arrow_left_rounded, name: 'Left'),
-          key('', TerminalKey.arrowUp, icon: Icons.keyboard_arrow_up_rounded, name: 'Up'),
-          key('', TerminalKey.arrowDown, icon: Icons.keyboard_arrow_down_rounded, name: 'Down'),
-          key('', TerminalKey.arrowRight, icon: Icons.keyboard_arrow_right_rounded, name: 'Right'),
+          key('', TerminalKey.arrowLeft, icon: Icons.keyboard_arrow_left_rounded, name: tr('Left')),
+          key('', TerminalKey.arrowUp, icon: Icons.keyboard_arrow_up_rounded, name: tr('Up')),
+          key('', TerminalKey.arrowDown, icon: Icons.keyboard_arrow_down_rounded, name: tr('Down')),
+          key('', TerminalKey.arrowRight, icon: Icons.keyboard_arrow_right_rounded, name: tr('Right')),
           key('Home', TerminalKey.home),
           key('End', TerminalKey.end),
-          key('PgUp', TerminalKey.pageUp, name: 'Page up'),
-          key('PgDn', TerminalKey.pageDown, name: 'Page down'),
+          key('PgUp', TerminalKey.pageUp, name: tr('Page up')),
+          key('PgDn', TerminalKey.pageDown, name: tr('Page down')),
           for (final sign in const ['|', '~', '/', '-', '&', '>', '\$']) k(sign, () => t.textInput(sign)),
         ]),
       );
@@ -173,9 +174,9 @@ class _TerminalPageState extends State<TerminalPage> {
         listenable: s.terminal,
         builder: (context, _) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           PageTop('Terminal', onBack: widget.onBack, trailing: [
-            IconAction(Icons.restart_alt_rounded, tip: 'New shell', onTap: s.terminal.restart),
-            IconAction(Icons.fullscreen_rounded, tip: 'Fullscreen', onTap: () => TerminalScreen.open(context, s)),
-            if (s.vaultOpen) IconAction(Icons.lock_open_rounded, tip: 'Lock again', onTap: s.lockVault),
+            IconAction(Icons.restart_alt_rounded, tip: tr('New session'), onTap: s.terminal.restart),
+            IconAction(Icons.fullscreen_rounded, tip: tr('Fullscreen'), onTap: () => TerminalScreen.open(context, s)),
+            if (s.vaultOpen) IconAction(Icons.lock_open_rounded, tip: tr('Lock'), onTap: s.lockVault),
           ]),
           Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: TerminalStatus(term: s.terminal)),
           Expanded(
@@ -251,12 +252,12 @@ class _TerminalScreenState extends State<TerminalScreen> {
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 4, 8, 0),
             child: Row(children: [
-              IconAction(Icons.fullscreen_exit_rounded, tip: 'Leave fullscreen', onTap: () => Navigator.of(context).pop()),
+              IconAction(Icons.fullscreen_exit_rounded, tip: tr('Exit fullscreen'), onTap: () => Navigator.of(context).pop()),
               const Spacer(),
-              IconAction(Icons.text_decrease_rounded, tip: 'Smaller text', onTap: () => _zoom(-1)),
-              IconAction(Icons.text_increase_rounded, tip: 'Larger text', onTap: () => _zoom(1)),
-              IconAction(_landscape ? Icons.stay_current_portrait_rounded : Icons.stay_current_landscape_rounded, tip: _landscape ? 'Upright' : 'Sideways', onTap: _toggleLandscape),
-              IconAction(Icons.restart_alt_rounded, tip: 'New shell', onTap: s.terminal.restart),
+              IconAction(Icons.text_decrease_rounded, tip: tr('Smaller text'), onTap: () => _zoom(-1)),
+              IconAction(Icons.text_increase_rounded, tip: tr('Larger text'), onTap: () => _zoom(1)),
+              IconAction(_landscape ? Icons.stay_current_portrait_rounded : Icons.stay_current_landscape_rounded, tip: _landscape ? tr('Portrait') : tr('Landscape'), onTap: _toggleLandscape),
+              IconAction(Icons.restart_alt_rounded, tip: tr('New session'), onTap: s.terminal.restart),
             ]),
           ),
           ListenableBuilder(

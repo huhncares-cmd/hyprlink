@@ -18,6 +18,7 @@
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
+        android:localeConfig="@xml/locales_config"
         android:usesCleartextTraffic="false">
         <activity
             android:name=".MainActivity"
@@ -41,17 +42,17 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
             <!-- Android Share Sheet integration -->
-            <intent-filter android:label="Send to HyprLink PC">
+            <intent-filter android:label="@string/share_to_pc">
                 <action android:name="android.intent.action.SEND"/>
                 <category android:name="android.intent.category.DEFAULT"/>
                 <data android:mimeType="text/*"/>
             </intent-filter>
-            <intent-filter android:label="Send to HyprLink PC">
+            <intent-filter android:label="@string/share_to_pc">
                 <action android:name="android.intent.action.SEND"/>
                 <category android:name="android.intent.category.DEFAULT"/>
                 <data android:mimeType="*/*"/>
             </intent-filter>
-            <intent-filter android:label="Send to HyprLink PC">
+            <intent-filter android:label="@string/share_to_pc">
                 <action android:name="android.intent.action.SEND_MULTIPLE"/>
                 <category android:name="android.intent.category.DEFAULT"/>
                 <data android:mimeType="*/*"/>
@@ -68,7 +69,7 @@
             android:foregroundServiceType="connectedDevice"/>
         <service
             android:name=".PhoneNotificationListener"
-            android:label="HyprLink Notifications"
+            android:label="@string/listener_label"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
             android:exported="true">
             <intent-filter>

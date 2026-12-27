@@ -5,6 +5,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../l10n/l10n.dart';
 import '../../services/app_state.dart';
 import '../../theme/hypr_theme.dart';
 import '../../widgets/key_grid.dart';
@@ -106,7 +107,7 @@ class _ControlTabState extends State<ControlTab> with SingleTickerProviderStateM
             if (!popped && widget.active && open) _close();
           },
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            PageTop('Control', trailing: topActions(s)),
+            PageTop(tr('Control'), trailing: topActions(s)),
             Expanded(child: LayoutBuilder(builder: (context, box) => _layout(box.maxHeight, pad: pad, panels: panels, current: current, open: open))),
           ]),
         );
@@ -161,7 +162,7 @@ class _ControlTabState extends State<ControlTab> with SingleTickerProviderStateM
   Widget _top(double buttons) => Padding(
         padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
         child: s.moduleVaultLocked('trackpad')
-            ? Center(child: SingleChildScrollView(child: _gate('trackpad')))
+            ? Center(child: SingleChildScrollView(child: _gate(tr('Trackpad'))))
             : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Expanded(child: Trackpad(state: s, speed: s.pointerSpeed)),
                 const Gap(3),
@@ -171,12 +172,12 @@ class _ControlTabState extends State<ControlTab> with SingleTickerProviderStateM
 
   Widget _gate(String name) => VaultGate(
         state: s,
-        purpose: s.strictLocked ? 'Everything on this PC needs your fingerprint.' : 'Your PC asks for your fingerprint before you can use this: $name.',
+        purpose: s.strictLocked ? tr('Unlock with your fingerprint to use this PC.') : tr('Your fingerprint is needed for: {name}.', {'name': name}),
         child: const SizedBox.shrink(),
       );
 
   Widget _panelPage(_Panel p) {
-    if (s.moduleVaultLocked(p.id)) return SingleChildScrollView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 0), child: _gate(p.label.toLowerCase()));
+    if (s.moduleVaultLocked(p.id)) return SingleChildScrollView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 0), child: _gate(tr(p.label)));
     if (p.id == 'workspaces') return Padding(padding: const EdgeInsets.fromLTRB(16, 16, 16, 0), child: _workspaces());
     return SingleChildScrollView(
       // The heading of the macros brings its own space.
@@ -192,10 +193,10 @@ class _ControlTabState extends State<ControlTab> with SingleTickerProviderStateM
   Widget _keyboard() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Field(
           controller: _text,
-          hint: 'Type on ${s.api.hostname.isEmpty ? 'the PC' : s.api.hostname}',
+          hint: s.api.hostname.isEmpty ? tr('Type on the PC') : tr('Type on {host}', {'host': s.api.hostname}),
           action: TextInputAction.send,
           onSubmitted: (_) => _type(),
-          trailing: [RoundButton(Icons.send_rounded, tip: 'Send', size: 42, iconSize: 20, bg: context.c.primary, fg: context.c.onPrimary, onTap: _type)],
+          trailing: [RoundButton(Icons.send_rounded, tip: tr('Send'), size: 42, iconSize: 20, bg: context.c.primary, fg: context.c.onPrimary, onTap: _type)],
         ),
         const Gap(8),
         KeyGrid(api: s.api),
@@ -207,7 +208,7 @@ class _ControlTabState extends State<ControlTab> with SingleTickerProviderStateM
             if (first > 1) const Gap(6),
             Segments(
               [for (var i = first; i < first + 5; i++) (null, '$i')],
-              tips: [for (var i = first; i < first + 5; i++) 'Workspace $i'],
+              tips: [for (var i = first; i < first + 5; i++) tr('Workspace {n}', {'n': i})],
               selected: s.activeWorkspace - first,
               height: math.max((box.maxHeight - 6) / 2, 40),
               size: 20,
@@ -227,10 +228,10 @@ class _ControlTabState extends State<ControlTab> with SingleTickerProviderStateM
           const Gap(4),
           LevelSlider(
             icon: Icons.light_mode_rounded,
-            name: 'Screen brightness',
+            name: tr('Screen brightness'),
             value: _brightness.toDouble(),
             min: 1,
-            text: (v) => '${v.round()}%',
+            text: (v) => percent(v.round()),
             onChanged: (v) => setState(() => _brightness = v.round()),
             onChangeEnd: (v) => s.api.setBrightness(v.round()),
           ),
@@ -262,7 +263,7 @@ class _PanelBar extends StatelessWidget {
           child: Semantics(
             button: true,
             selected: i == open,
-            label: i == open && canClose ? 'Close ${panels[i].label}' : panels[i].label,
+            label: i == open && canClose ? tr('Close {name}', {'name': tr(panels[i].label)}) : tr(panels[i].label),
             excludeSemantics: true,
             onTap: () => onTap(i),
             child: _SteadyTap(
@@ -280,7 +281,7 @@ class _PanelBar extends StatelessWidget {
                       color: i == open ? c.onPrimary : c.onSecondaryContainer,
                     ),
                     const Gap(2),
-                    Txt(panels[i].label, 13, w: i == open ? 650 : 550, color: i == open ? c.onPrimary : c.onSecondaryContainer),
+                    Txt(tr(panels[i].label), 13, w: i == open ? 650 : 550, color: i == open ? c.onPrimary : c.onSecondaryContainer),
                   ]),
                 ),
               ),
@@ -394,7 +395,7 @@ class _TrackpadState extends State<Trackpad> {
         return Stack(children: [
           Positioned.fill(
             child: Semantics(
-              label: 'Trackpad',
+              label: tr('Trackpad'),
               child: Listener(
                 behavior: HitTestBehavior.opaque,
                 onPointerDown: (e) {
@@ -422,7 +423,7 @@ class _TrackpadState extends State<Trackpad> {
             width: 54,
             height: strip + 24,
             child: Semantics(
-              label: 'Scroll',
+              label: tr('Scroll'),
               child: Listener(
                 key: const Key('scroll-strip'),
                 behavior: HitTestBehavior.opaque,
@@ -460,8 +461,8 @@ class MouseButtons extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Segments(
-        const [(null, 'Left'), (Icons.mouse_rounded, null), (null, 'Right')],
-        tips: const ['Left click', 'Middle click', 'Right click'],
+        [(null, tr('Left')), (Icons.mouse_rounded, null), (null, tr('Right'))],
+        tips: [tr('Left click'), tr('Middle click'), tr('Right click')],
         flex: const [5, 2, 5],
         height: height,
         inner: 8,

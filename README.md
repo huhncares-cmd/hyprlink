@@ -53,6 +53,8 @@ Direct LAN bridge between your Android phone and your Hyprland Linux desktop. No
 
 The app takes its colours from the wallpaper of the PC, dark or light. All pictures show an invented PC (`scripts/screenshots.sh`).
 
+HyprLink speaks English and German. It follows the language of the phone, or the one set for HyprLink in the Android settings (Android 13 and newer). To add a language, translate [`lib/l10n/de.dart`](lib/l10n/de.dart) and [`strings.xml`](android/app/src/main/res/values-de/strings.xml); `test/l10n_test.dart` finds what is missing.
+
 <table>
   <tr>
     <td width="54%" valign="top">

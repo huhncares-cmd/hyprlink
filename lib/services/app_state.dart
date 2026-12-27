@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../l10n/l10n.dart';
 import '../theme/hypr_theme.dart';
 import 'compat.dart' as compat;
 import 'desktop_media.dart';
@@ -76,7 +77,7 @@ class AppState extends ChangeNotifier {
   String connectionDetail = '';
 
   /// [connectionDetail] when something else answers at the PC's address.
-  static const otherDevice = 'Another device answers';
+  static String get otherDevice => tr('Another device responded');
 
   /// True from the moment the PC is known to be away until it answers again. Unlike
   /// [connection] it does not flicker between two search attempts.
@@ -120,7 +121,7 @@ class AppState extends ChangeNotifier {
 
   void start() {
     connection = ConnectionStatus.connecting;
-    connectionDetail = 'Connecting';
+    connectionDetail = tr('Connecting…');
     Native.secureGet('pointer_speed').then((v) {
       final speed = double.tryParse(v ?? '');
       if (speed != null) setPointerSpeed(speed);
@@ -220,7 +221,7 @@ class AppState extends ChangeNotifier {
     _consecutiveFailures++;
     if (_consecutiveFailures == 1 && connection == ConnectionStatus.connected && !immediateReconnect) {
       connection = ConnectionStatus.reconnecting;
-      connectionDetail = 'Checking the connection';
+      connectionDetail = tr('Checking the connection…');
       notifyListeners();
       return;
     }
@@ -242,7 +243,7 @@ class AppState extends ChangeNotifier {
         unawaited(reconnect(deepScan: immediateReconnect || canDeep));
       } else if (connection != ConnectionStatus.offline) {
         connection = ConnectionStatus.offline;
-        connectionDetail = 'Not reachable';
+        connectionDetail = tr('Unreachable');
         notifyListeners();
       }
     } else {
@@ -255,7 +256,7 @@ class AppState extends ChangeNotifier {
     if (_reconnecting) return false;
     _reconnecting = true;
     connection = ConnectionStatus.reconnecting;
-    connectionDetail = deepScan ? 'Searching the network' : 'Trying the known addresses';
+    connectionDetail = deepScan ? tr('Searching the network…') : tr('Trying known addresses…');
     notifyListeners();
     try {
       _lastFastScan = DateTime.now();
@@ -268,16 +269,16 @@ class AppState extends ChangeNotifier {
         connectionDetail = host.ip;
         onEndpointChanged?.call(api.baseUrl, api.session.allKnownUrls);
         if (host.baseUrl != prevUrl) {
-          notice('Found the PC at ${host.ip}');
+          notice(tr('PC found at {address}', {'address': host.ip}));
         } else if (userInitiated) {
-          notice('The PC answers again');
+          notice(tr('Reconnected to the PC'));
         }
         notifyListeners();
         unawaited(refresh());
         return true;
       }
       connection = ConnectionStatus.offline;
-      connectionDetail = 'Not reachable';
+      connectionDetail = tr('Unreachable');
       notifyListeners();
       return false;
     } finally {
@@ -288,7 +289,7 @@ class AppState extends ChangeNotifier {
   /// Manually switches to a new desktop IP/URL without signing out.
   Future<String?> switchEndpoint(String rawUrl) async {
     connection = ConnectionStatus.reconnecting;
-    connectionDetail = 'Connecting';
+    connectionDetail = tr('Connecting…');
     notifyListeners();
     final res = await api.switchEndpoint(rawUrl);
     if (res['ok'] == true) {
@@ -298,13 +299,13 @@ class AppState extends ChangeNotifier {
       onEndpointChanged?.call(api.baseUrl, api.session.allKnownUrls);
       notifyListeners();
       await refresh();
-      notice('Connected to $currentHostIp');
+      notice(tr('Connected to {address}', {'address': currentHostIp}));
       return null;
     }
     connection = ConnectionStatus.offline;
-    connectionDetail = 'Not reachable';
+    connectionDetail = tr('Unreachable');
     notifyListeners();
-    return (res['error'] ?? 'Could not connect.').toString();
+    return (res['error'] ?? tr("Couldn't connect.")).toString();
   }
 
   @override
@@ -323,7 +324,7 @@ class AppState extends ChangeNotifier {
   void _applyAi(Map<String, dynamic> res) {
     if (res['ok'] == false) {
       _check(res);
-      notice(HyprApiClient.isLocked(res) ? 'Locked, unlock it first' : (res['error'] ?? 'That did not work').toString());
+      notice(HyprApiClient.isLocked(res) ? tr('Locked. Unlock to continue.') : (res['error'] ?? tr('Something went wrong')).toString());
       return;
     }
     ai = HyprAiState.fromJson(res);
@@ -458,14 +459,14 @@ class AppState extends ChangeNotifier {
   Future<String?> unlockVaultWithBiometrics() async {
     try {
       final deviceId = await DeviceKey.deviceId();
-      if (deviceId.isEmpty) return 'This phone needs to be paired via QR code first.';
+      if (deviceId.isEmpty) return tr('Pair this phone with the QR code first.');
       final challenge = await api.vaultChallenge(deviceId);
       if (challenge['device_unknown'] == true) {
         await DeviceKey.clear();
         onSessionLost();
         return '';
       }
-      if (challenge['ok'] != true) return (challenge['error'] ?? 'The PC does not answer').toString();
+      if (challenge['ok'] != true) return (challenge['error'] ?? tr("The PC isn't responding")).toString();
       final signature = await DeviceKey.signVault(challenge['nonce'].toString());
       if (signature == null) return ''; // user cancelled the prompt
       final res = await api.unlockVault(deviceId, challenge['challenge_id'].toString(), signature);
@@ -478,12 +479,12 @@ class AppState extends ChangeNotifier {
         onSessionLost();
         return '';
       }
-      return (res['error'] ?? 'Could not unlock').toString();
+      return (res['error'] ?? tr("Couldn't unlock")).toString();
     } on DeviceKeyException catch (e) {
       if (e.invalidated) await DeviceKey.clear();
       return e.message;
     } catch (e) {
-      return 'Could not unlock, the PC did not answer';
+      return tr("Couldn't unlock. The PC isn't responding.");
     }
   }
 
@@ -735,12 +736,12 @@ class AppState extends ChangeNotifier {
     try {
       final res = await api.confirmAiCommand(pend.id, pend.sha256, approved: approved);
       if (res['ok'] == true) {
-        notice(approved ? 'It runs on the PC' : 'Not run');
+        notice(approved ? tr('Running on the PC') : tr('Command denied'));
       } else {
-        notice((res['error'] ?? 'That did not work').toString());
+        notice((res['error'] ?? tr('Something went wrong')).toString());
       }
     } catch (e) {
-      notice('The PC did not answer');
+      notice(tr("The PC isn't responding"));
     }
   }
 
@@ -749,12 +750,12 @@ class AppState extends ChangeNotifier {
     if (clip.isNotEmpty) {
       _lastSyncedClip = clip;
       await Native.setClipboard(clip);
-      notice('Copied from the PC');
+      notice(tr('Copied from the PC'));
     }
     if (push['pending_ping'] != null) {
       HapticFeedback.heavyImpact();
       await Native.ring();
-      notice('Your PC is looking for you');
+      notice(tr('Your PC is ringing this phone'));
     }
     if (push['pending_file'] is Map) {
       final file = Map<String, dynamic>.from(push['pending_file'] as Map);
@@ -771,7 +772,7 @@ class AppState extends ChangeNotifier {
     if (push['pending_reply'] is Map) {
       final r = Map<String, dynamic>.from(push['pending_reply'] as Map);
       final ok = await Native.replyNotification((r['key'] ?? '').toString(), (r['text'] ?? '').toString());
-      if (ok) notice('Your reply from the PC was sent');
+      if (ok) notice(tr('Your reply from the PC was sent'));
     }
     if (push['pending_notif_action'] is Map) {
       final a = Map<String, dynamic>.from(push['pending_notif_action'] as Map);
@@ -789,7 +790,7 @@ class AppState extends ChangeNotifier {
     final text = prompt.trim();
     if (text.isEmpty || busy) return;
     sending = true;
-    liveStatus = 'Sending';
+    liveStatus = tr('Sending…');
     ai = ai.withHistory([...ai.history, ChatMessageItem(role: 'user', text: text)], busy: true);
     notifyListeners();
     try {
@@ -798,13 +799,13 @@ class AppState extends ChangeNotifier {
         _check(res);
         sending = false;
         liveStatus = '';
-        notice((res['error'] ?? 'Not sent').toString());
+        notice((res['error'] ?? tr("Couldn't send")).toString());
         await refresh();
       }
     } catch (e) {
       sending = false;
       liveStatus = '';
-      notice('Not sent, the PC did not answer');
+      notice(tr("Couldn't send. The PC isn't responding."));
       notifyListeners();
     }
   }
@@ -813,7 +814,7 @@ class AppState extends ChangeNotifier {
     try {
       _applyAi(await api.sessionAction(action, id: id, title: title));
     } catch (e) {
-      notice('The PC did not answer');
+      notice(tr("The PC isn't responding"));
     }
   }
 
@@ -821,7 +822,7 @@ class AppState extends ChangeNotifier {
     try {
       _applyAi(await api.updateConfig(patch));
     } catch (e) {
-      notice('Not saved, the PC did not answer');
+      notice(tr("Couldn't save. The PC isn't responding."));
     }
   }
 
@@ -829,7 +830,7 @@ class AppState extends ChangeNotifier {
     try {
       _applyAi(await api.syncModels());
     } catch (e) {
-      notice('The PC did not answer');
+      notice(tr("The PC isn't responding"));
     }
   }
 
@@ -839,7 +840,7 @@ class AppState extends ChangeNotifier {
     try {
       await api.desktopAction('workspace_$number');
     } catch (_) {
-      notice('The PC did not answer');
+      notice(tr("The PC isn't responding"));
     }
   }
 
@@ -855,7 +856,7 @@ class AppState extends ChangeNotifier {
       macros = await api.saveMacro(macro);
       notifyListeners();
     } catch (e) {
-      notice('Not saved, the PC did not answer');
+      notice(tr("Couldn't save. The PC isn't responding."));
     }
   }
 
@@ -905,5 +906,5 @@ class AppState extends ChangeNotifier {
     });
   }
 
-  static String providerLabel(String id) => HyprTheme.providerLabels[id] ?? id;
+  static String providerLabel(String id) => id == 'custom' ? tr('Custom server') : HyprTheme.providerLabels[id] ?? id;
 }

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../l10n/l10n.dart';
 import '../services/app_state.dart';
 import '../theme/hypr_theme.dart';
 import 'ui.dart';
@@ -97,58 +98,58 @@ class _MacroPadSectionState extends State<MacroPadSection> {
     switch (profile) {
       case 'code':
         return [
-          CircleAction('Save', Icons.save_rounded, () => _sendKey('s', ['ctrl'])),
-          CircleAction('Palette', Icons.terminal_rounded, () => _sendKey('p', ['ctrl', 'shift'])),
-          CircleAction('Search', Icons.search_rounded, () => _sendKey('f', ['ctrl', 'shift'])),
-          CircleAction('Terminal', Icons.code_rounded, () => _sendKey('j', ['ctrl'])),
-          CircleAction('Format', Icons.auto_fix_high_rounded, () => _sendKey('i', ['ctrl', 'shift'])),
-          CircleAction('Undo', Icons.undo_rounded, () => _sendKey('z', ['ctrl'])),
-          CircleAction('Close tab', Icons.close_rounded, () => _sendKey('w', ['ctrl'])),
-          CircleAction('Fullscreen', Icons.fullscreen_rounded, () => s.api.desktopAction('fullscreen')),
+          CircleAction(tr('Save'), Icons.save_rounded, () => _sendKey('s', ['ctrl'])),
+          CircleAction(tr('Commands'), Icons.terminal_rounded, () => _sendKey('p', ['ctrl', 'shift'])),
+          CircleAction(tr('Search'), Icons.search_rounded, () => _sendKey('f', ['ctrl', 'shift'])),
+          CircleAction(tr('Terminal'), Icons.code_rounded, () => _sendKey('j', ['ctrl'])),
+          CircleAction(tr('Format'), Icons.auto_fix_high_rounded, () => _sendKey('i', ['ctrl', 'shift'])),
+          CircleAction(tr('Undo'), Icons.undo_rounded, () => _sendKey('z', ['ctrl'])),
+          CircleAction(tr('Close tab'), Icons.close_rounded, () => _sendKey('w', ['ctrl'])),
+          CircleAction(tr('Fullscreen'), Icons.fullscreen_rounded, () => s.api.desktopAction('fullscreen')),
         ];
       case 'browser':
         return [
-          CircleAction('New tab', Icons.add_rounded, () => _sendKey('t', ['ctrl'])),
-          CircleAction('Close tab', Icons.close_rounded, () => _sendKey('w', ['ctrl'])),
-          CircleAction('Tab back', Icons.chevron_left_rounded, () => _sendKey('tab', ['ctrl', 'shift'])),
-          CircleAction('Tab next', Icons.chevron_right_rounded, () => _sendKey('tab', ['ctrl'])),
-          CircleAction('Reload', Icons.refresh_rounded, () => _sendKey('r', ['ctrl'])),
-          CircleAction('Back', Icons.arrow_back_rounded, () => _sendKey('left', ['alt'])),
-          CircleAction('Forward', Icons.arrow_forward_rounded, () => _sendKey('right', ['alt'])),
-          CircleAction('Fullscreen', Icons.fullscreen_rounded, () => _sendKey('f11')),
+          CircleAction(tr('New tab'), Icons.add_rounded, () => _sendKey('t', ['ctrl'])),
+          CircleAction(tr('Close tab'), Icons.close_rounded, () => _sendKey('w', ['ctrl'])),
+          CircleAction(tr('Previous tab'), Icons.chevron_left_rounded, () => _sendKey('tab', ['ctrl', 'shift'])),
+          CircleAction(tr('Next tab'), Icons.chevron_right_rounded, () => _sendKey('tab', ['ctrl'])),
+          CircleAction(tr('Reload'), Icons.refresh_rounded, () => _sendKey('r', ['ctrl'])),
+          CircleAction(tr('Back'), Icons.arrow_back_rounded, () => _sendKey('left', ['alt'])),
+          CircleAction(tr('Forward'), Icons.arrow_forward_rounded, () => _sendKey('right', ['alt'])),
+          CircleAction(tr('Fullscreen'), Icons.fullscreen_rounded, () => _sendKey('f11')),
         ];
       case 'presentation':
         return [
-          CircleAction('Back', Icons.arrow_back_rounded, () => _sendKey('left')),
-          CircleAction('Next', Icons.arrow_forward_rounded, () => _sendKey('right')),
-          CircleAction('Start', Icons.slideshow_rounded, () => _sendKey('f5')),
-          CircleAction('End', Icons.stop_rounded, () => _sendKey('esc')),
-          CircleAction('Mirror', Icons.cast_connected_rounded, () => _sendKey('p', ['super', 'shift'])),
-          CircleAction('Black', Icons.brightness_2_rounded, () => _sendKey('b')),
-          CircleAction('First', Icons.first_page_rounded, () => _sendKey('home')),
-          CircleAction('Fullscreen', Icons.fullscreen_rounded, () => _sendKey('f11')),
+          CircleAction(tr('Back'), Icons.arrow_back_rounded, () => _sendKey('left')),
+          CircleAction(tr('Next'), Icons.arrow_forward_rounded, () => _sendKey('right')),
+          CircleAction(tr('Start show'), Icons.slideshow_rounded, () => _sendKey('f5')),
+          CircleAction(tr('End show'), Icons.stop_rounded, () => _sendKey('esc')),
+          CircleAction(tr('Mirror'), Icons.cast_connected_rounded, () => _sendKey('p', ['super', 'shift'])),
+          CircleAction(tr('Black screen'), Icons.brightness_2_rounded, () => _sendKey('b')),
+          CircleAction(tr('First slide'), Icons.first_page_rounded, () => _sendKey('home')),
+          CircleAction(tr('Fullscreen'), Icons.fullscreen_rounded, () => _sendKey('f11')),
         ];
       case 'terminal':
         return [
-          CircleAction('Cancel', Icons.block_rounded, () => _sendKey('c', ['ctrl'])),
-          CircleAction('Clear', Icons.cleaning_services_rounded, () => _sendKey('l', ['ctrl'])),
-          CircleAction('Copy', Icons.copy_rounded, () => _sendKey('c', ['ctrl', 'shift'])),
-          CircleAction('Paste', Icons.content_paste_rounded, () => _sendKey('v', ['ctrl', 'shift'])),
-          CircleAction('New tab', Icons.add_rounded, () => _sendKey('t', ['ctrl', 'shift'])),
-          CircleAction('Tab back', Icons.chevron_left_rounded, () => _sendKey('left', ['ctrl', 'shift'])),
-          CircleAction('Tab next', Icons.chevron_right_rounded, () => _sendKey('right', ['ctrl', 'shift'])),
-          CircleAction('Fullscreen', Icons.fullscreen_rounded, () => s.api.desktopAction('fullscreen')),
+          CircleAction(tr('Cancel'), Icons.block_rounded, () => _sendKey('c', ['ctrl'])),
+          CircleAction(tr('Clear'), Icons.cleaning_services_rounded, () => _sendKey('l', ['ctrl'])),
+          CircleAction(tr('Copy'), Icons.copy_rounded, () => _sendKey('c', ['ctrl', 'shift'])),
+          CircleAction(tr('Paste'), Icons.content_paste_rounded, () => _sendKey('v', ['ctrl', 'shift'])),
+          CircleAction(tr('New tab'), Icons.add_rounded, () => _sendKey('t', ['ctrl', 'shift'])),
+          CircleAction(tr('Previous tab'), Icons.chevron_left_rounded, () => _sendKey('left', ['ctrl', 'shift'])),
+          CircleAction(tr('Next tab'), Icons.chevron_right_rounded, () => _sendKey('right', ['ctrl', 'shift'])),
+          CircleAction(tr('Fullscreen'), Icons.fullscreen_rounded, () => s.api.desktopAction('fullscreen')),
         ];
       default:
         return [
-          CircleAction('Play', Icons.play_arrow_rounded, () => s.controlMedia(action: 'play_pause')),
-          CircleAction('Previous', Icons.skip_previous_rounded, () => s.controlMedia(action: 'prev')),
-          CircleAction('Next', Icons.skip_next_rounded, () => s.controlMedia(action: 'next')),
-          CircleAction('Mute', Icons.volume_off_rounded, () => s.controlMedia(action: 'mute')),
-          CircleAction('Mirror', Icons.cast_connected_rounded, () => _sendKey('p', ['super', 'shift'])),
-          CircleAction('Fullscreen', Icons.fullscreen_rounded, () => s.api.desktopAction('fullscreen')),
-          CircleAction('Close', Icons.close_rounded, () => s.api.desktopAction('close_window')),
-          CircleAction('Lock', Icons.lock_rounded, () => s.api.desktopAction('lock_screen')),
+          CircleAction(tr('Play'), Icons.play_arrow_rounded, () => s.controlMedia(action: 'play_pause')),
+          CircleAction(tr('Previous'), Icons.skip_previous_rounded, () => s.controlMedia(action: 'prev')),
+          CircleAction(tr('Next'), Icons.skip_next_rounded, () => s.controlMedia(action: 'next')),
+          CircleAction(tr('Mute'), Icons.volume_off_rounded, () => s.controlMedia(action: 'mute')),
+          CircleAction(tr('Mirror'), Icons.cast_connected_rounded, () => _sendKey('p', ['super', 'shift'])),
+          CircleAction(tr('Fullscreen'), Icons.fullscreen_rounded, () => s.api.desktopAction('fullscreen')),
+          CircleAction(tr('Close'), Icons.close_rounded, () => s.api.desktopAction('close_window')),
+          CircleAction(tr('Lock'), Icons.lock_rounded, () => s.api.desktopAction('lock_screen')),
         ];
     }
   }
@@ -170,8 +171,8 @@ class _MacroPadSectionState extends State<MacroPadSection> {
   }
 
   Future<void> _deleteMacro(Map<String, dynamic> m) async {
-    final label = (m['label'] ?? 'Macro').toString();
-    if (await confirm(context, title: 'Delete "$label"?', action: 'Delete')) await s.deleteMacro((m['id'] ?? '').toString());
+    final label = (m['label'] ?? tr('Macro')).toString();
+    if (await confirm(context, title: tr('Delete “{name}”?', {'name': label}), action: tr('Delete'))) await s.deleteMacro((m['id'] ?? '').toString());
   }
 
   static const _profiles = {
@@ -191,10 +192,10 @@ class _MacroPadSectionState extends State<MacroPadSection> {
         final active = _selectedProfile == 'auto' ? _detectProfile() : _selectedProfile;
         final window = s.activeWindowClass;
         final title = _selectedProfile != 'auto'
-            ? 'Macros for ${_profiles[active]!.toLowerCase()}'
+            ? tr('Macros for {name}', {'name': tr(_profiles[active]!)})
             : window.isEmpty
-                ? 'Macros'
-                : 'Macros for ${window.split('.').last}';
+                ? tr('Macros')
+                : tr('Macros for {name}', {'name': window.split('.').last});
         final own = s.macros.where((m) {
           final p = (m['profile'] ?? 'all').toString();
           return p == 'all' || p == active;
@@ -202,16 +203,16 @@ class _MacroPadSectionState extends State<MacroPadSection> {
 
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
           Heading(title, trailing: [
-            IconAction(Icons.add_rounded, tip: 'Add a macro', onTap: () => showSheet<void>(context, (_) => _AddMacroSheet(state: s, profile: _selectedProfile == 'auto' ? 'all' : active))),
-            _ProfilePill(label: _profiles[_selectedProfile]!, profiles: _profiles, onSelected: (v) => setState(() => _selectedProfile = v)),
+            IconAction(Icons.add_rounded, tip: tr('Add macro'), onTap: () => showSheet<void>(context, (_) => _AddMacroSheet(state: s, profile: _selectedProfile == 'auto' ? 'all' : active))),
+            _ProfilePill(label: tr(_profiles[_selectedProfile]!), profiles: _profiles, onSelected: (v) => setState(() => _selectedProfile = v)),
           ]),
           if (active == 'presentation') ...[_timer(), const Gap(12)],
           Circles([
             ..._presetButtons(active),
             for (final m in own)
-              CircleAction((m['label'] ?? 'Macro').toString(), m['kind'] == 'text' ? Icons.text_fields_rounded : Icons.bolt_rounded, () => _runCustomMacro(m), onLongPress: () => _deleteMacro(m)),
+              CircleAction((m['label'] ?? tr('Macro')).toString(), m['kind'] == 'text' ? Icons.text_fields_rounded : Icons.bolt_rounded, () => _runCustomMacro(m), onLongPress: () => _deleteMacro(m)),
           ], size: 50),
-          if (own.isNotEmpty) const Hint('Hold one of your own macros to delete it.'),
+          if (own.isNotEmpty) Hint(tr('Touch and hold your own macro to delete it.')),
         ]);
       },
     );
@@ -225,9 +226,9 @@ class _MacroPadSectionState extends State<MacroPadSection> {
               child: Text(formatDuration(_presSeconds),
                   style: flex(24, w: 600, color: context.c.onSurface).copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
             ),
-            if (_presSeconds > 0) IconAction(Icons.restart_alt_rounded, tip: 'Reset the timer', onTap: _resetPresTimer),
+            if (_presSeconds > 0) IconAction(Icons.restart_alt_rounded, tip: tr('Reset timer'), onTap: _resetPresTimer),
             const Gap(4),
-            Pill(_presRunning ? 'Pause' : 'Start timer', height: 40, onTap: _togglePresTimer),
+            Pill(_presRunning ? tr('Pause') : tr('Start timer'), height: 40, onTap: _togglePresTimer),
           ]),
         ),
       ]);
@@ -242,10 +243,10 @@ class _ProfilePill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => PopupMenuButton<String>(
-        tooltip: 'Choose the macros',
+        tooltip: tr('Select macro set'),
         borderRadius: BorderRadius.circular(17),
         onSelected: onSelected,
-        itemBuilder: (_) => [for (final p in profiles.entries) menuItem(context, p.key, p.value)],
+        itemBuilder: (_) => [for (final p in profiles.entries) menuItem(context, p.key, tr(p.value))],
         child: Container(
           height: 34,
           padding: const EdgeInsets.only(left: 10, right: 14),
@@ -295,13 +296,13 @@ class _AddMacroSheetState extends State<_AddMacroSheet> {
   }
 
   @override
-  Widget build(BuildContext context) => SheetBody(title: 'New macro', children: [
-        Field(controller: _label, hint: 'Name, e.g. Build', maxLength: 28, action: TextInputAction.next),
+  Widget build(BuildContext context) => SheetBody(title: tr('New macro'), children: [
+        Field(controller: _label, hint: tr('Name, e.g. Build'), maxLength: 28, action: TextInputAction.next),
         const Gap(8),
-        Segments(const [(null, 'Press keys'), (null, 'Type text')], selected: _isText ? 1 : 0, onTap: (i) => setState(() => _isText = i == 1)),
+        Segments([(null, tr('Shortcut')), (null, tr('Text'))], selected: _isText ? 1 : 0, onTap: (i) => setState(() => _isText = i == 1)),
         const Gap(8),
-        Field(controller: _content, hint: _isText ? 'Text to type' : 'ctrl+shift+b or f5', maxLength: 120, onSubmitted: (_) => _save()),
+        Field(controller: _content, hint: _isText ? tr('Text to enter') : tr('ctrl+shift+b or f5'), maxLength: 120, onSubmitted: (_) => _save()),
         const Gap(16),
-        Pill.main('Save', height: 54, size: 16, onTap: _save),
+        Pill.main(tr('Save'), height: 54, size: 16, onTap: _save),
       ]);
 }

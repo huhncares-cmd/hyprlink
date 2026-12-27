@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/l10n.dart';
 import '../services/app_state.dart';
 import '../services/hypr_api_client.dart';
 import '../theme/hypr_theme.dart';
@@ -84,12 +85,12 @@ class _PcSheetState extends State<PcSheet> {
   }
 
   Future<void> _logout({bool everywhere = false}) async {
-    final host = _api.hostname.isEmpty ? 'the PC' : _api.hostname;
+    final host = _api.hostname.isEmpty ? tr('your PC') : _api.hostname;
     final yes = await confirm(
       context,
-      title: everywhere ? 'Sign out everywhere?' : 'Sign out?',
-      text: everywhere ? 'Every phone signed in to $host has to be paired again.' : 'To use $host again, you scan its QR code once more.',
-      action: 'Sign out',
+      title: everywhere ? tr('Sign out everywhere?') : tr('Sign out?'),
+      text: everywhere ? tr('All phones are signed out of {host} and locked. This phone has to scan the QR code again.', {'host': host}) : tr('To reconnect to {host}, scan its QR code again.', {'host': host}),
+      action: tr('Sign out'),
     );
     if (yes) everywhere ? widget.onLogoutEverywhere() : widget.onLogout();
   }
@@ -112,13 +113,13 @@ class _PcSheetState extends State<PcSheet> {
     return ListenableBuilder(
       listenable: _state,
       builder: (context, _) => SheetBody(
-        title: _api.hostname.isEmpty ? 'My PC' : _api.hostname,
-        sub: _state.isOnline ? 'Connected over ${_state.currentHostIp}' : _state.connectionDetail,
+        title: _api.hostname.isEmpty ? tr('My PC') : _api.hostname,
+        sub: _state.isOnline ? tr('Connected via {address}', {'address': _state.currentHostIp}) : _state.connectionDetail,
         trailing: [
           if (_scanning)
             const Padding(padding: EdgeInsets.all(14), child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.4)))
           else
-            IconAction(Icons.refresh_rounded, tip: 'Search again', onTap: _refresh),
+            IconAction(Icons.refresh_rounded, tip: tr('Search again'), onTap: _refresh),
         ],
         children: [
           Group([
@@ -126,35 +127,35 @@ class _PcSheetState extends State<PcSheet> {
               GroupRow(
                 found[u] != null && found[u]!.fingerprint != pin && found[u]!.hostname.isNotEmpty ? found[u]!.hostname : _hostOf(u),
                 sub: u == _api.baseUrl && _state.isOnline
-                    ? 'In use'
+                    ? tr('Connected')
                     : found[u] == null
-                        ? 'Used before'
+                        ? tr('Previously used')
                         : found[u]!.fingerprint == pin
-                            ? 'Answers in ${found[u]!.latencyMs} ms'
-                            : 'Another PC at ${found[u]!.ip}',
+                            ? tr('Reachable ({ms} ms)', {'ms': found[u]!.latencyMs})
+                            : tr('Different PC at {address}', {'address': found[u]!.ip}),
                 icon: found[u] == null && u != _api.baseUrl ? Icons.history_rounded : Icons.lan_rounded,
                 trailing: u == _api.baseUrl && _state.isOnline ? check : null,
                 onTap: _switching ? null : () => _connectTo(u),
               ),
-            if (urls.isEmpty) GroupRow(_scanning ? 'Searching the network' : 'No PC found', icon: Icons.lan_rounded),
+            if (urls.isEmpty) GroupRow(_scanning ? tr('Searching the network…') : tr('No PC found'), icon: Icons.lan_rounded),
           ]),
           const Gap(8),
           Field(
             controller: _addrCtrl,
-            hint: 'Other address, e.g. 192.168.1.20',
+            hint: tr('Enter address, e.g. 192.168.1.20'),
             keyboardType: TextInputType.url,
             onSubmitted: _connectTo,
-            trailing: [RoundButton(Icons.arrow_forward_rounded, tip: 'Connect', size: 42, iconSize: 20, busy: _switching, onTap: _switching ? null : () => _connectTo(_addrCtrl.text))],
+            trailing: [RoundButton(Icons.arrow_forward_rounded, tip: tr('Connect'), size: 42, iconSize: 20, busy: _switching, onTap: _switching ? null : () => _connectTo(_addrCtrl.text))],
           ),
           if (_error != null) ...[const Gap(8), Notice(_error!)],
           const Gap(16),
           if (widget.onPlayer != null) ...[
-            Group([GroupRow('Media player', icon: Icons.music_note_rounded, chevron: true, onTap: widget.onPlayer)]),
+            Group([GroupRow(tr('Media player'), icon: Icons.music_note_rounded, chevron: true, onTap: widget.onPlayer)]),
             const Gap(10),
           ],
           Group([
-            GroupRow('Sign out', icon: Icons.logout_rounded, onTap: _logout),
-            GroupRow('Sign out on all phones', icon: Icons.phonelink_erase_rounded, danger: true, onTap: () => _logout(everywhere: true)),
+            GroupRow(tr('Sign out'), icon: Icons.logout_rounded, onTap: _logout),
+            GroupRow(tr('Sign out on all phones'), icon: Icons.phonelink_erase_rounded, danger: true, onTap: () => _logout(everywhere: true)),
           ]),
         ],
       ),

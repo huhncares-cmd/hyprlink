@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Everything outside of Flutter. The texts of the pages are in lib/, their German in lib/l10n/de.dart. -->
+    <string name="share_to_pc">Send to PC</string>
+    <string name="listener_label">HyprLink notifications</string>
+    <string name="update_bad_answer">GitHub sent an answer that HyprLink can\'t read.</string>
+    <string name="update_no_apk">The latest release has no app file for this phone.</string>
+    <string name="update_check_first">Check for updates first.</string>
+    <string name="update_no_space">Not enough storage on this phone.</string>
+    <string name="update_damaged">The download is damaged. Try again.</string>
+    <string name="update_busy">GitHub is receiving too many requests. Try again later.</string>
+    <string name="update_no_release">No release found on GitHub.</string>
+    <string name="update_http">GitHub returned error %1$d.</string>
+    <string name="update_offline">Couldn\'t connect to GitHub.</string>
+    <string name="update_failed">Update failed: %1$s</string>
+    <string name="update_refused">Android rejected this update because it doesn\'t match the installed app.</string>
+    <string name="update_not_installed">Android couldn\'t install the update.</string>
+    <string name="app_store">the app store</string>
+    <string name="language">en</string>
+    <string name="vault_needs_lock">Set up a screen lock or fingerprint on this phone first.</string>
+    <string name="vault_title">Unlock HyprLink</string>
+    <string name="vault_subtitle">Confirm it\'s you to access your PC</string>
+    <string name="channel_media">PC media controls</string>
+    <string name="channel_media_text">Shows and controls what\'s playing on your PC</string>
+    <string name="channel_link">PC connection</string>
+    <string name="channel_link_text">Keeps the shared clipboard and media controls working</string>
+    <string name="your_pc">Your PC</string>
+    <string name="playing_on">on %1$s</string>
+    <string name="previous">Previous</string>
+    <string name="pause">Pause</string>
+    <string name="play">Play</string>
+    <string name="next">Next</string>
+    <string name="link_online">Connected to %1$s</string>
+    <string name="link_silent">%1$s isn\'t responding</string>
+    <string name="link_away">%1$s is unreachable</string>
+    <string name="link_online_text">Shared clipboard and media controls are active</string>
+    <string name="link_silent_text">Still trying to connect</string>
+    <string name="link_away_text">Reconnects automatically on Wi-Fi</string>
+    <string name="link_away_always_text">Reconnects when the phone is online</string>
+    <string name="open_with">Open with</string>
+    <string name="voice_prompt">What should the assistant do?</string>
+    <string name="no_voice">No speech recognition installed.</string>
+    <string name="reply">Reply</string>
+    <string name="scan_title">Scan QR code</string>
+    <string name="scan_text">On your PC, open HyprLink and select “Show QR code”.</string>
+    <string name="cancel">Cancel</string>
+    <string name="camera_needed">Camera access is needed to scan the code.</string>
+    <string name="camera_error">The camera is not available.</string>
+</resources>

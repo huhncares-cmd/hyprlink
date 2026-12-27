@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../l10n/l10n.dart';
+
 /// Thrown when the biometric prompt fails or a keystore key became invalid.
 class DeviceKeyException implements Exception {
   final String message;
@@ -38,12 +40,12 @@ class DeviceKeyStatus {
   String get securityBadge {
     switch (vaultKeyHw) {
       case 'strongbox':
-        return 'StrongBox Hardware Key';
+        return tr('Security chip (StrongBox)');
       case 'trusted_environment':
       case 'tee':
-        return 'TEE Hardware Key';
+        return tr('Secure hardware (TEE)');
       case 'software':
-        return 'Software Keystore';
+        return tr('Software only');
       default:
         return '';
     }
@@ -110,7 +112,7 @@ class DeviceKey {
   static Future<GeneratedKeyPairSet> createKeyPairSet() async {
     try {
       final res = await _channel.invokeMapMethod<String, dynamic>('createKeyPairSet');
-      if (res == null) throw const DeviceKeyException('Keystore failed to generate keys.');
+      if (res == null) throw DeviceKeyException(tr("Couldn't create the keys on this phone."));
       return GeneratedKeyPairSet(
         devicePublicKey: (res['device_public_key'] ?? '').toString(),
         vaultPublicKey: (res['vault_public_key'] ?? '').toString(),
@@ -152,8 +154,8 @@ class DeviceKey {
 
   static DeviceKeyException _map(PlatformException e) {
     if (e.code == 'INVALIDATED' || e.code == 'NOT_PAIRED') {
-      return const DeviceKeyException('Device key is no longer valid — please pair again via QR.', invalidated: true);
+      return DeviceKeyException(tr('Pair this phone with the PC again.'), invalidated: true);
     }
-    return DeviceKeyException(e.message ?? 'Fingerprint / screen lock unavailable');
+    return DeviceKeyException(e.message ?? tr('Fingerprint or screen lock not available'));
   }
 }

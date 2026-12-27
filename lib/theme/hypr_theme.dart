@@ -76,7 +76,7 @@ class HyprTheme {
     'openai_oauth': 'ChatGPT',
     'openai_api': 'OpenAI',
     'gemini_api': 'Gemini',
-    'custom': 'Custom API',
+    'custom': 'Custom server',
   };
 
   static final ValueNotifier<HyprPalette> paletteNotifier = ValueNotifier(const HyprPalette());

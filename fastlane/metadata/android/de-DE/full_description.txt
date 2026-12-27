@@ -1,0 +1,20 @@
+HyprLink verbindet dein Android-Handy über dein eigenes Netzwerk direkt mit deinem Hyprland-Desktop. Ohne Cloud, ohne Konto und ohne Tracking. Auf dem PC brauchst du hyprlink-desktop.
+
+Das kannst du damit machen:
+- Handy als Trackpad und Tastatur nutzen, Lautstärke und Helligkeit ändern, Arbeitsflächen wechseln
+- Makros passend zur aktiven App ausführen: Editor, Browser, Präsentation, Terminal oder Mediaplayer, dazu eigene
+- Zwischenablage in beide Richtungen teilen: Text und auf Wunsch Bilder und Dateien
+- Dateien durchsuchen, öffnen und senden
+- PC-Bildschirm live sehen und bedienen, mit Ton
+- Ein vollwertiges Terminal nutzen, Fenster und Prozesse verwalten
+- Mediaplayer des PCs vom Sperrbildschirm aus steuern
+- Handy-Benachrichtigungen am PC lesen und beantworten, Anmeldecodes dort kopieren
+- Mit dem KI-Assistenten auf deinem PC chatten, wenn du einen einrichtest
+
+Sicherheit:
+- Zum Koppeln scannst du einen QR-Code und vergleichst einen sechsstelligen Code. Es wird kein Passwort über das Netzwerk gesendet
+- Die Verbindung ist verschlüsselt (TLS) und akzeptiert nur das Zertifikat deines PCs
+- Die Schlüssel bleiben in der sicheren Hardware des Handys. Du entscheidest, welche Funktionen deinen Fingerabdruck brauchen
+- Jedes Handy lässt sich am PC jederzeit entfernen
+
+HyprLink gibt es auf Deutsch und Englisch. Updates von GitHub sind freiwillig und ausgeschaltet, wenn du die App aus einem Store installiert hast.

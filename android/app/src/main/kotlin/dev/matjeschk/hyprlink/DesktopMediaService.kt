@@ -12,6 +12,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.drawable.Icon
@@ -55,7 +56,7 @@ class DesktopMediaService : Service() {
     @Volatile private var worker: Thread? = null
     @Volatile private var link = Link.ONLINE
     private var shownIdle: Link? = null
-    private var hostLabel = "Desktop"
+    private var hostLabel = ""
     private var lastArtSig = ""
     private var artBitmap: Bitmap? = null
 
@@ -88,18 +89,7 @@ class DesktopMediaService : Service() {
     override fun onCreate() {
         super.onCreate()
         notifications = getSystemService(NotificationManager::class.java)
-        notifications.createNotificationChannel(
-            NotificationChannel(CHANNEL_MEDIA, "Player of the PC", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "Shows and controls what plays on the PC"
-                setShowBadge(false)
-            },
-        )
-        notifications.createNotificationChannel(
-            NotificationChannel(CHANNEL_LINK, "Connection to the PC", NotificationManager.IMPORTANCE_MIN).apply {
-                description = "For copy and paste and the music controls"
-                setShowBadge(false)
-            },
-        )
+        createChannels()
         session = MediaSession(this, "HyprLinkDesktop").apply {
             setCallback(
                 object : MediaSession.Callback() {
@@ -115,6 +105,31 @@ class DesktopMediaService : Service() {
         registerReceiver(screenReceiver, IntentFilter(Intent.ACTION_SCREEN_ON))
     }
 
+    /** Creating a channel again only updates its name, for example in another language. */
+    private fun createChannels() {
+        notifications.createNotificationChannel(
+            NotificationChannel(CHANNEL_MEDIA, getString(R.string.channel_media), NotificationManager.IMPORTANCE_LOW).apply {
+                description = getString(R.string.channel_media_text)
+                setShowBadge(false)
+            },
+        )
+        notifications.createNotificationChannel(
+            NotificationChannel(CHANNEL_LINK, getString(R.string.channel_link), NotificationManager.IMPORTANCE_MIN).apply {
+                description = getString(R.string.channel_link_text)
+                setShowBadge(false)
+            },
+        )
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        createChannels()
+        if (shownIdle != null) {
+            shownIdle = null
+            renderIdle()
+        }
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_TOGGLE -> sendAction("play_pause")
@@ -127,7 +142,7 @@ class DesktopMediaService : Service() {
         val pin = readPin(this)
         val savedKnown = prefs.getString(KEY_KNOWN_URLS, "").orEmpty()
             .split("\n").map { it.trim() }.filter { it.isNotEmpty() }
-        hostLabel = prefs.getString(KEY_HOST, "").orEmpty().ifEmpty { "Desktop" }
+        hostLabel = prefs.getString(KEY_HOST, "").orEmpty().ifEmpty { getString(R.string.your_pc) }
         if (base.isEmpty() || token.isEmpty() || pin.isEmpty() || !prefs.getBoolean(KEY_ENABLED, true)) {
             stopSelf()
             return START_NOT_STICKY
@@ -463,18 +478,18 @@ class DesktopMediaService : Service() {
         val builder = Notification.Builder(this, CHANNEL_MEDIA)
             .setSmallIcon(R.drawable.ic_stat_media)
             .setContentTitle(title)
-            .setContentText(listOf(artist, "on $hostLabel").filter { it.isNotEmpty() }.joinToString(", "))
+            .setContentText(listOf(artist, getString(R.string.playing_on, hostLabel)).filter { it.isNotEmpty() }.joinToString(", "))
             .setLargeIcon(artBitmap)
             .setContentIntent(openAppIntent())
             .setOngoing(true)
             .setShowWhen(false)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
-            .addAction(action(android.R.drawable.ic_media_previous, "Previous", ACTION_PREV))
+            .addAction(action(android.R.drawable.ic_media_previous, getString(R.string.previous), ACTION_PREV))
             .addAction(
-                if (playing) action(android.R.drawable.ic_media_pause, "Pause", ACTION_TOGGLE)
-                else action(android.R.drawable.ic_media_play, "Play", ACTION_TOGGLE),
+                if (playing) action(android.R.drawable.ic_media_pause, getString(R.string.pause), ACTION_TOGGLE)
+                else action(android.R.drawable.ic_media_play, getString(R.string.play), ACTION_TOGGLE),
             )
-            .addAction(action(android.R.drawable.ic_media_next, "Next", ACTION_NEXT))
+            .addAction(action(android.R.drawable.ic_media_next, getString(R.string.next), ACTION_NEXT))
             .setStyle(Notification.MediaStyle().setMediaSession(session.sessionToken).setShowActionsInCompactView(0, 1, 2))
         notifications.notify(NOTIFICATION_ID, builder.build())
     }
@@ -484,16 +499,16 @@ class DesktopMediaService : Service() {
             .setSmallIcon(R.drawable.ic_stat_media)
             .setContentTitle(
                 when (link) {
-                    Link.ONLINE -> "Connected to $hostLabel"
-                    Link.SILENT -> "$hostLabel does not answer"
-                    Link.AWAY -> "$hostLabel is out of reach"
+                    Link.ONLINE -> getString(R.string.link_online, hostLabel)
+                    Link.SILENT -> getString(R.string.link_silent, hostLabel)
+                    Link.AWAY -> getString(R.string.link_away, hostLabel)
                 },
             )
             .setContentText(
                 when (link) {
-                    Link.ONLINE -> "Copy and paste and music controls are ready"
-                    Link.SILENT -> "The phone keeps looking for it"
-                    Link.AWAY -> if (LinkPolicy.isAlways(this)) "Waits until the phone is online" else "Reconnects by itself in Wi-Fi"
+                    Link.ONLINE -> getString(R.string.link_online_text)
+                    Link.SILENT -> getString(R.string.link_silent_text)
+                    Link.AWAY -> getString(if (LinkPolicy.isAlways(this)) R.string.link_away_always_text else R.string.link_away_text)
                 },
             )
             .setContentIntent(openAppIntent())
