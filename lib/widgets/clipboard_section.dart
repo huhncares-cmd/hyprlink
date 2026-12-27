@@ -259,10 +259,9 @@ class ClipboardSectionState extends State<ClipboardSection> {
       builder: (context, _) {
         final older = _older;
         final hidden = (older.length - 2).clamp(0, 13);
-        final text = _s.autoClipboardSync, media = _s.autoClipboardMediaSync;
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           _currentCard(),
-          const Gap(10),
+          if (older.isNotEmpty) const Gap(10),
           Group([
             for (final c in older.take(_expanded ? 15 : 2)) _historyRow(c),
             if (hidden > 0)
@@ -274,16 +273,6 @@ class ClipboardSectionState extends State<ClipboardSection> {
                   _prefetchVisibleThumbnails();
                 },
               ),
-            ToggleRow(
-              'Sync automatically',
-              sub: text ? (media ? 'Text and images' : 'Only text') : (media ? 'Only images' : 'Use the buttons above'),
-              value: text || media,
-              onChanged: (on) {
-                _s.setAutoClipboardSync(on);
-                if (!on) _s.setAutoClipboardMediaSync(false);
-              },
-            ),
-            if (text || media) ToggleRow('Images and files too', value: media, onChanged: _s.setAutoClipboardMediaSync),
           ]),
         ]);
       },

@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../services/app_state.dart';
-import '../../services/native.dart';
 import '../../theme/hypr_theme.dart';
 import '../../widgets/pc_pill.dart';
 import '../../widgets/terminal_panel.dart';
@@ -34,8 +33,6 @@ class PcTabState extends State<PcTab> {
   Map<String, dynamic> _system = const {};
   List<Map<String, dynamic>> _windows = const [];
   List<Map<String, dynamic>> _procs = const [];
-  bool _notifPerm = false;
-  bool _notifEnabled = true;
   PcPage _page = PcPage.overview;
   DateTime? _shotAt;
 
@@ -50,7 +47,6 @@ class PcTabState extends State<PcTab> {
   void initState() {
     super.initState();
     refresh();
-    _loadNotifStatus();
     s.addListener(_onState);
     if (widget.active) _firstPicture();
   }
@@ -88,16 +84,6 @@ class PcTabState extends State<PcTab> {
     }
   }
 
-  Future<void> _loadNotifStatus() async {
-    final st = await Native.notificationMirrorStatus();
-    if (mounted) {
-      setState(() {
-        _notifPerm = st.permission;
-        _notifEnabled = st.enabled;
-      });
-    }
-  }
-
   void _onState() {
     if (s.vaultOpen && !_vaultWasOpen) refresh();
     if (s.moduleVaultLocked('screen') && _live) _toggleLive(false);
@@ -119,7 +105,6 @@ class PcTabState extends State<PcTab> {
       raw is List ? raw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList() : const [];
 
   Future<void> refresh() async {
-    unawaited(_loadNotifStatus());
     try {
       if (s.moduleEnabled('windows') && !s.moduleVaultLocked('windows')) {
         final sys = await s.api.fetchSystem();
@@ -236,17 +221,6 @@ class PcTabState extends State<PcTab> {
         GroupRow('Windows', sub: _windows.length == 1 ? '1 open window' : '${_windows.length} open windows', icon: Icons.web_asset_rounded, chevron: true, onTap: () => openPage(PcPage.windows)),
         GroupRow('System', sub: _systemLine(), icon: Icons.memory_rounded, chevron: true, onTap: () => openPage(PcPage.system)),
       ],
-      if (_usable('notifications'))
-        if (_notifPerm)
-          ToggleRow('Show notifications on the PC', sub: 'Including codes for signing in', icon: Icons.notifications_rounded, value: _notifEnabled, onChanged: (v) async {
-            setState(() => _notifEnabled = v);
-            await Native.setNotificationMirror(v);
-          })
-        else
-          GroupRow('Show notifications on the PC', sub: 'Android first has to allow it', icon: Icons.notifications_rounded, chevron: true, onTap: () async {
-            await Native.openNotificationSettings();
-            Future.delayed(const Duration(seconds: 2), _loadNotifStatus);
-          }),
       if (_usable('scrcpy'))
         GroupRow('Show this phone on the PC', sub: 'Mirrors the screen with scrcpy', icon: Icons.screen_share_rounded, onTap: () async {
           tick();
@@ -255,7 +229,7 @@ class PcTabState extends State<PcTab> {
         }),
     ];
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      PageTop('PC', trailing: [PcPill(state: s)]),
+      PageTop('PC', trailing: topActions(s)),
       Expanded(
         child: RefreshIndicator(
           onRefresh: () async {

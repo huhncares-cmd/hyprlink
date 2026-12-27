@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../services/app_state.dart';
-import '../../services/native.dart';
 import '../../theme/hypr_theme.dart';
 import '../../widgets/key_grid.dart';
 import '../../widgets/macro_pad.dart';
@@ -42,13 +41,9 @@ class _ControlTabState extends State<ControlTab> with SingleTickerProviderStateM
   /// Smallest trackpad with its buttons that is still useful next to a panel.
   static const _padMin = 185.0;
 
-  static const _speedKey = 'pointer_speed', _enterKey = 'send_enter';
-
   late final AnimationController _reveal;
   String _panel = 'keyboard';
   bool _open = false;
-  double _speed = 1.8;
-  bool _sendEnter = true;
   int _brightness = -1;
   final _text = TextEditingController();
 
@@ -58,13 +53,6 @@ class _ControlTabState extends State<ControlTab> with SingleTickerProviderStateM
   void initState() {
     super.initState();
     _reveal = AnimationController(vsync: this, duration: const Duration(milliseconds: 220))..addStatusListener((_) => setState(() {}));
-    Native.secureGet(_speedKey).then((v) {
-      final speed = double.tryParse(v ?? '');
-      if (mounted && speed != null) setState(() => _speed = speed.clamp(0.5, 3.5));
-    });
-    Native.secureGet(_enterKey).then((v) {
-      if (mounted && v == '0') setState(() => _sendEnter = false);
-    });
     if (s.moduleEnabled('media')) {
       s.api.fetchBrightness().then((v) {
         if (mounted) setState(() => _brightness = v);
@@ -81,7 +69,7 @@ class _ControlTabState extends State<ControlTab> with SingleTickerProviderStateM
 
   void _type() {
     if (_text.text.isEmpty) return;
-    s.api.sendKeyboard(text: _text.text, enter: _sendEnter);
+    s.api.sendKeyboard(text: _text.text, enter: s.sendEnter);
     _text.clear();
   }
 
@@ -118,13 +106,7 @@ class _ControlTabState extends State<ControlTab> with SingleTickerProviderStateM
             if (!popped && widget.active && open) _close();
           },
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            PageTop('Control', trailing: [
-              if (pad || s.moduleEnabled('keyboard')) ...[
-                RoundButton(Icons.tune_rounded, tip: 'Trackpad and keyboard settings', size: 42, iconSize: 21, bg: context.c.surfaceContainerHigh, fg: context.c.onSurface, onTap: _openSettings),
-                const Gap(8),
-              ],
-              PcPill(state: s),
-            ]),
+            PageTop('Control', trailing: topActions(s)),
             Expanded(child: LayoutBuilder(builder: (context, box) => _layout(box.maxHeight, pad: pad, panels: panels, current: current, open: open))),
           ]),
         );
@@ -181,7 +163,7 @@ class _ControlTabState extends State<ControlTab> with SingleTickerProviderStateM
         child: s.moduleVaultLocked('trackpad')
             ? Center(child: SingleChildScrollView(child: _gate('trackpad')))
             : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Expanded(child: Trackpad(state: s, speed: _speed)),
+                Expanded(child: Trackpad(state: s, speed: s.pointerSpeed)),
                 const Gap(3),
                 MouseButtons(state: s, height: buttons),
               ]),
@@ -257,40 +239,6 @@ class _ControlTabState extends State<ControlTab> with SingleTickerProviderStateM
         PlayerRow(state: s),
       ]);
 
-  void _openSettings() => showSheet<void>(
-        context,
-        (_) => StatefulBuilder(
-          builder: (context, refresh) => SheetBody(title: 'Control', children: [
-            if (s.moduleEnabled('trackpad')) ...[
-              const Heading('Pointer speed'),
-              LevelSlider(
-                icon: Icons.speed_rounded,
-                name: 'Pointer speed',
-                value: _speed,
-                min: 0.5,
-                max: 3.5,
-                text: (v) => '${v.toStringAsFixed(1)}x',
-                onChanged: (v) {
-                  setState(() => _speed = v);
-                  refresh(() {});
-                },
-                onChangeEnd: (v) => Native.secureSet(_speedKey, v.toStringAsFixed(2)),
-              ),
-              const Hint('On the trackpad: tap to click, hold for a right click, move two fingers to scroll.'),
-            ],
-            if (s.moduleEnabled('keyboard')) ...[
-              const Gap(12),
-              Group([
-                ToggleRow('Press Enter after sending text', value: _sendEnter, onChanged: (v) {
-                  setState(() => _sendEnter = v);
-                  refresh(() {});
-                  Native.secureSet(_enterKey, v ? '1' : '0');
-                }),
-              ]),
-            ],
-          ]),
-        ),
-      );
 }
 
 /// Chooses what lies above it. The open one is filled and shows an arrow: tap again to close.

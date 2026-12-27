@@ -66,6 +66,9 @@ void main() {
   test('release signing keeps the APK bytes F-Droid compares', () {
     expect(release, contains('--alignment-preserved'));
     expect(release, contains('--v1-signing-enabled false'));
-    expect(_match(recipe, r'^AllowedAPKSigningKeys: ([0-9a-f]{64})$'), isNotNull);
+    final signer = _match(recipe, r'^AllowedAPKSigningKeys: ([0-9a-f]{64})$');
+    expect(signer, isNotNull);
+    // The updater only offers itself to builds with this signature.
+    expect(_read('android/app/src/main/kotlin/dev/matjeschk/hyprlink/AppUpdater.kt'), contains('SIGNER = "$signer"'));
   });
 }

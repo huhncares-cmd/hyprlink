@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../services/app_state.dart';
+import '../services/app_update.dart';
 import '../services/desktop_media.dart';
 import '../services/device_key.dart';
 import '../services/hypr_api_client.dart';
@@ -10,8 +11,10 @@ import '../services/native.dart';
 import '../widgets/media_player.dart';
 import '../widgets/pc_pill.dart';
 import '../widgets/pc_sheet.dart';
+import '../widgets/settings_sheet.dart';
 import '../widgets/share_sheet.dart';
 import '../widgets/ui.dart';
+import '../widgets/update_sheet.dart';
 import 'tabs/assistant_tab.dart';
 import 'tabs/control_tab.dart';
 import 'tabs/files_tab.dart';
@@ -71,6 +74,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     DesktopMediaNotification.listenForOpen(_openPlayer).then((coldStart) {
       if (coldStart) WidgetsBinding.instance.addPostFrameCallback((_) => _openPlayer());
     });
+    _lookForUpdate();
+  }
+
+  Future<void> _lookForUpdate() async {
+    final info = await AppUpdate.instance.autoCheck();
+    if (info != null && mounted) toast(context, 'HyprLink ${info.version} is out', action: 'Show', onAction: () => UpdateSheet.show(context));
   }
 
   void _syncMediaService(String baseUrl, List<String> knownUrls) {
@@ -90,6 +99,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     } else if (state == AppLifecycleState.resumed && _wasBackgrounded) {
       _wasBackgrounded = false;
       _state.onAppResumed();
+      _lookForUpdate();
     }
   }
 
@@ -149,6 +159,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.addPostFrameCallback((_) => _pcTab.currentState?.run(command));
   }
 
+  void _openSettings() => SettingsSheet.show(context, state: _state);
+
   void _openPc() => PcSheet.show(
         context,
         _state,
@@ -179,6 +191,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
         return HomeScope(
           openPc: _openPc,
+          openSettings: _openSettings,
           child: Scaffold(
             body: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Expanded(
@@ -254,7 +267,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Widget _message(String page, {required String title, required String text, List<Widget> children = const []}) =>
       Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        PageTop(page, trailing: [PcPill(state: _state)]),
+        PageTop(page, trailing: topActions(_state)),
         Expanded(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 14),

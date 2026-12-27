@@ -8,6 +8,7 @@ Features:
 - Interactive login shell (PTY + xterm) and Hyprland window/process management
 - Native lock-screen media controls for desktop MPRIS players
 - Phone notification mirroring to Linux with inline replies, quick actions, and 2FA OTP copy
+- Optional updates straight from GitHub releases (off when installed from a store, never checks by itself unless you want it)
 
 Security:
 - Self-signed EC P-256 TLS with out-of-band QR SHA-256 certificate pinning (zero blind TOFU, zero cleartext HTTP)

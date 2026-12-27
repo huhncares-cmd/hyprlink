@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hyprlink/main.dart';
 import 'package:hyprlink/screens/home_screen.dart';
 import 'package:hyprlink/screens/login_screen.dart';
+import 'package:hyprlink/services/app_update.dart';
 import 'package:hyprlink/theme/hypr_theme.dart';
 
 import 'support/demo_pc.dart';
@@ -57,10 +58,19 @@ void main() {
       tester.view.padding = const FakeViewPadding(top: 100, bottom: 40);
       addTearDown(tester.view.reset);
       debugDisableShadows = false;
+      AppUpdate.instance.reset();
+      const update = MethodChannel('dev.matjeschk.hyprlink/update');
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(update, (call) async => switch (call.method) {
+            'status' => {'official': true, 'store': '', 'enabled': true, 'auto': true},
+            'check' => {'version': '3.1.0', 'newer': true, 'size': 58074181, 'notes': '- Updates straight from GitHub\n- Sleeps while the PC is out of reach'},
+            _ => null,
+          });
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(update, null));
       for (final c in const ['files', 'media', 'vault', 'store']) {
         final channel = MethodChannel('dev.matjeschk.hyprlink/$c');
         tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async => switch (call.method) {
               'notificationMirrorStatus' => {'permission': true, 'enabled': true},
+              'isEnabled' || 'isSyncOnMobile' => true,
               'getAppInfo' => {'version_name': '3.0.0', 'version_code': 12, 'device_model': 'Fairphone 5', 'android_release': '15', 'android_sdk': 35},
               'status' => {'available': true, 'paired': true, 'hasDeviceKey': true, 'hasVaultKey': true, 'deviceKeyHw': 'strongbox', 'vaultKeyHw': 'strongbox'},
               'createKeyPairSet' => {'device_public_key': 'a', 'vault_public_key': 'b'},
@@ -109,7 +119,7 @@ void main() {
   shot('control-macros', (t) async => t.tap(find.text('Macros')));
   shot('control-spaces', (t) async => t.tap(find.text('Spaces')));
   shot('control-sound', (t) async => t.tap(find.text('Sound')));
-  shot('control-settings', (t) async => t.tap(find.byTooltip('Trackpad and keyboard settings')));
+  shot('settings', (t) async => t.tap(find.byTooltip('Settings').first));
   shot('offline', (t) async {
     pc.away = true;
     await t.pump(const Duration(seconds: 5));
@@ -179,9 +189,16 @@ void main() {
     await t.tap(find.text('Night Train North').last);
   });
   shot('about', (t) async {
-    await t.tap(find.text('arch-pc').first);
+    await t.tap(find.byTooltip('Settings').first);
     await _settle(t);
+    await t.ensureVisible(find.text('About HyprLink'));
     await t.tap(find.text('About HyprLink'));
+  });
+  shot('update', (t) async {
+    await t.tap(find.byTooltip('Settings').first);
+    await _settle(t);
+    await t.ensureVisible(find.text('Check for updates'));
+    await t.tap(find.text('Check for updates'));
   });
   shot('new-macro', (t) async {
     await t.tap(find.text('Macros').last);

@@ -119,7 +119,7 @@ class FilesTabState extends State<FilesTab> {
         final filesLocked = s.moduleVaultLocked('files');
         final showFiles = s.moduleEnabled('files') && !filesLocked;
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          PageTop('Files', trailing: [PcPill(state: s)]),
+          PageTop('Files', trailing: topActions(s)),
           Expanded(
             child: Stack(children: [
               Positioned.fill(

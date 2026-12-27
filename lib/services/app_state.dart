@@ -60,6 +60,11 @@ class AppState extends ChangeNotifier {
   /// Workspace of the focused window; 0 while unknown.
   int activeWorkspace = 0;
   List<Map<String, dynamic>> macros = const [];
+  double pointerSpeed = 1.8;
+  static const minPointerSpeed = 0.5, maxPointerSpeed = 3.5;
+
+  /// Whether text typed on the phone is sent off with Enter on the PC.
+  bool sendEnter = true;
   bool autoClipboardSync = true;
   bool autoClipboardMediaSync = false;
   int _lastRemoteClipSeq = -1;
@@ -114,6 +119,14 @@ class AppState extends ChangeNotifier {
   void start() {
     connection = ConnectionStatus.connecting;
     connectionDetail = 'Connecting';
+    Native.secureGet('pointer_speed').then((v) {
+      final speed = double.tryParse(v ?? '');
+      if (speed != null) setPointerSpeed(speed);
+    });
+    Native.secureGet('send_enter').then((v) {
+      sendEnter = v != '0';
+      notifyListeners();
+    });
     Native.secureGet('auto_clip_sync').then((v) {
       if (v != null) {
         autoClipboardSync = v != '0';
@@ -128,6 +141,19 @@ class AppState extends ChangeNotifier {
     });
     refresh();
     _timer = Timer.periodic(const Duration(seconds: 2), (_) => poll());
+  }
+
+  /// While the slider moves only the speed changes; [save] keeps it for the next start.
+  void setPointerSpeed(double speed, {bool save = false}) {
+    pointerSpeed = speed.clamp(minPointerSpeed, maxPointerSpeed);
+    notifyListeners();
+    if (save) Native.secureSet('pointer_speed', pointerSpeed.toStringAsFixed(2));
+  }
+
+  void setSendEnter(bool enabled) {
+    sendEnter = enabled;
+    notifyListeners();
+    Native.secureSet('send_enter', enabled ? '1' : '0');
   }
 
   Future<void> setAutoClipboardSync(bool enabled) async {

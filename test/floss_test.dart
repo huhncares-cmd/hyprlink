@@ -1,5 +1,6 @@
-// HyprLink is free software and lives on F-Droid: no proprietary parts, no trackers, nothing
-// fetched at runtime, and every bundled font comes with its licence. This fails before F-Droid does.
+// HyprLink is free software and lives on F-Droid: no proprietary parts, no trackers, and every
+// bundled font comes with its licence. Nothing is fetched at runtime, with one exception F-Droid
+// allows: an update of the app itself that the user asks for. This fails before F-Droid does.
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -48,6 +49,18 @@ void main() {
       // Links to the source code or the licence are fine, fetching from them is not.
       expect(RegExp(r'https?://\S*\.(ttf|otf|woff2?|js|wasm|apk)\b').hasMatch(code), isFalse, reason: f.path);
     }
+  });
+
+  test('only the updater downloads an app, and it is opt-in as F-Droid demands', () {
+    final kotlin = _files('android/app/src/main', ['.kt']).toList();
+    final loading = kotlin.where((f) => RegExp(r'github\.com|\.apk"|createSession').hasMatch(f.readAsStringSync()));
+    expect(loading.map((f) => f.uri.pathSegments.last), ['AppUpdater.kt']);
+    final updater = loading.single.readAsStringSync();
+    // Off for an app from a store, and no check by itself anywhere, until the user switches it on.
+    expect(updater, contains('prefs.getBoolean(KEY_ENABLED, !store)'));
+    expect(updater, contains('prefs.getBoolean(KEY_AUTO, false)'));
+    // Switching it on says what it means, and declining is as easy as accepting.
+    expect(File('lib/widgets/settings_sheet.dart').readAsStringSync(), contains('skip the checks'));
   });
 
   test('every bundled font has its licence next to it, in the app and in the README', () {

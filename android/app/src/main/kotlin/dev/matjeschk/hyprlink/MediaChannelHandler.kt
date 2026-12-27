@@ -59,6 +59,13 @@ class MediaChannelHandler(
                 result.success(null)
             }
             "isEnabled" -> result.success(DesktopMediaService.isEnabled(activity))
+            "setSyncOnMobile" -> {
+                LinkPolicy.setOnMobile(activity, call.argument<Boolean>("enabled") == true)
+                // Starting the running service again only wakes it up, so it looks at the new rule.
+                if (DesktopMediaService.isEnabled(activity) && DesktopMediaService.hasToken(activity)) DesktopMediaService.start(activity)
+                result.success(null)
+            }
+            "isSyncOnMobile" -> result.success(LinkPolicy.isOnMobile(activity))
             else -> result.notImplemented()
         }
     }

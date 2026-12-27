@@ -3,10 +3,9 @@ import 'package:flutter/material.dart';
 import '../services/app_state.dart';
 import '../services/hypr_api_client.dart';
 import '../theme/hypr_theme.dart';
-import 'about_sheet.dart';
 import 'ui.dart';
 
-/// Everything about the PC itself: where it is, the player, about, signing out.
+/// Everything about the PC itself: where it is, the player, signing out.
 class PcSheet extends StatefulWidget {
   final AppState state;
   final VoidCallback? onPlayer;
@@ -149,11 +148,10 @@ class _PcSheetState extends State<PcSheet> {
           ),
           if (_error != null) ...[const Gap(8), Notice(_error!)],
           const Gap(16),
-          Group([
-            if (widget.onPlayer != null) GroupRow('Player', icon: Icons.music_note_rounded, chevron: true, onTap: widget.onPlayer),
-            GroupRow('About HyprLink', icon: Icons.info_rounded, chevron: true, onTap: () => AboutSheet.show(context, api: _api)),
-          ]),
-          const Gap(10),
+          if (widget.onPlayer != null) ...[
+            Group([GroupRow('Player', icon: Icons.music_note_rounded, chevron: true, onTap: widget.onPlayer)]),
+            const Gap(10),
+          ],
           Group([
             GroupRow('Sign out', icon: Icons.logout_rounded, onTap: _logout),
             GroupRow('Sign out on all phones', icon: Icons.phonelink_erase_rounded, danger: true, onTap: () => _logout(everywhere: true)),

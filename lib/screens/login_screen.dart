@@ -7,7 +7,7 @@ import '../services/device_key.dart';
 import '../services/hypr_api_client.dart';
 import '../services/native.dart';
 import '../theme/hypr_theme.dart';
-import '../widgets/about_sheet.dart';
+import '../widgets/settings_sheet.dart';
 import '../widgets/ui.dart';
 
 /// Pairing with a QR code: no Linux password, and no certificate is trusted blindly.
@@ -175,7 +175,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     if (_error != null) ...[const Gap(12), Notice(_error!)],
                     const Spacer(),
                     const Gap(24),
-                    Center(child: TextButton(onPressed: () => AboutSheet.show(context, api: widget.api), child: const Text('About HyprLink'))),
+                    Center(child: TextButton(onPressed: () => SettingsSheet.show(context, api: widget.api), child: const Text('Settings'))),
                   ]),
                 ),
               ),

@@ -262,6 +262,7 @@ class PhoneNotificationListener : NotificationListenerService() {
         sender.execute {
             // Drop stale notifications that sat in the queue while the phone was offline
             if (System.currentTimeMillis() - queuedAt > MAX_QUEUE_AGE_MS) return@execute
+            if (!LinkPolicy.mayTry(this)) return@execute // Nobody to send it to on this network.
             val activeUrl = postToDesktop(payload)
             if (activeUrl != null) {
                 // Keep listening for Reply / Mark-as-read / Dismiss commands for 2 minutes
@@ -402,6 +403,10 @@ class PhoneNotificationListener : NotificationListenerService() {
             try {
                 while (System.currentTimeMillis() < pollUntilMs.get() && instance != null) {
                     val creds = readBridgeCreds() ?: break
+                    if (!LinkPolicy.mayTry(this)) {
+                        pollUntilMs.set(0L)
+                        break
+                    }
                     val (token, pin, urls) = creds
                     val vtok = activeVaultToken
                     val candidates = (listOf(currentUrl) + urls).distinct()
