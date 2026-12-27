@@ -1,0 +1,5 @@
+Clearer words everywhere:
+- Settings say in plain language what each switch does
+- Text and pictures are two separate switches for copy and paste
+- "Connect away from home" replaces "Stay in sync on the road": only for mobile data with a VPN, in Wi-Fi the app always reconnects by itself
+- "Screen on" and "Screen off" instead of "Wake" and "Sleep"
