@@ -26,7 +26,7 @@ class SettingsSheet extends StatefulWidget {
 class _SettingsSheetState extends State<SettingsSheet> with WidgetsBindingObserver {
   final _update = AppUpdate.instance;
   bool _background = false;
-  bool _onMobile = true;
+  bool _alwaysRun = false;
   bool _notifPerm = false;
   bool _notifEnabled = false;
   bool _allowScreenshots = Native.allowScreenshots;
@@ -54,12 +54,12 @@ class _SettingsSheetState extends State<SettingsSheet> with WidgetsBindingObserv
   Future<void> _load() async {
     if (widget.state == null) return;
     final background = await DesktopMediaNotification.isEnabled();
-    final onMobile = await DesktopMediaNotification.isSyncOnMobile();
+    final alwaysRun = await DesktopMediaNotification.isAlwaysRun();
     final notif = await Native.notificationMirrorStatus();
     if (!mounted) return;
     setState(() {
       _background = background;
-      _onMobile = onMobile;
+      _alwaysRun = alwaysRun;
       _notifPerm = notif.permission;
       _notifEnabled = notif.enabled;
     });
@@ -144,15 +144,17 @@ class _SettingsSheetState extends State<SettingsSheet> with WidgetsBindingObserv
               DesktopMediaNotification.setEnabled(v);
             },
           ),
-          if (_background)
+          // Notifications go to the PC by the same rule, also without the service.
+          if (_background || (_notifPerm && _notifEnabled))
             ToggleRow(
-              'Connect away from home',
-              sub: 'Uses mobile data, but only with a VPN to your home. In Wi-Fi it always reconnects by itself.',
-              icon: Icons.vpn_lock_rounded,
-              value: _onMobile,
+              'Always run',
+              key: const Key('settings-always'),
+              sub: _alwaysRun ? 'Also outside of Wi-Fi, uses more battery' : 'Only runs in Wi-Fi, saves battery',
+              icon: Icons.all_inclusive_rounded,
+              value: _alwaysRun,
               onChanged: (v) {
-                setState(() => _onMobile = v);
-                DesktopMediaNotification.setSyncOnMobile(v);
+                setState(() => _alwaysRun = v);
+                DesktopMediaNotification.setAlwaysRun(v);
               },
             ),
         ]),

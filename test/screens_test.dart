@@ -70,7 +70,7 @@ void main() {
         final channel = MethodChannel('dev.matjeschk.hyprlink/$c');
         tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async => switch (call.method) {
               'notificationMirrorStatus' => {'permission': true, 'enabled': true},
-              'isEnabled' || 'isSyncOnMobile' => true,
+              'isEnabled' => true,
               'getAppInfo' => {'version_name': '3.0.0', 'version_code': 12, 'device_model': 'Fairphone 5', 'android_release': '15', 'android_sdk': 35},
               'status' => {'available': true, 'paired': true, 'hasDeviceKey': true, 'hasVaultKey': true, 'deviceKeyHw': 'strongbox', 'vaultKeyHw': 'strongbox'},
               'createKeyPairSet' => {'device_public_key': 'a', 'vault_public_key': 'b'},

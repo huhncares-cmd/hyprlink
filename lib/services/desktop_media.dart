@@ -80,20 +80,20 @@ class DesktopMediaNotification {
     }
   }
 
-  /// Whether the background service also looks for the PC on mobile data (through a VPN).
-  static Future<bool> isSyncOnMobile() async {
+  /// Whether the background service also runs outside of Wi-Fi.
+  static Future<bool> isAlwaysRun() async {
     try {
-      return await _channel.invokeMethod<bool>('isSyncOnMobile') ?? true;
+      return await _channel.invokeMethod<bool>('isAlwaysRun') ?? false;
     } on PlatformException {
-      return true;
+      return false;
     } on MissingPluginException {
-      return true;
+      return false;
     }
   }
 
-  static Future<void> setSyncOnMobile(bool enabled) async {
+  static Future<void> setAlwaysRun(bool enabled) async {
     try {
-      await _channel.invokeMethod<void>('setSyncOnMobile', {'enabled': enabled});
+      await _channel.invokeMethod<void>('setAlwaysRun', {'enabled': enabled});
     } on PlatformException {
       // ignore
     } on MissingPluginException {
