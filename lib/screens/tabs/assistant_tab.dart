@@ -63,7 +63,7 @@ class _AssistantTabState extends State<AssistantTab> {
             top,
             Expanded(
               child: ListView(padding: const EdgeInsets.fromLTRB(12, 0, 12, 14), children: [
-                VaultGate(state: s, purpose: 'Your PC asks for your fingerprint before it shows the chats and what the assistant remembers.', child: const SizedBox.shrink()),
+                VaultGate(state: s, purpose: assistantLocked, child: const SizedBox.shrink()),
               ]),
             ),
           ]);

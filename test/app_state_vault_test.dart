@@ -1,8 +1,14 @@
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hyprlink/services/app_state.dart';
 import 'package:hyprlink/services/hypr_api_client.dart';
 import 'package:hyprlink/services/session_store.dart';
+import 'package:hyprlink/theme/hypr_theme.dart';
+import 'package:hyprlink/widgets/assistant_sheets.dart';
+import 'package:hyprlink/widgets/vault_gate.dart';
+
+import 'support/fake_api.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -10,6 +16,8 @@ void main() {
   const channels = [
     MethodChannel('dev.matjeschk.hyprlink/files'),
     MethodChannel('dev.matjeschk.hyprlink/media'),
+    MethodChannel('dev.matjeschk.hyprlink/vault'),
+    MethodChannel('dev.matjeschk.hyprlink/store'),
   ];
   final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 
@@ -79,5 +87,101 @@ void main() {
       },
     });
     expect(await state.shareNeedsVault(), isFalse);
+  });
+
+  group('the PC locks itself after a while without use', () {
+    const refused = {'ok': false, '_status': 403, 'requires_vault': true, 'error': 'Vault is locked.'};
+    late FakeApi api;
+    late AppState state;
+    late List<String> notices;
+
+    setUp(() {
+      api = FakeApi();
+      state = AppState(api, onSessionLost: () {})..connection = ConnectionStatus.connected;
+      notices = [];
+      state.messages.listen(notices.add);
+      addTearDown(state.dispose);
+      state.applyCapabilitiesForTest({
+        'capabilities': {
+          'ai': true,
+          'vault_modules': {'ai': true},
+        },
+      });
+      api.shellToken = 'hl_vlt_old';
+      state.setVault(true, triggerRefresh: false);
+      state.ai = HyprAiState.fromJson(const {
+        'config': {'provider': 'gemini_api', 'model': 'gemini-a'},
+        'models': {
+          'gemini_api': [
+            {'id': 'gemini-a', 'label': 'Gemini A'},
+            {'id': 'gemini-b', 'label': 'Gemini B'},
+          ],
+        },
+      });
+      state.aiLocked = false;
+      api.responses['/api/v1/status'] = {'ok': true, '_status': 200, 'ai_locked': true, 'vault_unlocked': false};
+    });
+
+    test('the next poll already shows it', () async {
+      api.responses['/api/v1/live'] = {'ok': true, '_status': 200, 'vault_unlocked': false};
+      await state.poll();
+      expect(state.moduleVaultLocked('ai'), isTrue);
+      expect(api.shellToken, isEmpty);
+    });
+
+    test('coming back to the app shows it, too', () async {
+      await state.refresh();
+      expect(state.moduleVaultLocked('ai'), isTrue);
+    });
+
+    test('a refused change of the model locks and says so', () async {
+      api.responses['/api/v1/config'] = refused;
+      await state.updateConfig({'provider': 'gemini_api', 'model': 'gemini-b'});
+      await Future<void>.delayed(Duration.zero);
+      expect(state.moduleVaultLocked('ai'), isTrue);
+      expect(notices, ['Locked, unlock it first']);
+    });
+
+    test('any other refusal keeps models and chats', () async {
+      api.responses['/api/v1/config'] = {'ok': false, '_status': 500, 'error': 'Broken'};
+      await state.updateConfig({'model': 'gemini-b'});
+      await Future<void>.delayed(Duration.zero);
+      expect(state.vaultOpen, isTrue);
+      expect((state.ai.model, state.ai.modelsFor('gemini_api').length), ('gemini-a', 2));
+      expect(notices, ['Broken']);
+    });
+
+    test('a late answer to an old request does not lock again', () {
+      api.shellToken = 'hl_vlt_new';
+      api.checkVault('hl_vlt_old', refused);
+      api.checkVault('', const {'ok': true, 'vault_unlocked': false});
+      expect(state.vaultOpen, isTrue);
+    });
+
+    testWidgets('an open list of models asks for the fingerprint and comes back afterwards', (t) async {
+      await t.pumpWidget(MaterialApp(
+        theme: HyprTheme.buildTheme(HyprTheme.paletteNotifier.value),
+        home: Scaffold(body: Builder(builder: (context) => TextButton(onPressed: () => ModelsSheet.show(context, state), child: const Text('open')))),
+      ));
+      await t.tap(find.text('open'));
+      await t.pumpAndSettle();
+      expect(find.text('Gemini B'), findsOneWidget);
+      final data = state.ai;
+
+      state.setVault(false, triggerRefresh: false);
+      await t.pump(const Duration(milliseconds: 50));
+      expect(find.byType(VaultGate), findsOneWidget);
+      expect(find.text('Gemini B'), findsNothing);
+
+      api.shellToken = 'hl_vlt_new';
+      state.setVault(true, triggerRefresh: false);
+      await t.pump(const Duration(milliseconds: 50));
+      expect(find.text('Loading'), findsOneWidget);
+      state.ai = data;
+      state.aiLocked = false;
+      state.notifyListeners();
+      await t.pump(const Duration(milliseconds: 50));
+      expect(find.text('Gemini B'), findsOneWidget);
+    });
   });
 }
