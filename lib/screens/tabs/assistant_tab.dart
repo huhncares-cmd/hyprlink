@@ -57,7 +57,7 @@ class _AssistantTabState extends State<AssistantTab> {
     return ListenableBuilder(
       listenable: s,
       builder: (context, _) {
-        final top = PageTop('Assistant', trailing: [PcPill(state: s)]);
+        final top = PageTop('Assistant', trailing: topActions(s));
         if (s.moduleVaultLocked('ai')) {
           return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             top,

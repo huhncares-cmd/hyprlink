@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../services/app_state.dart';
-import '../services/desktop_media.dart';
 import '../theme/hypr_theme.dart';
 import 'ui.dart';
 
@@ -136,7 +135,7 @@ class _VolumeSliderState extends State<VolumeSlider> {
   }
 }
 
-/// Full player: cover, title, position, buttons, volume and the notification switch.
+/// Full player: cover, title, position, buttons and volume.
 class MediaPlayerSheet extends StatefulWidget {
   final AppState state;
   const MediaPlayerSheet({super.key, required this.state});
@@ -159,17 +158,8 @@ class MediaPlayerSheet extends StatefulWidget {
 
 class _MediaPlayerSheetState extends State<MediaPlayerSheet> {
   double? _seekDrag;
-  bool _notify = true;
 
   AppState get s => widget.state;
-
-  @override
-  void initState() {
-    super.initState();
-    DesktopMediaNotification.isEnabled().then((v) {
-      if (mounted) setState(() => _notify = v);
-    });
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -209,13 +199,6 @@ class _MediaPlayerSheetState extends State<MediaPlayerSheet> {
             ]),
             const Gap(16),
             VolumeSlider(state: s),
-            const Gap(12),
-            Group([
-              ToggleRow('Show in the notifications', icon: Icons.notifications_rounded, value: _notify, onChanged: (v) {
-                setState(() => _notify = v);
-                DesktopMediaNotification.setEnabled(v);
-              }),
-            ]),
           ]),
         );
       },

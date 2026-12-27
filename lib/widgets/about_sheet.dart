@@ -6,7 +6,7 @@ import '../services/hypr_api_client.dart';
 import '../services/native.dart';
 import 'ui.dart';
 
-/// Version, how this phone is paired, screenshots, licences.
+/// Version, how this phone is paired, licences. What can be changed is in the settings.
 class AboutSheet extends StatefulWidget {
   final HyprApiClient? api;
 
@@ -21,7 +21,6 @@ class AboutSheet extends StatefulWidget {
 class _AboutSheetState extends State<AboutSheet> {
   Map<String, dynamic> _info = const {};
   DeviceKeyStatus _keyStatus = const DeviceKeyStatus();
-  bool _allowScreenshots = Native.allowScreenshots;
 
   @override
   void initState() {
@@ -63,11 +62,6 @@ class _AboutSheetState extends State<AboutSheet> {
     return badge.isNotEmpty ? badge : 'Android Keystore';
   }
 
-  Future<void> _setAllowScreenshots(bool allow) async {
-    setState(() => _allowScreenshots = allow);
-    await Native.setAllowScreenshots(allow);
-  }
-
   Future<void> _copyDiagnostics() async {
     final api = widget.api;
     final lines = <String>[
@@ -98,17 +92,6 @@ class _AboutSheetState extends State<AboutSheet> {
           GroupRow(_deviceLabel, sub: 'This phone', icon: Icons.smartphone_rounded),
           GroupRow('Keys', sub: _keystoreLabel, icon: Icons.key_rounded),
           if (pin.isNotEmpty) GroupRow('Certificate', sub: pin, subLines: 3, icon: Icons.verified_user_rounded),
-        ]),
-        const Gap(10),
-        Group([
-          ToggleRow(
-            'Allow screenshots',
-            key: const Key('about-allow-screenshots'),
-            sub: _allowScreenshots ? 'Everything can be captured, also the terminal' : 'Terminal, live view and locked parts stay hidden',
-            icon: Icons.screenshot_rounded,
-            value: _allowScreenshots,
-            onChanged: _setAllowScreenshots,
-          ),
         ]),
         const Gap(10),
         Group([

@@ -80,6 +80,27 @@ class DesktopMediaNotification {
     }
   }
 
+  /// Whether the background service also looks for the PC on mobile data (through a VPN).
+  static Future<bool> isSyncOnMobile() async {
+    try {
+      return await _channel.invokeMethod<bool>('isSyncOnMobile') ?? true;
+    } on PlatformException {
+      return true;
+    } on MissingPluginException {
+      return true;
+    }
+  }
+
+  static Future<void> setSyncOnMobile(bool enabled) async {
+    try {
+      await _channel.invokeMethod<void>('setSyncOnMobile', {'enabled': enabled});
+    } on PlatformException {
+      // ignore
+    } on MissingPluginException {
+      // ignore
+    }
+  }
+
   static Future<void> setEnabled(bool enabled) async {
     try {
       await _channel.invokeMethod<void>('setEnabled', {'enabled': enabled});

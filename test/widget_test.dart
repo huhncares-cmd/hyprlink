@@ -30,7 +30,7 @@ void main() {
 
     expect(find.text('HyprLink'), findsOneWidget);
     expect(find.text('Scan the QR code'), findsOneWidget);
-    expect(find.text('About HyprLink'), findsOneWidget);
+    expect(find.text('Settings'), findsOneWidget);
     expect(find.text('Linux Account'), findsNothing);
     expect(find.text('Password'), findsNothing);
   });

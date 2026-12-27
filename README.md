@@ -134,8 +134,21 @@ Install the resulting APK (`build/app/outputs/flutter-apk/app-release.apk`) on y
 - `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_CONNECTED_DEVICE`, `POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED` — desktop media notification & background clipboard sync
 - `BIND_NOTIFICATION_LISTENER_SERVICE` — mirror phone notifications, inline replies, and 2FA OTPs to the desktop
 - `USE_BIOMETRIC` — hardware-backed vault unlock
+- `REQUEST_INSTALL_PACKAGES` — only for updates from GitHub that you start yourself (see below); Android still asks before it installs anything
 
 Voice dictation in the Assistant tab needs no microphone permission: it opens Android's speech recognizer, which records with its own permission and returns only the text.
+
+### Background connection
+
+The background service keeps player, clipboard and notifications in sync. It only looks for the PC where it can be: in Wi-Fi, over a cable, on the phone's own hotspot, or through a VPN. On plain mobile data it sleeps and sends nothing. When the PC does not answer, the pauses grow to ten minutes; a new network, the screen or the app start the next try at once. **Stay in sync on the road** in the settings limits it to Wi-Fi even with a VPN.
+
+### Updates from GitHub
+
+Under **Settings** (the gear on every page) the app can check for a new [release](https://github.com/huhncares-cmd/hyprlink/releases), show what is new and install it.
+
+- An app from a store like F-Droid has this switched off. You can switch it on, but updates from GitHub skip the checks of the store.
+- Nothing is checked by itself unless you switch on **Check automatically** (once a day, when you open the app). The request names no phone and no version.
+- The download must match the SHA-256 checksum of the release, and Android only accepts it with the same signature as the installed app. Self-built apps have another signature and cannot be updated this way.
 
 ## Seamless Hyprland + Quickshell integration (`hyprlink-shell`)
 

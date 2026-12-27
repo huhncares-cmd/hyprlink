@@ -60,6 +60,11 @@ android {
         release {
             signingConfig = signingConfigs.findByName("release")
         }
+        debug {
+            // With the release key at hand (android/key.properties, never in git) a debug build gets
+            // the same signature, so it and the official APKs can replace each other on a phone.
+            signingConfigs.findByName("release")?.let { signingConfig = it }
+        }
     }
 }
 

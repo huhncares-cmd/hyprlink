@@ -1,0 +1,4 @@
+- All settings in one place: the gear at the top of every page
+- Get new versions straight from GitHub: check, see what is new, install. Off for apps from a store
+- Saves battery: the background service sleeps on mobile data and wakes up in Wi-Fi, on a hotspot or with a VPN
+- After an update the connection to the PC comes back by itself

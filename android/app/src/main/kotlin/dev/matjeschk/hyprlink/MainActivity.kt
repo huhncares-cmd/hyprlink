@@ -31,6 +31,7 @@ class MainActivity : FlutterActivity() {
     private var pendingQrResult: MethodChannel.Result? = null
     private var methodChannel: MethodChannel? = null
     private var mediaChannel: MethodChannel? = null
+    private var updater: AppUpdater? = null
     private var pendingSharePayload: Map<String, Any?>? = null
     private var pendingOpenMedia = false
     private var lastObservedClip: String = ""
@@ -86,6 +87,8 @@ class MainActivity : FlutterActivity() {
                 }
             )
         }
+
+        updater = AppUpdater(this, MethodChannel(messenger, AppUpdater.CHANNEL))
 
         methodChannel = MethodChannel(messenger, channelName).apply {
             setMethodCallHandler(::handleBridgeCall)
@@ -331,6 +334,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onResume() {
         super.onResume()
+        updater?.onResume()
         if (!clipboardListenerRegistered) {
             runCatching {
                 val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -349,6 +353,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onPause() {
+        updater?.onPause()
         if (clipboardListenerRegistered) {
             runCatching {
                 val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -360,6 +365,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        updater?.close()
         DesktopAudioPlayer.stop()
         ioExecutor.shutdownNow()
         super.onDestroy()

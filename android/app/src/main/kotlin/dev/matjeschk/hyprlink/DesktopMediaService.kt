@@ -5,10 +5,12 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -16,6 +18,9 @@ import android.graphics.drawable.Icon
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
@@ -32,6 +37,9 @@ import java.util.concurrent.Executors
 /**
  * Mirrors the desktop's MPRIS player as an Android media notification (KDE-Connect style).
  * Long-polls GET /api/v1/media/wait and forwards play/pause/next/previous back to the desktop.
+ *
+ * Android does not let an app start this service from the background, so it stays alive but sleeps
+ * while the PC cannot be reached ([LinkPolicy]). A new network, the screen or the app wake it up.
  */
 class DesktopMediaService : Service() {
     private val main = Handler(Looper.getMainLooper())
@@ -44,10 +52,36 @@ class DesktopMediaService : Service() {
     @Volatile private var currentToken = ""
     @Volatile private var currentPin = ""
     @Volatile private var knownUrls: List<String> = emptyList()
-    private var worker: Thread? = null
+    @Volatile private var worker: Thread? = null
+    @Volatile private var link = Link.ONLINE
+    private var shownIdle: Link? = null
     private var hostLabel = "Desktop"
     private var lastArtSig = ""
     private var artBitmap: Bitmap? = null
+
+    private val alarm = Object()
+    private var woken = false
+    private var lastNet: LinkPolicy.Net? = null
+
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+            // Also called for every change of signal strength: only another kind of network counts.
+            val net = LinkPolicy.describe(network, caps)
+            if (net == lastNet) return
+            lastNet = net
+            wake()
+        }
+
+        override fun onLost(network: Network) {
+            lastNet = null
+        }
+    }
+
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (link != Link.ONLINE) wake()
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -77,6 +111,8 @@ class DesktopMediaService : Service() {
                 main,
             )
         }
+        getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(networkCallback, main)
+        registerReceiver(screenReceiver, IntentFilter(Intent.ACTION_SCREEN_ON))
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -108,20 +144,22 @@ class DesktopMediaService : Service() {
         } else {
             startForeground(NOTIFICATION_ID, idle)
         }
-        if (endpointChanged && worker?.isAlive == true) {
-            worker?.interrupt()
-            worker = null
-        }
-        if (worker?.isAlive != true) {
+        shownIdle = link
+        if (endpointChanged || worker?.isAlive != true) {
             running = true
-            worker = Thread(::pollLoop, "hyprlink-media").apply { isDaemon = true; start() }
+            val next = Thread(::pollLoop, "hyprlink-media").apply { isDaemon = true }
+            worker = next // Before start(): a loop ends as soon as it is not the current worker.
+            next.start()
         }
+        wake()
         return START_STICKY
     }
 
     override fun onDestroy() {
         running = false
         worker?.interrupt()
+        runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkCallback) }
+        runCatching { unregisterReceiver(screenReceiver) }
         actions.shutdownNow()
         session.isActive = false
         session.release()
@@ -149,11 +187,50 @@ class DesktopMediaService : Service() {
         return sb.toString()
     }
 
+    private fun isCurrent(): Boolean = running && Thread.currentThread() === worker
+
+    /** Something changed that makes a new try worthwhile. */
+    private fun wake() {
+        synchronized(alarm) {
+            woken = true
+            alarm.notifyAll()
+        }
+    }
+
+    /** Sleeps for [ms] or until [wake]; true when woken. Holds no wake lock, so the phone can sleep too. */
+    private fun pause(ms: Long): Boolean {
+        val end = SystemClock.elapsedRealtime() + ms
+        synchronized(alarm) {
+            while (!woken && isCurrent()) {
+                val left = end - SystemClock.elapsedRealtime()
+                if (left <= 0) return false
+                alarm.wait(left)
+            }
+            if (isCurrent()) woken = false
+            return true
+        }
+    }
+
     private fun pollLoop() {
+        try {
+            poll()
+        } catch (_: InterruptedException) {
+            // The service ends.
+        }
+    }
+
+    private fun poll() {
         var since = ""
         var clipSeq = -1
-        var backoffMs = 3000L
-        while (running) {
+        var failures = 0
+        while (isCurrent()) {
+            if (!LinkPolicy.mayTry(this)) {
+                showOffline(Link.AWAY)
+                since = ""
+                failures = 0
+                pause(AWAY_RECHECK_MS)
+                continue
+            }
             try {
                 val client = BridgeHttp(currentBaseUrl, currentToken, currentPin, vaultTokenProvider = { activeVaultToken })
                 http = client
@@ -162,8 +239,9 @@ class DesktopMediaService : Service() {
                     "/api/v1/media/wait?since=$encSince&clip_seq=$clipSeq&timeout=25${batteryQuerySuffix()}",
                     readTimeoutMs = 40000,
                 )
+                if (!isCurrent()) return
                 since = state.optString("sig")
-                backoffMs = 3000L
+                failures = 0
                 val cb = state.optJSONObject("clipboard")
                 if (cb != null) {
                     val seq = cb.optInt("seq", 0)
@@ -200,8 +278,10 @@ class DesktopMediaService : Service() {
                     lastArtSig = ""
                     artBitmap = null
                 }
+                link = Link.ONLINE
                 main.post { render(state) }
             } catch (e: BridgeHttp.HttpError) {
+                if (!isCurrent()) return
                 val action = pollErrorAction(e)
                 when (action) {
                     PollErrorAction.RENEW_SESSION -> {
@@ -209,7 +289,7 @@ class DesktopMediaService : Service() {
                         when (renewed.outcome) {
                             DeviceReauth.Outcome.RENEWED -> {
                                 currentToken = renewed.token
-                                backoffMs = 3000L
+                                failures = 0
                                 continue
                             }
                             DeviceReauth.Outcome.TRANSIENT -> Unit // back off below and retry
@@ -229,26 +309,27 @@ class DesktopMediaService : Service() {
                         // Only a locked Vault invalidates the in-memory Vault token; a module that is
                         // disabled on desktop (feature_disabled) must not log the user out of the Vault.
                         if (action == PollErrorAction.FORGET_VAULT_AND_WAIT) activeVaultToken = ""
-                        main.post { render(null) }
-                        sleepQuietly(15000L)
+                        showOffline(Link.SILENT)
+                        pause(15000L)
                         continue
                     }
                     PollErrorAction.BACKOFF -> Unit
                 }
-                sleepQuietly(backoffMs)
-                backoffMs = (backoffMs * 2).coerceAtMost(30000L)
-            } catch (_: InterruptedException) {
-                return
+                failures = if (pause(LinkPolicy.retryDelayMs(failures))) 0 else failures + 1
+            } catch (e: InterruptedException) {
+                throw e
             } catch (_: Exception) {
+                if (!isCurrent()) return
+                if (!LinkPolicy.mayTry(this)) continue // The network is gone: sleep right away.
                 // Before showing offline, try roaming to another known URL or UDP-discovered IP of the same pinned desktop
                 if (tryRoamToReachableEndpoint()) {
                     since = ""
-                    backoffMs = 3000L
+                    failures = 0
                     continue
                 }
-                main.post { render(null) }
-                sleepQuietly(backoffMs)
-                backoffMs = (backoffMs * 2).coerceAtMost(30000L)
+                showOffline(Link.SILENT)
+                since = "" // Ask for the whole state again, the answer then comes at once.
+                failures = if (pause(LinkPolicy.retryDelayMs(failures))) 0 else failures + 1
             }
         }
     }
@@ -258,7 +339,7 @@ class DesktopMediaService : Service() {
         knownUrls.forEach { if (it != currentBaseUrl) candidates.add(it) }
         udpDiscoverCandidates().forEach { candidates.add(it) }
         for (url in candidates) {
-            if (!running) return false
+            if (!isCurrent()) return false
             try {
                 // Probe /api/v1/health without transmitting the Bearer token before verifying pin & service
                 val probeClient = BridgeHttp(url, "", currentPin)
@@ -329,14 +410,28 @@ class DesktopMediaService : Service() {
         } catch (_: Exception) {}
     }
 
-    private fun render(state: JSONObject?) {
-        val player = state?.optString("player").orEmpty()
-        val status = state?.optString("status").orEmpty()
-        if (state == null || player.isEmpty() || status == "Stopped") {
-            session.isActive = false
-            notifications.notify(NOTIFICATION_ID, idleNotification(online = state != null))
+    private fun showOffline(reason: Link) {
+        link = reason
+        main.post { renderIdle() }
+    }
+
+    /** Only posts a changed text, so a notification the user swiped away stays away. */
+    private fun renderIdle() {
+        if (!running) return
+        session.isActive = false
+        if (shownIdle == link) return
+        shownIdle = link
+        notifications.notify(NOTIFICATION_ID, idleNotification())
+    }
+
+    private fun render(state: JSONObject) {
+        if (!running) return
+        val player = state.optString("player")
+        if (player.isEmpty() || state.optString("status") == "Stopped") {
+            renderIdle()
             return
         }
+        shownIdle = null
         val playing = state.optBoolean("playing")
         val title = state.optString("title").ifEmpty { player }
         val artist = state.optString("artist")
@@ -384,11 +479,23 @@ class DesktopMediaService : Service() {
         notifications.notify(NOTIFICATION_ID, builder.build())
     }
 
-    private fun idleNotification(online: Boolean = true): Notification =
+    private fun idleNotification(): Notification =
         Notification.Builder(this, CHANNEL_LINK)
             .setSmallIcon(R.drawable.ic_stat_media)
-            .setContentTitle(if (online) "Connected to $hostLabel" else "$hostLabel does not answer")
-            .setContentText("Player and clipboard stay in sync")
+            .setContentTitle(
+                when (link) {
+                    Link.ONLINE -> "Connected to $hostLabel"
+                    Link.SILENT -> "$hostLabel does not answer"
+                    Link.AWAY -> "$hostLabel is out of reach"
+                },
+            )
+            .setContentText(
+                when (link) {
+                    Link.ONLINE -> "Player and clipboard stay in sync"
+                    Link.SILENT -> "The phone keeps looking for it"
+                    Link.AWAY -> if (LinkPolicy.isOnMobile(this)) "Sleeps until there is Wi-Fi or a VPN" else "Sleeps until there is Wi-Fi"
+                },
+            )
             .setContentIntent(openAppIntent())
             .setOngoing(true)
             .setShowWhen(false)
@@ -424,15 +531,12 @@ class DesktopMediaService : Service() {
         }
     }
 
-    private fun sleepQuietly(ms: Long) {
-        try {
-            Thread.sleep(ms)
-        } catch (_: InterruptedException) {
-            running = false
-        }
-    }
+    /** What the quiet notification says: connected, no answer, or a network that cannot reach the PC. */
+    private enum class Link { ONLINE, SILENT, AWAY }
 
     companion object {
+        /** Safety net while asleep; it only looks at the network and sends nothing. */
+        private const val AWAY_RECHECK_MS = 15 * 60_000L
         private const val CHANNEL_MEDIA = "desktop_media"
         private const val CHANNEL_LINK = "desktop_link"
         private const val NOTIFICATION_ID = 4711
@@ -661,10 +765,10 @@ class DesktopMediaService : Service() {
     }
 }
 
-/** Restarts the media mirror after a reboot when the user is still signed in. */
-class BootReceiver : android.content.BroadcastReceiver() {
+/** Restarts the media mirror after a reboot or an update when the user is still signed in. */
+class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
+        if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
         val prefs = context.getSharedPreferences(DesktopMediaService.PREFS, Context.MODE_PRIVATE)
         if (prefs.getBoolean(DesktopMediaService.KEY_ENABLED, true) &&
             DesktopMediaService.hasToken(context)
