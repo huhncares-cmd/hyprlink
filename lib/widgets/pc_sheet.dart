@@ -128,7 +128,7 @@ class _PcSheetState extends State<PcSheet> {
                 sub: u == _api.baseUrl && _state.isOnline
                     ? 'In use'
                     : found[u] == null
-                        ? 'Address from before'
+                        ? 'Used before'
                         : found[u]!.fingerprint == pin
                             ? 'Answers in ${found[u]!.latencyMs} ms'
                             : 'Another PC at ${found[u]!.ip}',
@@ -149,7 +149,7 @@ class _PcSheetState extends State<PcSheet> {
           if (_error != null) ...[const Gap(8), Notice(_error!)],
           const Gap(16),
           if (widget.onPlayer != null) ...[
-            Group([GroupRow('Player', icon: Icons.music_note_rounded, chevron: true, onTap: widget.onPlayer)]),
+            Group([GroupRow('Media player', icon: Icons.music_note_rounded, chevron: true, onTap: widget.onPlayer)]),
             const Gap(10),
           ],
           Group([

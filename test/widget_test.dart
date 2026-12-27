@@ -142,8 +142,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Lock'), findsOneWidget);
-    expect(find.text('Wake'), findsOneWidget);
-    expect(find.text('Sleep'), findsOneWidget);
+    expect(find.text('Screen on'), findsOneWidget);
+    expect(find.text('Screen off'), findsOneWidget);
     expect(find.text('Fullscreen'), findsOneWidget);
     expect(find.text('Float'), findsOneWidget);
     expect(find.text('Close'), findsOneWidget);

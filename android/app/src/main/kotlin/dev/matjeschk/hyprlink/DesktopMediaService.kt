@@ -96,7 +96,7 @@ class DesktopMediaService : Service() {
         )
         notifications.createNotificationChannel(
             NotificationChannel(CHANNEL_LINK, "Connection to the PC", NotificationManager.IMPORTANCE_MIN).apply {
-                description = "Keeps player and clipboard in sync"
+                description = "For copy and paste and the music controls"
                 setShowBadge(false)
             },
         )
@@ -491,9 +491,9 @@ class DesktopMediaService : Service() {
             )
             .setContentText(
                 when (link) {
-                    Link.ONLINE -> "Player and clipboard stay in sync"
+                    Link.ONLINE -> "Copy and paste and music controls are ready"
                     Link.SILENT -> "The phone keeps looking for it"
-                    Link.AWAY -> if (LinkPolicy.isOnMobile(this)) "Sleeps until there is Wi-Fi or a VPN" else "Sleeps until there is Wi-Fi"
+                    Link.AWAY -> if (LinkPolicy.isOnMobile(this)) "Reconnects by itself in Wi-Fi or with a VPN" else "Reconnects by itself in Wi-Fi"
                 },
             )
             .setContentIntent(openAppIntent())
