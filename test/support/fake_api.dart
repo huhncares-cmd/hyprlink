@@ -34,7 +34,9 @@ class FakeApi extends HyprApiClient {
     Duration timeout = const Duration(seconds: 15),
   }) async {
     calls.add(ApiCall(method, path, body, query));
-    return Map<String, dynamic>.from(responses[path] ?? {'ok': true, '_status': 200});
+    final res = Map<String, dynamic>.from(responses[path] ?? {'ok': true, '_status': 200});
+    checkVault(shellToken, res);
+    return res;
   }
 
   @override

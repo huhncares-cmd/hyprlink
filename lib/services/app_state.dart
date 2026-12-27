@@ -38,7 +38,9 @@ class AppState extends ChangeNotifier {
   final VoidCallback onSessionLost;
   final void Function(String baseUrl, List<String> knownUrls)? onEndpointChanged;
 
-  AppState(this.api, {required this.onSessionLost, this.onEndpointChanged});
+  AppState(this.api, {required this.onSessionLost, this.onEndpointChanged}) {
+    api.onVaultLocked = () => setVault(false);
+  }
 
   HyprAiState ai = const HyprAiState();
   String liveStatus = '';
@@ -317,12 +319,18 @@ class AppState extends ChangeNotifier {
 
   void notice(String text) => _messages.add(text);
 
-  void setAi(HyprAiState state) {
-    ai = state;
+  /// Takes over the assistant's new state. A refusal keeps the old one and says why.
+  void _applyAi(Map<String, dynamic> res) {
+    if (res['ok'] == false) {
+      _check(res);
+      notice(HyprApiClient.isLocked(res) ? 'Locked, unlock it first' : (res['error'] ?? 'That did not work').toString());
+      return;
+    }
+    ai = HyprAiState.fromJson(res);
     notifyListeners();
   }
 
-  /// The desktop hides chats, memory and the screen until the vault is open.
+  /// The desktop hides chats, memory and the screen until the vault is open; [ai] is empty until then.
   bool aiLocked = true;
 
   /// Controlled by the desktop (`capabilities.ai`). When false, the Assistant tab is hidden.
@@ -421,6 +429,7 @@ class AppState extends ChangeNotifier {
       api.shellToken = '';
       // Drop Vault-protected assistant data from RAM right away instead of waiting for refresh().
       ai = const HyprAiState();
+      aiLocked = true;
       pendingConfirmation = null;
       terminal.disconnect(clearScreen: true);
       unawaited(Native.stopDesktopAudio());
@@ -536,16 +545,13 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  /// Handles 401 / Vault lock centrally; returns false when the session is gone.
+  /// Handles 401 centrally; returns false when the session is gone. The client reports a lock itself.
   bool _check(Map<String, dynamic> res) {
     if (res['_status'] == 401) {
       unawaited(_handle401());
       return false;
     }
-    if (res['_status'] == 403 && (res['requires_vault'] == true || res['requires_2fa'] == true)) {
-      if (res['strict_vault'] == true) strictVault = true;
-      if (vaultOpen) setVault(false);
-    }
+    if (HyprApiClient.isLocked(res) && res['strict_vault'] == true) strictVault = true;
     return true;
   }
 
@@ -586,7 +592,7 @@ class AppState extends ChangeNotifier {
     try {
       final res = await api.request('GET', '/api/v1/status', timeout: const Duration(seconds: 6));
       if (!_check(res)) return;
-      if (res['_status'] == 403 && (res['requires_vault'] == true || res['requires_2fa'] == true)) {
+      if (HyprApiClient.isLocked(res)) {
         await _syncVaultStateFromBootstrap();
         return;
       }
@@ -633,7 +639,7 @@ class AppState extends ChangeNotifier {
           'app_version': phone['app_version'] as String,
       });
       if (!_check(res)) return;
-      if (res['_status'] == 403 && (res['requires_vault'] == true || res['requires_2fa'] == true)) {
+      if (HyprApiClient.isLocked(res)) {
         await _syncVaultStateFromBootstrap();
         return;
       }
@@ -805,7 +811,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> sessionAction(String action, {String? id, String? title}) async {
     try {
-      setAi(await api.sessionAction(action, id: id, title: title));
+      _applyAi(await api.sessionAction(action, id: id, title: title));
     } catch (e) {
       notice('The PC did not answer');
     }
@@ -813,9 +819,17 @@ class AppState extends ChangeNotifier {
 
   Future<void> updateConfig(Map<String, dynamic> patch) async {
     try {
-      setAi(await api.updateConfig(patch));
+      _applyAi(await api.updateConfig(patch));
     } catch (e) {
       notice('Not saved, the PC did not answer');
+    }
+  }
+
+  Future<void> syncModels() async {
+    try {
+      _applyAi(await api.syncModels());
+    } catch (e) {
+      notice('The PC did not answer');
     }
   }
 

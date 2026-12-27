@@ -413,6 +413,35 @@ void main() {
       expect(redirRes['_status'], 302);
     });
 
+    test('every answer can tell that the PC has locked itself', () async {
+      final tls = await createEphemeralTls();
+      addTearDown(() => tls.tmp.delete(recursive: true));
+      final server = await HttpServer.bindSecure(InternetAddress.loopbackIPv4, 0, tls.ctx);
+      addTearDown(server.close);
+      server.listen((req) async {
+        final refused = req.uri.path == '/api/v1/config';
+        req.response
+          ..statusCode = refused ? 403 : 200
+          ..headers.contentType = ContentType.json
+          ..write(jsonEncode(refused ? {'ok': false, 'requires_vault': true} : {'ok': true, 'vault_unlocked': req.headers.value('X-Vault-Token') == 'good'}));
+        await req.response.close();
+      });
+      var locked = 0;
+      final api = HyprApiClient(StoredSession(baseUrl: 'https://127.0.0.1:${server.port}', token: 'tok', certPin: tls.certFp))
+        ..onVaultLocked = () => locked++;
+
+      await api.request('GET', '/api/v1/live');
+      expect(locked, 0, reason: 'nothing was unlocked');
+      api.shellToken = 'good';
+      await api.request('GET', '/api/v1/live');
+      expect(locked, 0);
+      await api.request('POST', '/api/v1/config', body: {});
+      expect(locked, 1);
+      api.shellToken = 'expired';
+      await api.request('GET', '/api/v1/live');
+      expect(locked, 2);
+    });
+
     test('logout forwards everywhere flag over pinned HTTPS and wipes local tokens', () async {
       final tls = await createEphemeralTls();
       addTearDown(() => tls.tmp.delete(recursive: true));

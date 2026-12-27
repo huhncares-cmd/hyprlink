@@ -6,6 +6,29 @@ import '../services/app_state.dart';
 import '../services/hypr_api_client.dart';
 import '../theme/hypr_theme.dart';
 import 'ui.dart';
+import 'vault_gate.dart';
+
+const assistantLocked = 'Your PC asks for your fingerprint before it shows the chats and what the assistant remembers.';
+
+/// The PC can lock itself while a sheet is open. Then the sheet asks for the fingerprint, too, instead
+/// of looking empty. Afterwards [builder] makes the content anew.
+class _Unlocked extends StatelessWidget {
+  final AppState state;
+  final String title;
+  final WidgetBuilder builder;
+  const _Unlocked(this.state, this.title, this.builder);
+
+  static Future<void> show(BuildContext context, AppState state, String title, WidgetBuilder builder) =>
+      showSheet<void>(context, (_) => _Unlocked(state, title, builder));
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: state,
+        builder: (context, _) => state.moduleVaultLocked('ai')
+            ? SheetBody(title: title, children: [VaultGate(state: state, purpose: assistantLocked, child: const SizedBox.shrink())])
+            : builder(context),
+      );
+}
 
 /// The model that answers; opens the list of all models.
 Widget modelRow(BuildContext context, AppState s) => GroupRow(
@@ -40,7 +63,7 @@ class SessionsSheet extends StatefulWidget {
   final AppState state;
   const SessionsSheet({super.key, required this.state});
 
-  static Future<void> show(BuildContext context, AppState state) => showSheet<void>(context, (_) => SessionsSheet(state: state));
+  static Future<void> show(BuildContext context, AppState state) => _Unlocked.show(context, state, 'Chats', (_) => SessionsSheet(state: state));
 
   @override
   State<SessionsSheet> createState() => _SessionsSheetState();
@@ -78,7 +101,7 @@ class _SessionsSheetState extends State<SessionsSheet> {
     return SheetBody(title: 'Chats', children: [
       Field(hint: 'Search', icon: Icons.search_rounded, onChanged: _onSearchChanged),
       const Gap(12),
-      if (items.isEmpty) Hint(_query.isEmpty ? 'No chats yet' : 'Nothing found'),
+      if (items.isEmpty) Hint(_query.isNotEmpty ? 'Nothing found' : _s.aiLocked ? 'Loading' : 'No chats yet'),
       if (items.isNotEmpty)
         Group([
           for (final chat in items)
@@ -102,7 +125,7 @@ class _SessionsSheetState extends State<SessionsSheet> {
             ),
         ]),
       const Heading('Answers come from'),
-      ListenableBuilder(listenable: _s, builder: (context, _) => Group([modelRow(context, _s)])),
+      Group([modelRow(context, _s)]),
     ]);
   }
 
@@ -124,29 +147,28 @@ class ModelsSheet extends StatefulWidget {
   final AppState state;
   const ModelsSheet({super.key, required this.state});
 
-  static Future<void> show(BuildContext context, AppState state) => showSheet<void>(context, (_) => ModelsSheet(state: state));
+  static Future<void> show(BuildContext context, AppState state) => _Unlocked.show(context, state, 'Model', (_) => ModelsSheet(state: state));
 
   @override
   State<ModelsSheet> createState() => _ModelsSheetState();
 }
 
 class _ModelsSheetState extends State<ModelsSheet> {
-  late String _provider = widget.state.ai.provider;
+  String? _picked;
   bool _syncing = false;
 
   AppState get _s => widget.state;
 
   Future<void> _sync() async {
     setState(() => _syncing = true);
-    try {
-      _s.setAi(await _s.api.syncModels());
-    } catch (_) {}
+    await _s.syncModels();
     if (mounted) setState(() => _syncing = false);
   }
 
   @override
   Widget build(BuildContext context) {
-    final models = _s.ai.modelsFor(_provider);
+    final provider = _picked ?? _s.ai.provider;
+    final models = _s.ai.modelsFor(provider);
     const providers = HyprTheme.providerLabels;
     return SheetBody(
       title: 'Model',
@@ -159,22 +181,22 @@ class _ModelsSheetState extends State<ModelsSheet> {
       children: [
         Segments(
           [for (final p in providers.values) (null, p.replaceFirst(' API', ''))],
-          selected: providers.keys.toList().indexOf(_provider),
+          selected: providers.keys.toList().indexOf(provider),
           size: 14,
-          onTap: (i) => setState(() => _provider = providers.keys.elementAt(i)),
+          onTap: (i) => setState(() => _picked = providers.keys.elementAt(i)),
         ),
         const Gap(12),
-        if (models.isEmpty) const Hint('No models here. Set this provider up in HyprLink on the PC.'),
+        if (models.isEmpty) Hint(_s.aiLocked ? 'Loading' : 'No models here. Set this provider up in HyprLink on the PC.'),
         if (models.isNotEmpty)
           Group([
             for (final m in models)
               GroupRow(
                 m['label'] ?? m['id']!,
                 sub: m['label'] != m['id'] ? m['id'] : null,
-                selected: _provider == _s.ai.provider && m['id'] == _s.ai.model,
+                selected: provider == _s.ai.provider && m['id'] == _s.ai.model,
                 onTap: () {
                   Navigator.pop(context);
-                  _s.updateConfig({'provider': _provider, 'model': m['id']});
+                  _s.updateConfig({'provider': provider, 'model': m['id']});
                 },
               ),
           ]),
@@ -188,7 +210,7 @@ class MemorySheet extends StatefulWidget {
   final AppState state;
   const MemorySheet({super.key, required this.state});
 
-  static Future<void> show(BuildContext context, AppState state) => showSheet<void>(context, (_) => MemorySheet(state: state));
+  static Future<void> show(BuildContext context, AppState state) => _Unlocked.show(context, state, 'What it remembers', (_) => MemorySheet(state: state));
 
   @override
   State<MemorySheet> createState() => _MemorySheetState();

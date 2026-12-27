@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import '../models/hypr_models.dart';
 import '../theme/hypr_theme.dart';
 import 'host_discovery.dart';
@@ -22,6 +24,9 @@ class HyprApiClient {
 
   StoredSession session;
   String shellToken = '';
+
+  /// Called when the PC no longer accepts [shellToken]: it locks by itself after a while without use.
+  void Function()? onVaultLocked;
   String lastFingerprint = '';
   Uint8List lastCertDer = Uint8List(0);
   late HttpClient _http = _client();
@@ -103,6 +108,7 @@ class HyprApiClient {
     var uri = Uri.parse('${session.baseUrl}$path');
     if (query != null) uri = uri.replace(queryParameters: query);
     _requirePinnedHttps(uri);
+    final vaultToken = shellToken;
     for (var attempt = 0; attempt < 2; attempt++) {
       lastFingerprint = '';
       try {
@@ -134,6 +140,7 @@ class HyprApiClient {
         final map = decoded is Map ? Map<String, dynamic>.from(decoded) : <String, dynamic>{};
         map['_status'] = resp.statusCode;
         if (resp.statusCode >= 400) map['ok'] = false;
+        checkVault(vaultToken, map);
         return map;
       } on HttpException catch (e) {
         // Stale HTTP/1.1 keep-alive socket closed by peer before response headers arrived: retry once.
@@ -150,6 +157,18 @@ class HyprApiClient {
       }
     }
     throw const HttpException('Request failed after retry');
+  }
+
+  /// True when the PC refused a request because it is locked.
+  static bool isLocked(Map<String, dynamic> res) =>
+      res['_status'] == 403 && (res['requires_vault'] == true || res['requires_2fa'] == true);
+
+  /// Notices from any answer that the PC has locked itself. [sentToken] is the token of that request:
+  /// an answer to an old one must not lock what was unlocked in the meantime.
+  @visibleForTesting
+  void checkVault(String sentToken, Map<String, dynamic> res) {
+    if (sentToken.isEmpty || sentToken != shellToken) return;
+    if (isLocked(res) || res['vault_unlocked'] == false) onVaultLocked?.call();
   }
 
   void _headers(HttpClientRequest req, [Map<String, String>? extraHeaders]) {
@@ -393,8 +412,6 @@ class HyprApiClient {
   }
 
   // ------------------------------------------------------------ assistant
-  Future<HyprAiState> fetchStatus() async => HyprAiState.fromJson(await request('GET', '/api/v1/status'));
-
   Future<Map<String, dynamic>> fetchLive(Map<String, String> phone) =>
       request('GET', '/api/v1/live', query: phone, timeout: const Duration(seconds: 8));
 
@@ -404,17 +421,16 @@ class HyprApiClient {
   Future<Map<String, dynamic>> sendChat(String prompt, String sessionId) => request('POST', '/api/v1/chat',
       body: {'prompt': prompt, 'async': true, if (sessionId.isNotEmpty) 'session_id': sessionId});
 
-  Future<HyprAiState> sessionAction(String action, {String? id, String? title}) async =>
-      HyprAiState.fromJson(await request('POST', '/api/v1/sessions', body: {'action': action, 'id': ?id, 'title': ?title}));
+  Future<Map<String, dynamic>> sessionAction(String action, {String? id, String? title}) =>
+      request('POST', '/api/v1/sessions', body: {'action': action, 'id': ?id, 'title': ?title});
 
   Future<List<ChatSessionInfo>> searchSessions(String q) async =>
       ChatSessionInfo.listFrom((await request('GET', '/api/v1/sessions', query: {'q': q}))['sessions']);
 
-  Future<HyprAiState> updateConfig(Map<String, dynamic> patch) async =>
-      HyprAiState.fromJson(await request('POST', '/api/v1/config', body: patch));
+  Future<Map<String, dynamic>> updateConfig(Map<String, dynamic> patch) => request('POST', '/api/v1/config', body: patch);
 
-  Future<HyprAiState> syncModels() async =>
-      HyprAiState.fromJson(await request('POST', '/api/v1/models/fetch', body: {}, timeout: const Duration(seconds: 50)));
+  Future<Map<String, dynamic>> syncModels() =>
+      request('POST', '/api/v1/models/fetch', body: {}, timeout: const Duration(seconds: 50));
 
   Future<List<Map<String, dynamic>>> fetchMemories() async => jsonMaps((await request('GET', '/api/v1/memory'))['memories']);
 
