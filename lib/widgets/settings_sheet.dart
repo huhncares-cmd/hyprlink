@@ -95,7 +95,7 @@ class _SettingsSheetState extends State<SettingsSheet> with WidgetsBindingObserv
         ToggleRow(
           'Allow screenshots',
           key: const Key('settings-allow-screenshots'),
-          sub: _allowScreenshots ? 'Everything can be captured, also the terminal' : 'Terminal, live view and locked parts stay hidden',
+          sub: _allowScreenshots ? 'Also of private pages like the terminal' : 'Private pages like the terminal cannot be captured',
           icon: Icons.screenshot_rounded,
           value: _allowScreenshots,
           onChanged: (v) {
@@ -105,83 +105,77 @@ class _SettingsSheetState extends State<SettingsSheet> with WidgetsBindingObserv
         ),
       ]),
       const Gap(16),
-      Group([GroupRow('About HyprLink', sub: 'Version, keys and licences', icon: Icons.info_rounded, chevron: true, onTap: () => AboutSheet.show(context, api: widget.api))]),
+      Group([GroupRow('About HyprLink', sub: 'Version and licences', icon: Icons.info_rounded, chevron: true, onTap: () => AboutSheet.show(context, api: widget.api))]),
     ]);
   }
 
-  List<Widget> _control(AppState s) {
-    final pad = s.moduleEnabled('trackpad'), keyboard = s.moduleEnabled('keyboard');
-    return [
-      if (pad || keyboard) Heading(pad && keyboard ? 'Trackpad and keyboard' : pad ? 'Trackpad' : 'Keyboard'),
-      if (pad) ...[
-        LevelSlider(
-          icon: Icons.speed_rounded,
-          name: 'Pointer speed',
-          value: s.pointerSpeed,
-          min: AppState.minPointerSpeed,
-          max: AppState.maxPointerSpeed,
-          text: (v) => 'Pointer ${v.toStringAsFixed(1)}x',
-          onChanged: s.setPointerSpeed,
-          onChangeEnd: (v) => s.setPointerSpeed(v, save: true),
-        ),
-        const Hint('Tap to click, hold for a right click, move two fingers to scroll.'),
-      ],
-      if (keyboard) Group([ToggleRow('Press Enter after sending text', icon: Icons.keyboard_return_rounded, value: s.sendEnter, onChanged: s.setSendEnter)]),
-    ];
-  }
-
-  List<Widget> _sync(AppState s) {
-    final text = s.autoClipboardSync, media = s.autoClipboardMediaSync;
-    return [
-      const Heading('In sync with the PC'),
-      Group([
-        ToggleRow(
-          'Run in the background',
-          key: const Key('settings-background'),
-          sub: 'Shows the player of the PC in the notifications',
-          icon: Icons.sync_rounded,
-          value: _background,
-          onChanged: (v) {
-            setState(() => _background = v);
-            DesktopMediaNotification.setEnabled(v);
-          },
-        ),
-        if (_background)
-          ToggleRow(
-            'Stay in sync on the road',
-            sub: _onMobile ? 'On mobile data too, while a VPN is on' : 'Only in Wi-Fi, even with a VPN',
-            icon: Icons.vpn_lock_rounded,
-            value: _onMobile,
-            onChanged: (v) {
-              setState(() => _onMobile = v);
-              DesktopMediaNotification.setSyncOnMobile(v);
-            },
+  List<Widget> _control(AppState s) => [
+        if (s.moduleEnabled('trackpad')) ...[
+          const Heading('Pointer speed'),
+          LevelSlider(
+            icon: Icons.speed_rounded,
+            name: 'Pointer speed',
+            value: s.pointerSpeed,
+            min: AppState.minPointerSpeed,
+            max: AppState.maxPointerSpeed,
+            text: (v) => '${v.toStringAsFixed(1)}x',
+            onChanged: s.setPointerSpeed,
+            onChangeEnd: (v) => s.setPointerSpeed(v, save: true),
           ),
-        if (s.moduleEnabled('clipboard')) ...[
-          ToggleRow(
-            'Sync the clipboard',
-            key: const Key('settings-clipboard'),
-            sub: text ? (media ? 'Text and images' : 'Only text') : (media ? 'Only images' : 'Only with the buttons under Files'),
-            icon: Icons.content_paste_rounded,
-            value: text || media,
-            onChanged: (on) {
-              s.setAutoClipboardSync(on);
-              if (!on) s.setAutoClipboardMediaSync(false);
-            },
-          ),
-          if (text || media) ToggleRow('Images and files too', icon: Icons.image_rounded, value: media, onChanged: s.setAutoClipboardMediaSync),
+          const Hint('On the trackpad: tap to click, hold to right-click, use two fingers to scroll.'),
         ],
-        if (s.moduleEnabled('notifications'))
-          if (_notifPerm)
-            ToggleRow('Show notifications on the PC', sub: 'Including codes for signing in', icon: Icons.notifications_rounded, value: _notifEnabled, onChanged: (v) {
-              setState(() => _notifEnabled = v);
-              Native.setNotificationMirror(v);
-            })
-          else
-            const GroupRow('Show notifications on the PC', sub: 'Android first has to allow it', icon: Icons.notifications_rounded, chevron: true, onTap: Native.openNotificationSettings),
-      ]),
-    ];
-  }
+        if (s.moduleEnabled('keyboard')) ...[
+          const Heading('Keyboard'),
+          Group([ToggleRow('Press Enter after typing', sub: 'Text you send to the PC is submitted right away', icon: Icons.keyboard_return_rounded, value: s.sendEnter, onChanged: s.setSendEnter)]),
+        ],
+      ];
+
+  List<Widget> _sync(AppState s) => [
+        const Heading('Connection'),
+        Group([
+          ToggleRow(
+            'Stay connected',
+            key: const Key('settings-background'),
+            sub: 'With the app closed, you still get the music controls and what you copy on the PC',
+            icon: Icons.sync_rounded,
+            value: _background,
+            onChanged: (v) {
+              setState(() => _background = v);
+              DesktopMediaNotification.setEnabled(v);
+            },
+          ),
+          if (_background)
+            ToggleRow(
+              'Connect away from home',
+              sub: 'Uses mobile data, but only with a VPN to your home. In Wi-Fi it always reconnects by itself.',
+              icon: Icons.vpn_lock_rounded,
+              value: _onMobile,
+              onChanged: (v) {
+                setState(() => _onMobile = v);
+                DesktopMediaNotification.setSyncOnMobile(v);
+              },
+            ),
+        ]),
+        if (s.moduleEnabled('clipboard')) ...[
+          const Heading('Copy and paste between phone and PC'),
+          Group([
+            ToggleRow('Text', key: const Key('settings-copy-text'), sub: 'Copy on the PC, paste here. The other way, copy here and open HyprLink.', icon: Icons.content_paste_rounded, value: s.autoClipboardSync, onChanged: s.setAutoClipboardSync),
+            ToggleRow('Pictures and files', key: const Key('settings-copy-files'), sub: 'For example, copy a photo on the PC and paste it into a chat', icon: Icons.image_rounded, value: s.autoClipboardMediaSync, onChanged: s.setAutoClipboardMediaSync),
+          ]),
+        ],
+        if (s.moduleEnabled('notifications')) ...[
+          const Heading('Phone notifications'),
+          Group([
+            if (_notifPerm)
+              ToggleRow('Show them on the PC', sub: 'Read and answer messages there. Includes sign-in codes.', icon: Icons.notifications_rounded, value: _notifEnabled, onChanged: (v) {
+                setState(() => _notifEnabled = v);
+                Native.setNotificationMirror(v);
+              })
+            else
+              const GroupRow('Show them on the PC', sub: 'Tap here and allow it in the Android settings', subLines: 2, icon: Icons.notifications_rounded, chevron: true, onTap: Native.openNotificationSettings),
+          ]),
+        ],
+      ];
 
   Widget _updates() {
     final u = _update;
@@ -190,15 +184,15 @@ class _SettingsSheetState extends State<SettingsSheet> with WidgetsBindingObserv
       const Heading('Updates'),
       Group([
         if (!u.official)
-          const GroupRow('Updates from GitHub', sub: 'Not possible, this build is signed with another key', subLines: 2, icon: Icons.system_update_rounded)
+          const GroupRow('Get updates in the app', sub: 'Only works in the official app. Somebody built this one themselves.', subLines: 3, icon: Icons.system_update_rounded)
         else ...[
           ToggleRow(
-            'Updates from GitHub',
+            'Get updates in the app',
             key: const Key('settings-updates'),
             sub: u.enabled
-                ? 'Straight from the project'
+                ? 'Downloaded from GitHub, where HyprLink is made'
                 : u.store.isEmpty
-                    ? 'Off'
+                    ? 'Off, you install new versions yourself'
                     : 'Off, updates come from ${u.store}',
             icon: Icons.system_update_rounded,
             value: u.enabled,
@@ -208,7 +202,7 @@ class _SettingsSheetState extends State<SettingsSheet> with WidgetsBindingObserv
             ToggleRow(
               'Check automatically',
               key: const Key('settings-updates-auto'),
-              sub: u.auto ? 'Once a day, when you open the app' : 'Only when you tap below',
+              sub: u.auto ? 'Once a day, when you open the app' : 'Off, only when you tap the row below',
               icon: Icons.event_repeat_rounded,
               value: u.auto,
               onChanged: u.setAuto,

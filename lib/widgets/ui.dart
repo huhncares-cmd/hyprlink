@@ -380,7 +380,7 @@ class ToggleRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MergeSemantics(
-        child: GroupRow(title, sub: sub, subLines: 2, icon: icon, onTap: () => onChanged(!value), trailing: Switch(value: value, onChanged: onChanged)),
+        child: GroupRow(title, sub: sub, subLines: 4, icon: icon, onTap: () => onChanged(!value), trailing: Switch(value: value, onChanged: onChanged)),
       );
 }
 

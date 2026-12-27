@@ -90,8 +90,8 @@ class _AboutSheetState extends State<AboutSheet> {
         Group([
           if (api != null && api.hostname.isNotEmpty) GroupRow(api.hostname, sub: 'Paired PC', icon: Icons.computer_rounded),
           GroupRow(_deviceLabel, sub: 'This phone', icon: Icons.smartphone_rounded),
-          GroupRow('Keys', sub: _keystoreLabel, icon: Icons.key_rounded),
-          if (pin.isNotEmpty) GroupRow('Certificate', sub: pin, subLines: 3, icon: Icons.verified_user_rounded),
+          GroupRow('Where the keys are stored', sub: _keystoreLabel, icon: Icons.key_rounded),
+          if (pin.isNotEmpty) GroupRow('Certificate of the PC', sub: pin, subLines: 3, icon: Icons.verified_user_rounded),
         ]),
         const Gap(10),
         Group([

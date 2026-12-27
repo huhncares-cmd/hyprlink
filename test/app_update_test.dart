@@ -83,7 +83,7 @@ void main() {
   testWidgets('a build with another signature cannot turn it on', (t) async {
     status = {'official': false, 'store': '', 'enabled': true, 'auto': false};
     await open(t);
-    expect(find.textContaining('signed with another key'), findsOneWidget);
+    expect(find.textContaining('Only works in the official app'), findsOneWidget);
     expect(find.byKey(const Key('settings-updates')), findsNothing);
     expect(find.text('Check for updates'), findsNothing);
   });

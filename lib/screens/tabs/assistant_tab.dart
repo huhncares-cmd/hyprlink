@@ -217,7 +217,7 @@ class _AssistantTabState extends State<AssistantTab> {
     final rights = [
       ('Windows', ai.screenContext),
       ('Screen', ai.screenContext && ai.attachScreenshot),
-      ('Shell', ai.systemActions),
+      ('Terminal', ai.systemActions),
       ('Memory', ai.memoryWrites),
     ];
     return Padding(

@@ -216,13 +216,13 @@ class PcTabState extends State<PcTab> {
     final locked = [for (final m in _names.entries) if (s.moduleVaultLocked(m.key)) m.value];
     final sound = _usable('media');
     final rows = [
-      if (_usable('terminal')) GroupRow('Terminal', sub: s.terminal.connected ? 'Still open' : 'A shell on the PC', icon: Icons.terminal_rounded, chevron: true, onTap: () => openPage(PcPage.terminal)),
+      if (_usable('terminal')) GroupRow('Terminal', sub: s.terminal.connected ? 'Still open' : 'Type commands on the PC', icon: Icons.terminal_rounded, chevron: true, onTap: () => openPage(PcPage.terminal)),
       if (_usable('windows')) ...[
         GroupRow('Windows', sub: _windows.length == 1 ? '1 open window' : '${_windows.length} open windows', icon: Icons.web_asset_rounded, chevron: true, onTap: () => openPage(PcPage.windows)),
         GroupRow('System', sub: _systemLine(), icon: Icons.memory_rounded, chevron: true, onTap: () => openPage(PcPage.system)),
       ],
       if (_usable('scrcpy'))
-        GroupRow('Show this phone on the PC', sub: 'Mirrors the screen with scrcpy', icon: Icons.screen_share_rounded, onTap: () async {
+        GroupRow('Show this phone on the PC', sub: 'See and use it in a window there', icon: Icons.screen_share_rounded, onTap: () async {
           tick();
           final res = await s.api.launchPhoneScrcpy();
           if (mounted) toast(context, (res['action_message'] ?? res['error'] ?? 'Opens on the PC').toString());
@@ -241,8 +241,8 @@ class PcTabState extends State<PcTab> {
             if (_usable('quick_actions')) ...[
               Circles([
                 CircleAction('Lock', Icons.lock_rounded, () => _desktopAction('lock_screen')),
-                CircleAction('Wake', Icons.monitor_rounded, () => _desktopAction('monitors_on')),
-                CircleAction('Sleep', Icons.bedtime_rounded, () => _desktopAction('monitors_off')),
+                CircleAction('Screen on', Icons.monitor_rounded, () => _desktopAction('monitors_on')),
+                CircleAction('Screen off', Icons.bedtime_rounded, () => _desktopAction('monitors_off')),
                 if (s.hasThemeToggle) CircleAction('Theme', Icons.contrast_rounded, () => _desktopAction('toggle_theme')),
                 CircleAction('Fullscreen', Icons.fullscreen_rounded, () => _desktopAction('fullscreen')),
                 CircleAction('Float', Icons.picture_in_picture_alt_rounded, () => _desktopAction('toggle_floating')),
