@@ -1,0 +1,3 @@
+- Fixed: when the PC locked itself while the app was open, choosing an AI model did nothing. Now the app shows that it is locked and lets you unlock right there
+- Only half as big: updates download about twice as fast
+- With HyprLink 3.1.3 on the PC, the fingerprint is asked for after the time you chose, not already after 15 minutes
