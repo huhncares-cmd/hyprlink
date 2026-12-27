@@ -60,7 +60,7 @@ jobs:
       - name: Fetch dependencies, analyze & test
         run: |
           flutter config --no-analytics
-          flutter pub get
+          .github/scripts/retry.sh flutter pub get
           flutter analyze --no-pub
           flutter test
 
@@ -73,12 +73,15 @@ jobs:
         run: |
           # Generates android/local.properties and the (git-ignored) Gradle wrapper.
           flutter build apk --config-only --no-pub
-          (cd android && ./gradlew testDebugUnitTest --no-daemon)
+          cd android
+          # Downloads and compiles everything first, so only that part is repeated.
+          ../.github/scripts/retry.sh ./gradlew assembleDebugUnitTest --no-daemon
+          ./gradlew testDebugUnitTest --no-daemon
 
       - name: Build unsigned release APK (F-Droid compatible)
         id: unsigned
         run: |
-          flutter build apk --release --no-pub
+          .github/scripts/retry.sh flutter build apk --release --no-pub
           echo "apk_sha256=$(sha256sum build/app/outputs/flutter-apk/app-release.apk | awk '{print $1}')" >> "$GITHUB_OUTPUT"
 
       - name: Upload unsigned APK
@@ -192,6 +195,7 @@ jobs:
         run: |
           VER_CODE="$(sed -nE 's/^version:[[:space:]]*.+\+([0-9]+).*/\1/p' pubspec.yaml | head -n 1)"
           CL_FILE="fastlane/metadata/android/en-US/changelogs/${VER_CODE}.txt"
+          CL_FILE_DE="fastlane/metadata/android/de-DE/changelogs/${VER_CODE}.txt"
           NOTES_FILE="${RUNNER_TEMP}/notes.md"
 
           {
@@ -205,6 +209,13 @@ jobs:
             echo "- **APK SHA-256:** \`${APK_SHA256}\`"
             if [ -n "$CERT_SHA256" ]; then
               echo "- **Signing Certificate SHA-256:** \`${CERT_SHA256}\`"
+            fi
+            # The app shows this part to people who use it in German (ReleaseRules.notes). It stands
+            # last because older versions show everything before "Verification".
+            if [ -f "$CL_FILE_DE" ]; then
+              echo ""
+              echo "### Deutsch"
+              cat "$CL_FILE_DE"
             fi
           } > "$NOTES_FILE"
 

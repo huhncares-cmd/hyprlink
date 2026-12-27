@@ -73,8 +73,21 @@ jobs:
       - name: Install Android NDK
         run: .github/scripts/install-ndk.sh
 
+      # The downloaded libraries only, everything Gradle builds is made again.
+      - name: Cache Gradle downloads
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('pubspec.lock', 'android/**/*.gradle.kts', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+
       - name: Android unit tests
         run: |
           # Generates android/local.properties and the (git-ignored) Gradle wrapper.
           flutter build apk --config-only --no-pub
-          (cd android && ./gradlew testDebugUnitTest --no-daemon)
+          cd android
+          # Downloads and compiles everything first, so only that part is repeated.
+          ../.github/scripts/retry.sh ./gradlew assembleDebugUnitTest --no-daemon
+          ./gradlew testDebugUnitTest --no-daemon
