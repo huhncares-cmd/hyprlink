@@ -45,6 +45,14 @@ android {
         versionName = flutter.versionName
     }
 
+    // Compress libflutter.so/libapp.so in the APK: about 29 instead of 58 MB to download on every
+    // update. Android unpacks them once while installing; the start time stays the same.
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
     signingConfigs {
         if (keystoreProperties.getProperty("storeFile") != null) {
             create("release") {
