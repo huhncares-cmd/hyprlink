@@ -7,54 +7,34 @@ import android.net.NetworkCapabilities
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.NetworkInterface
-import java.net.URI
 
 /**
  * Decides whether the background services may look for the PC at all.
  *
- * The PC sits in a local network. On plain mobile data nobody answers there, so the services sleep
- * instead of trying every address again and again. Wi-Fi, a cable, the phone's own hotspot or a VPN
- * can reach it; the user can limit this to local networks ([KEY_ON_MOBILE] off).
+ * They run in local networks: Wi-Fi, a cable or the phone's own hotspot. On mobile data they sleep,
+ * unless the user lets them always run ([KEY_ALWAYS]), for example for a VPN to the home network.
  */
 internal object LinkPolicy {
-    const val KEY_ON_MOBILE = "sync_on_mobile"
+    const val KEY_ALWAYS = "always_run"
 
     /** Networks an app cannot see in ConnectivityManager although they have an address. */
     private val NOT_A_HOTSPOT = Regex("^(v4-)?(rmnet|ccmni|wwan|pdp|seth|ppp|ipsec|tun|dummy).*")
-    private val LOCAL_NAMES = listOf(".local", ".lan", ".internal", ".home.arpa")
 
     /** The network the phone uses right now. [local] stays true for a VPN on top of Wi-Fi. */
-    data class Net(val id: Long, val local: Boolean, val vpn: Boolean)
+    data class Net(val id: Long, val local: Boolean)
 
     fun describe(network: Network, caps: NetworkCapabilities) = Net(
         id = network.networkHandle,
         local = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
             caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ||
             caps.hasTransport(NetworkCapabilities.TRANSPORT_BLUETOOTH),
-        vpn = caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN),
     )
 
-    fun allows(net: Net?, hotspot: Boolean, onMobile: Boolean, publicAddress: Boolean): Boolean = when {
-        hotspot || net?.local == true -> true
-        net == null || !onMobile -> false
-        else -> net.vpn || publicAddress
-    }
+    fun allows(net: Net?, hotspot: Boolean, always: Boolean): Boolean =
+        hotspot || net?.local == true || (always && net != null)
 
     /** Pause after the [failures]th try in a row: quick at first, at most every ten minutes later. */
     fun retryDelayMs(failures: Int): Long = (3_000L shl failures.coerceIn(0, 8)).coerceAtMost(600_000L)
-
-    /** True for an address that can be reached from anywhere, e.g. a DynDNS name of the PC. */
-    fun isPublicAddress(url: String): Boolean {
-        val host = try {
-            URI(url.trim()).host.orEmpty().trim('[', ']').lowercase()
-        } catch (_: Exception) {
-            ""
-        }
-        if (host.isEmpty()) return false
-        val isIp = host.contains(':') || host.all { it.isDigit() || it == '.' }
-        if (isIp) return !DesktopMediaService.isAllowedLanIp(host)
-        return host.contains('.') && LOCAL_NAMES.none { host.endsWith(it) }
-    }
 
     /** An interface with a private address that belongs to no network of the phone: its own hotspot. */
     fun hasHotspot(addresses: Map<String, List<InetAddress>>, networks: Set<String>): Boolean =
@@ -66,10 +46,7 @@ internal object LinkPolicy {
         val cm = ctx.getSystemService(ConnectivityManager::class.java) ?: return true
         val net = cm.activeNetwork?.let { n -> cm.getNetworkCapabilities(n)?.let { describe(n, it) } }
         if (net?.local == true) return true
-        val prefs = ctx.getSharedPreferences(DesktopMediaService.PREFS, Context.MODE_PRIVATE)
-        val urls = prefs.getString(DesktopMediaService.KEY_KNOWN_URLS, "").orEmpty().split("\n") +
-            prefs.getString(DesktopMediaService.KEY_BASE_URL, "").orEmpty()
-        return allows(net, hotspotIsOn(cm), isOnMobile(ctx), urls.any(::isPublicAddress))
+        return allows(net, hotspotIsOn(cm), isAlways(ctx))
     }
 
     private fun hotspotIsOn(cm: ConnectivityManager): Boolean = try {
@@ -83,12 +60,12 @@ internal object LinkPolicy {
         false
     }
 
-    fun isOnMobile(ctx: Context): Boolean =
-        ctx.getSharedPreferences(DesktopMediaService.PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ON_MOBILE, true)
+    fun isAlways(ctx: Context): Boolean =
+        ctx.getSharedPreferences(DesktopMediaService.PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ALWAYS, false)
 
-    fun setOnMobile(ctx: Context, enabled: Boolean) {
+    fun setAlways(ctx: Context, enabled: Boolean) {
         ctx.getSharedPreferences(DesktopMediaService.PREFS, Context.MODE_PRIVATE).edit()
-            .putBoolean(KEY_ON_MOBILE, enabled)
+            .putBoolean(KEY_ALWAYS, enabled)
             .apply()
     }
 }

@@ -140,7 +140,7 @@ Voice dictation in the Assistant tab needs no microphone permission: it opens An
 
 ### Background connection
 
-The background service keeps player, clipboard and notifications in sync. It only looks for the PC where it can be: in Wi-Fi, over a cable, on the phone's own hotspot, or through a VPN. On plain mobile data it sleeps and sends nothing. When the PC does not answer, the pauses grow to ten minutes; a new network, the screen or the app start the next try at once. With **Connect away from home** switched off in the settings, it only connects in Wi-Fi, even with a VPN.
+The background service keeps player, clipboard and notifications in sync. It runs in Wi-Fi, over a cable and on the phone's own hotspot. On mobile data it sleeps and sends nothing, unless you turn on **Always run** in the settings, for example for a VPN to your home. When the PC does not answer, the pauses grow to ten minutes; a new network, the screen or the app start the next try at once.
 
 ### Updates from GitHub
 

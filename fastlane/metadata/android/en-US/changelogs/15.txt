@@ -1,0 +1,2 @@
+- One simple switch for the background service: "Always run". Off: it only runs in Wi-Fi and saves battery. On: it also runs on mobile data
+- It is off at first. If you use HyprLink on the road, for example with a VPN, turn it on

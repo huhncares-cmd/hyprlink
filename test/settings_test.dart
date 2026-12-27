@@ -36,8 +36,10 @@ void main() {
             return store[args['key']];
           case 'set':
             store['${args['key']}'] = '${args['value']}';
-          case 'isEnabled' || 'isSyncOnMobile':
+          case 'isEnabled':
             return true;
+          case 'isAlwaysRun':
+            return false;
           case 'notificationMirrorStatus':
             return {'permission': allowed, 'enabled': true};
           default:
@@ -85,15 +87,20 @@ void main() {
     await t.pumpAndSettle();
     expect((store['auto_clip_media_sync'], store['auto_clip_sync']), ('1', '0'));
 
-    await t.tap(find.text('Show them on the PC'));
-    await t.tap(find.text('Connect away from home'));
+    expect(find.text('Only runs in Wi-Fi, saves battery'), findsOneWidget);
+    await t.tap(find.byKey(const Key('settings-always')));
     await t.pumpAndSettle();
-    expect(calls, containsAll(['setNotificationMirror false', 'setSyncOnMobile false']));
+    expect(calls.last, 'setAlwaysRun true');
+    expect(find.text('Also outside of Wi-Fi, uses more battery'), findsOneWidget);
 
     await t.tap(find.byKey(const Key('settings-background')));
     await t.pumpAndSettle();
     expect(calls.last, 'setEnabled false');
-    expect(find.text('Connect away from home'), findsNothing);
+    expect(find.byKey(const Key('settings-always')), findsOneWidget, reason: 'notifications still use it');
+    await t.tap(find.text('Show them on the PC'));
+    await t.pumpAndSettle();
+    expect(calls.last, 'setNotificationMirror false');
+    expect(find.byKey(const Key('settings-always')), findsNothing);
   });
 
   testWidgets('stored values are back after a restart', (t) async {

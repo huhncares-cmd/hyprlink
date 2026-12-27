@@ -39,7 +39,7 @@ import java.util.concurrent.Executors
  * Long-polls GET /api/v1/media/wait and forwards play/pause/next/previous back to the desktop.
  *
  * Android does not let an app start this service from the background, so it stays alive but sleeps
- * while the PC cannot be reached ([LinkPolicy]). A new network, the screen or the app wake it up.
+ * on networks where it may not run ([LinkPolicy]). A new network, the screen or the app wake it up.
  */
 class DesktopMediaService : Service() {
     private val main = Handler(Looper.getMainLooper())
@@ -493,7 +493,7 @@ class DesktopMediaService : Service() {
                 when (link) {
                     Link.ONLINE -> "Copy and paste and music controls are ready"
                     Link.SILENT -> "The phone keeps looking for it"
-                    Link.AWAY -> if (LinkPolicy.isOnMobile(this)) "Reconnects by itself in Wi-Fi or with a VPN" else "Reconnects by itself in Wi-Fi"
+                    Link.AWAY -> if (LinkPolicy.isAlways(this)) "Waits until the phone is online" else "Reconnects by itself in Wi-Fi"
                 },
             )
             .setContentIntent(openAppIntent())
@@ -531,7 +531,7 @@ class DesktopMediaService : Service() {
         }
     }
 
-    /** What the quiet notification says: connected, no answer, or a network that cannot reach the PC. */
+    /** What the quiet notification says: connected, no answer, or asleep on this network. */
     private enum class Link { ONLINE, SILENT, AWAY }
 
     companion object {

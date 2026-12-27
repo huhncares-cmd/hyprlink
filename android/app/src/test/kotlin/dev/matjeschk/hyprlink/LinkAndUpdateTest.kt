@@ -16,37 +16,23 @@ import java.io.IOException
 import java.net.InetAddress
 
 class LinkPolicyTest {
-    private val wifi = LinkPolicy.Net(1, local = true, vpn = false)
-    private val mobile = LinkPolicy.Net(2, local = false, vpn = false)
-    private val mobileVpn = LinkPolicy.Net(3, local = false, vpn = true)
-    private val wifiVpn = LinkPolicy.Net(4, local = true, vpn = true)
-
-    private fun allows(net: LinkPolicy.Net?, hotspot: Boolean = false, onMobile: Boolean = true, public: Boolean = false) =
-        LinkPolicy.allows(net, hotspot, onMobile, public)
+    private val wifi = LinkPolicy.Net(1, local = true)
+    private val mobile = LinkPolicy.Net(2, local = false)
 
     @Test
-    fun plainMobileDataNeverSearches() {
-        assertFalse(allows(mobile))
-        assertFalse(allows(null))
+    fun runsOnlyInLocalNetworksByDefault() {
+        assertTrue(LinkPolicy.allows(wifi, hotspot = false, always = false))
+        assertTrue(LinkPolicy.allows(mobile, hotspot = true, always = false))
+        assertTrue(LinkPolicy.allows(null, hotspot = true, always = false))
+        assertFalse(LinkPolicy.allows(mobile, hotspot = false, always = false))
+        assertFalse(LinkPolicy.allows(null, hotspot = false, always = false))
     }
 
     @Test
-    fun localNetworksAndVpnSearch() {
-        assertTrue(allows(wifi))
-        assertTrue(allows(wifiVpn))
-        assertTrue(allows(mobileVpn))
-        assertTrue(allows(mobile, hotspot = true))
-        assertTrue(allows(null, hotspot = true))
-        assertTrue(allows(mobile, public = true))
-    }
-
-    @Test
-    fun switchedOffOnMobileOnlyLocalNetworksCount() {
-        assertFalse(allows(mobileVpn, onMobile = false))
-        assertFalse(allows(mobile, onMobile = false, public = true))
-        assertTrue(allows(wifi, onMobile = false))
-        assertTrue(allows(wifiVpn, onMobile = false))
-        assertTrue(allows(mobile, onMobile = false, hotspot = true))
+    fun alwaysMeansEveryNetwork() {
+        assertTrue(LinkPolicy.allows(wifi, hotspot = false, always = true))
+        assertTrue(LinkPolicy.allows(mobile, hotspot = false, always = true))
+        assertFalse(LinkPolicy.allows(null, hotspot = false, always = true)) // offline
     }
 
     @Test
@@ -54,16 +40,6 @@ class LinkPolicyTest {
         assertEquals(listOf(3L, 6L, 12L, 24L, 48L, 96L, 192L, 384L, 600L, 600L), (0..9).map { LinkPolicy.retryDelayMs(it) / 1000 })
         assertEquals(600_000L, LinkPolicy.retryDelayMs(Int.MAX_VALUE))
         assertEquals(3_000L, LinkPolicy.retryDelayMs(-1))
-    }
-
-    @Test
-    fun publicAddressesAreToldFromLocalOnes() {
-        for (local in listOf("https://192.168.1.20:8765", "https://100.80.1.2:8765", "https://[fd00::1]:8765", "https://arch-pc.local:8765", "https://arch-pc:8765", "https://pc.home.arpa:8765", "", "::")) {
-            assertFalse(local, LinkPolicy.isPublicAddress(local))
-        }
-        for (public in listOf("https://pc.example.org:8765", "https://203.0.113.7:8765", "https://[2003:db::1]:8765")) {
-            assertTrue(public, LinkPolicy.isPublicAddress(public))
-        }
     }
 
     @Test
