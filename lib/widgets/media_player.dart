@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../l10n/l10n.dart';
 import '../services/app_state.dart';
 import '../theme/hypr_theme.dart';
 import 'ui.dart';
@@ -53,14 +54,14 @@ class PlayerRow extends StatelessWidget {
           const Gap(12),
           Expanded(
             child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Txt(title.isEmpty ? 'Nothing is playing' : title, 14.5, w: 550, color: c.onSurface),
+              Txt(title.isEmpty ? tr('Nothing playing') : title, 14.5, w: 550, color: c.onSurface),
               if (artist.isNotEmpty) Txt(artist, 13, color: c.onSurfaceVariant),
             ]),
           ),
           const Gap(8),
           if (title.isNotEmpty) ...[
-            RoundButton(playing ? Icons.pause_rounded : Icons.play_arrow_rounded, tip: playing ? 'Pause' : 'Play', size: 44, width: 52, iconSize: 26, bg: c.primary, fg: c.onPrimary, onTap: () => state.controlMedia(action: 'play_pause')),
-            IconAction(Icons.skip_next_rounded, tip: 'Next', onTap: () => state.controlMedia(action: 'next')),
+            RoundButton(playing ? Icons.pause_rounded : Icons.play_arrow_rounded, tip: playing ? tr('Pause') : tr('Play'), size: 44, width: 52, iconSize: 26, bg: c.primary, fg: c.onPrimary, onTap: () => state.controlMedia(action: 'play_pause')),
+            IconAction(Icons.skip_next_rounded, tip: tr('Next'), onTap: () => state.controlMedia(action: 'next')),
             const Gap(4),
           ],
         ]),
@@ -119,13 +120,13 @@ class _VolumeSliderState extends State<VolumeSlider> {
     final volume = (_drag ?? (m['volume'] as num?)?.toDouble() ?? 0).clamp(0.0, 150.0);
     return LevelSlider(
       icon: muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
-      name: 'Volume',
+      name: tr('Volume'),
       quiet: muted,
       onIconTap: () => widget.state.controlMedia(action: 'mute'),
       value: volume,
       max: 150,
       mark: 100,
-      text: (v) => muted ? 'Muted' : '${v.round()}%',
+      text: (v) => muted ? tr('Muted') : percent(v.round()),
       onChanged: (v) => setState(() => _drag = v),
       onChangeEnd: (v) async {
         await widget.state.controlMedia(volume: v.round());
@@ -179,23 +180,23 @@ class _MediaPlayerSheetState extends State<MediaPlayerSheet> {
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             MediaArt(state: s, size: (width - 110).clamp(160.0, 320.0), radius: 32),
             const Gap(20),
-            Text(title.isEmpty ? 'Nothing is playing' : title,
+            Text(title.isEmpty ? tr('Nothing playing') : title,
                 textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: flex(24, w: 600, round: 100, color: c.onSurface)),
             if (artist.isNotEmpty) ...[const Gap(2), Txt(artist, 16, color: c.onSurfaceVariant)],
-            if (player.isNotEmpty) ...[const Gap(2), Txt('Plays in $player on the PC', 13.5, color: c.onSurfaceVariant)],
+            if (player.isNotEmpty) ...[const Gap(2), Txt(tr('Playing in {player} on the PC', {'player': player}), 13.5, color: c.onSurfaceVariant)],
             const Gap(12),
             _Ticker(state: s, builder: (_) => _seekBar(m)),
             const Gap(10),
             Row(children: [
-              Expanded(flex: 3, child: RoundButton(Icons.skip_previous_rounded, tip: 'Previous', size: 68, width: double.infinity, iconSize: 32, onTap: () => s.controlMedia(action: 'prev'))),
+              Expanded(flex: 3, child: RoundButton(Icons.skip_previous_rounded, tip: tr('Previous'), size: 68, width: double.infinity, iconSize: 32, onTap: () => s.controlMedia(action: 'prev'))),
               const Gap(6),
               Expanded(
                 flex: 5,
                 child: RoundButton(playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                    tip: playing ? 'Pause' : 'Play', size: 68, width: double.infinity, iconSize: 38, bg: c.primary, fg: c.onPrimary, onTap: () => s.controlMedia(action: 'play_pause')),
+                    tip: playing ? tr('Pause') : tr('Play'), size: 68, width: double.infinity, iconSize: 38, bg: c.primary, fg: c.onPrimary, onTap: () => s.controlMedia(action: 'play_pause')),
               ),
               const Gap(6),
-              Expanded(flex: 3, child: RoundButton(Icons.skip_next_rounded, tip: 'Next', size: 68, width: double.infinity, iconSize: 32, onTap: () => s.controlMedia(action: 'next'))),
+              Expanded(flex: 3, child: RoundButton(Icons.skip_next_rounded, tip: tr('Next'), size: 68, width: double.infinity, iconSize: 32, onTap: () => s.controlMedia(action: 'next'))),
             ]),
             const Gap(16),
             VolumeSlider(state: s),

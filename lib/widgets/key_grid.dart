@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/l10n.dart';
 import '../services/hypr_api_client.dart';
 import '../theme/hypr_theme.dart';
 import 'ui.dart';
@@ -57,7 +58,7 @@ class KeyGrid extends StatelessWidget {
             Expanded(
               child: Semantics(
                 button: true,
-                label: k.name,
+                label: tr(k.name),
                 excludeSemantics: true,
                 onTap: () => api.sendKeyboard(key: k.key, mods: k.mods),
                 child: Press(
@@ -72,7 +73,7 @@ class KeyGrid extends StatelessWidget {
                     child: Center(
                       child: k.icon != null
                           ? Icon(k.icon, size: 22, color: switch (k.look) { _Look.plain => c.onSurface, _Look.arrow => c.onSecondaryContainer, _Look.enter => c.onPrimary })
-                          : Txt(k.label, 14.5, w: 550, color: c.onSurface),
+                          : Txt(tr(k.label), 14.5, w: 550, color: c.onSurface),
                     ),
                   ),
                 ),

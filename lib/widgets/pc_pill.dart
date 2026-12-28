@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/l10n.dart';
 import '../services/app_state.dart';
 import '../theme/hypr_theme.dart';
 import 'ui.dart';
@@ -25,7 +26,7 @@ class SettingsButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => RoundButton(
         Icons.settings_rounded,
-        tip: 'Settings',
+        tip: tr('Settings'),
         size: 42,
         iconSize: 21,
         bg: context.c.surfaceContainerHigh,
@@ -43,11 +44,11 @@ class PcPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.c;
     final away = state.unreachable;
-    final host = state.api.hostname.isEmpty ? 'My PC' : state.api.hostname;
+    final host = state.api.hostname.isEmpty ? tr('My PC') : state.api.hostname;
     return ConstrainedBox(
       constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.34),
       child: Pill(
-        away ? 'Offline' : host,
+        away ? tr('Offline') : host,
         icon: away ? Icons.link_off_rounded : Icons.computer_rounded,
         busy: !away && !state.isOnline,
         height: 42,

@@ -4,6 +4,8 @@
 /// supports. Desktops before 2.4 report none of it: unknown is never treated as a mismatch.
 library;
 
+import '../l10n/l10n.dart';
+
 /// Pairing/auth protocol this app speaks (desktop: AUTH_PROTOCOL).
 const int kAuthProtocol = 2;
 
@@ -32,15 +34,15 @@ bool versionOlder(String a, String b) {
 String compatWarning(Map<String, dynamic> live, {required String appVersion}) {
   final proto = live['auth_protocol'];
   if (proto is int && proto != kAuthProtocol) {
-    return 'Desktop uses pairing protocol $proto, this app $kAuthProtocol — update HyprLink on both.';
+    return tr('HyprLink on your PC and this app use different pairing protocols ({pc} and {app}). Update both.', {'pc': proto, 'app': kAuthProtocol});
   }
   final desktop = (live['desktop_version'] ?? '').toString();
   if (versionOlder(desktop, kMinDesktopVersion)) {
-    return 'HyprLink Desktop v$desktop is too old for this app — update it to v$kMinDesktopVersion or newer.';
+    return tr('HyprLink on your PC ({version}) is too old for this app. Update it to {min} or newer.', {'version': desktop, 'min': kMinDesktopVersion});
   }
   final minApp = (live['min_app_version'] ?? '').toString();
   if (versionOlder(appVersion, minApp)) {
-    return 'This app (v$appVersion) is older than the desktop requires — update it to v$minApp or newer.';
+    return tr('This app ({version}) is too old for your PC. Update it to {min} or newer.', {'version': appVersion, 'min': minApp});
   }
   return '';
 }

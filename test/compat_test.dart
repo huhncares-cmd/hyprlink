@@ -20,7 +20,7 @@ void main() {
     expect(compatWarning({'desktop_version': '1.0.0', 'auth_protocol': kAuthProtocol}, appVersion: '2.3.0'),
         contains('too old'));
     expect(compatWarning({'desktop_version': '9.0.0', 'min_app_version': '9.0.0'}, appVersion: '2.3.0'),
-        contains('older than the desktop requires'));
+        contains('too old for your PC'));
     expect(compatWarning({'desktop_version': kMinDesktopVersion, 'min_app_version': '2.3.0', 'auth_protocol': kAuthProtocol},
         appVersion: '2.3.0'), isEmpty);
   });

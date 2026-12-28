@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../l10n/l10n.dart';
+
 /// A newer version on GitHub.
 class UpdateInfo {
   final String version;
@@ -67,7 +69,7 @@ class AppUpdate extends ChangeNotifier {
     try {
       _take(await _channel.invokeMethod<Map<dynamic, dynamic>>('check'));
     } on PlatformException catch (e) {
-      error = e.message ?? 'The update check failed';
+      error = e.message ?? tr("Couldn't check for updates");
     } on MissingPluginException {
       known = false;
     }
@@ -124,7 +126,7 @@ class AppUpdate extends ChangeNotifier {
         _set(UpdateStep.idle);
       case 'error':
         _set(UpdateStep.idle);
-        error = (args['message'] ?? 'The update failed').toString();
+        error = (args['message'] ?? tr('Update failed')).toString();
         notifyListeners();
     }
   }

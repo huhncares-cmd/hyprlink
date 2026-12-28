@@ -1,16 +1,20 @@
-HyprLink connects your Android phone directly to your Hyprland Linux desktop over your local network via hyprlink-desktop — no cloud relay, no analytics, no proprietary SDKs.
+HyprLink connects your Android phone directly to your Hyprland desktop over your own network. There is no cloud, no account and no tracking. You need hyprlink-desktop on your PC.
 
-Features:
-- Trackpad, keyboard input, PipeWire volume, display brightness, and workspace switching
-- Context-aware Macro Pad (Code, Browser, Slides, Terminal, Media + custom shortcuts)
-- Bidirectional clipboard sync (live text + opt-in image/file sync) and desktop file browser
-- Low-latency live desktop screen view with touch input and PipeWire desktop audio streaming
-- Interactive login shell (PTY + xterm) and Hyprland window/process management
-- Native lock-screen media controls for desktop MPRIS players
-- Phone notification mirroring to Linux with inline replies, quick actions, and 2FA OTP copy
-- Optional updates straight from GitHub releases (off when installed from a store, never checks by itself unless you want it)
+What you can do:
+- Use the phone as a trackpad and keyboard, change volume and brightness, switch workspaces
+- Run macros that match the active app: editor, browser, slides, terminal or media player, plus your own
+- Share the clipboard in both directions: text, and images and files if you want
+- Browse, open and send files
+- See and control the PC screen live, with sound
+- Use a full terminal, manage windows and processes
+- Control the media player of the PC from the lock screen
+- Read and reply to phone notifications on the PC, copy sign-in codes there
+- Chat with the AI assistant on your PC, if you set one up
 
 Security:
-- Self-signed EC P-256 TLS with out-of-band QR SHA-256 certificate pinning (zero blind TOFU, zero cleartext HTTP)
-- Cryptographic QR device pairing with independent 6-digit SAS verification (zero Linux passwords over the network)
-- Separate hardware-backed Device Key and biometric-bound Vault Key (Android Keystore EC P-256 / StrongBox) with instant per-device revocation
+- You pair by scanning a QR code and comparing a 6-digit code. No password is sent over the network
+- The connection is encrypted (TLS) and only accepts the certificate of your PC
+- The keys stay in the secure hardware of the phone. You choose which features need your fingerprint
+- Each phone can be removed on the PC at any time
+
+HyprLink is available in English and German. Updates from GitHub are optional and turned off if you installed the app from a store.

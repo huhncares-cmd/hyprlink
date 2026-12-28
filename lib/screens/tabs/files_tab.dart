@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../l10n/l10n.dart';
 import '../../models/hypr_models.dart';
 import '../../services/app_state.dart';
 import '../../services/native.dart';
@@ -87,27 +88,27 @@ class FilesTabState extends State<FilesTab> {
 
   Future<void> _openOnPhone(Map<String, dynamic> f) async {
     final name = (f['name'] ?? 'file').toString();
-    toast(context, 'Opening $name');
+    toast(context, tr('Opening {name}…', {'name': name}));
     final bytes = await s.api.downloadFile((f['path'] ?? '').toString());
     if (!mounted) return;
-    if (bytes == null) return toast(context, 'Could not load the file');
+    if (bytes == null) return toast(context, tr("Couldn't load the file"));
     final opened = await Native.openFileOnPhone(name, bytes);
     if (!mounted) return;
     if (!opened) {
       final saved = await Native.saveToDownloads(name, bytes);
-      if (mounted) toast(context, 'No app opens this. Saved: ${saved ?? name}');
+      if (mounted) toast(context, tr('No app can open this file. Saved: {path}', {'path': saved ?? name}));
     }
   }
 
   Future<void> _download(Map<String, dynamic> f) async {
     final name = (f['name'] ?? 'file').toString();
-    toast(context, 'Loading $name');
+    toast(context, tr('Downloading {name}…', {'name': name}));
     final bytes = await s.api.downloadFile((f['path'] ?? '').toString());
     if (!mounted) return;
-    if (bytes == null) return toast(context, 'Could not load the file');
+    if (bytes == null) return toast(context, tr("Couldn't load the file"));
     final saved = await Native.saveToDownloads(name, bytes);
     if (!mounted) return;
-    toast(context, 'Saved: ${saved ?? name}', action: 'Open', onAction: () => Native.openFileOnPhone(name, bytes));
+    toast(context, tr('Saved: {path}', {'path': saved ?? name}), action: tr('Open'), onAction: () => Native.openFileOnPhone(name, bytes));
   }
 
   @override
@@ -119,7 +120,7 @@ class FilesTabState extends State<FilesTab> {
         final filesLocked = s.moduleVaultLocked('files');
         final showFiles = s.moduleEnabled('files') && !filesLocked;
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          PageTop('Files', trailing: topActions(s)),
+          PageTop(tr('Files'), trailing: topActions(s)),
           Expanded(
             child: Stack(children: [
               Positioned.fill(
@@ -137,7 +138,7 @@ class FilesTabState extends State<FilesTab> {
                         const Gap(10),
                         VaultGate(
                           state: s,
-                          purpose: 'Your PC asks for your fingerprint before it shows ${[if (clipLocked) 'the clipboard', if (filesLocked) 'your files'].join(' and ')}.',
+                          purpose: tr('Your fingerprint is needed for: {name}.', {'name': [if (clipLocked) tr('Clipboard'), if (filesLocked) tr('Files')].join(', ')}),
                           child: const SizedBox.shrink(),
                         ),
                       ],
@@ -163,7 +164,7 @@ class FilesTabState extends State<FilesTab> {
                         child: Row(mainAxisSize: MainAxisSize.min, children: [
                           Icon(Icons.upload_file_rounded, color: context.c.onPrimary),
                           const Gap(10),
-                          Txt('Send file', 16, w: 600, color: context.c.onPrimary),
+                          Txt(tr('Send file'), 16, w: 600, color: context.c.onPrimary),
                         ]),
                       ),
                     ),
@@ -179,17 +180,17 @@ class FilesTabState extends State<FilesTab> {
   static const _places = [
     ('Home folder', '~', Icons.home_rounded),
     ('Downloads', '~/Downloads', Icons.download_rounded),
-    ('Sent from the phone', '~/Downloads/HyprLink', Icons.smartphone_rounded),
+    ('From this phone', '~/Downloads/HyprLink', Icons.smartphone_rounded),
     ('Documents', '~/Documents', Icons.description_rounded),
     ('Pictures', '~/Pictures', Icons.image_rounded),
   ];
 
   Future<void> _choosePlace() => showSheet<void>(
         context,
-        (ctx) => SheetBody(title: 'Go to', children: [
+        (ctx) => SheetBody(title: tr('Go to'), children: [
           Group([
             for (final p in _places)
-              GroupRow(p.$1, icon: p.$3, onTap: () {
+              GroupRow(tr(p.$1), icon: p.$3, onTap: () {
                 Navigator.pop(ctx);
                 openDir(p.$2);
               }),
@@ -199,15 +200,15 @@ class FilesTabState extends State<FilesTab> {
 
   List<Widget> _browser() {
     final home = _dir.split('/').take(3).join('/');
-    final title = _dir == '~' || _dir == home ? 'Home folder' : (_dir.startsWith('$home/') ? _dir.substring(home.length + 1) : _dir);
+    final title = _dir == '~' || _dir == home ? tr('Home folder') : (_dir.startsWith('$home/') ? _dir.substring(home.length + 1) : _dir);
     return [
       Heading(title, onTap: _choosePlace, trailing: [
-        IconAction(_showHidden ? Icons.visibility_rounded : Icons.visibility_off_rounded, tip: _showHidden ? 'Hide hidden files' : 'Show hidden files', onTap: _toggleHidden),
-        if (s.vaultOpen) IconAction(Icons.lock_open_rounded, tip: 'Lock again', onTap: s.lockVault),
-        IconAction(Icons.arrow_upward_rounded, tip: 'Parent folder', onTap: _parent.isEmpty ? null : () => openDir(_parent)),
+        IconAction(_showHidden ? Icons.visibility_rounded : Icons.visibility_off_rounded, tip: _showHidden ? tr('Hide hidden files') : tr('Show hidden files'), onTap: _toggleHidden),
+        if (s.vaultOpen) IconAction(Icons.lock_open_rounded, tip: tr('Lock'), onTap: s.lockVault),
+        IconAction(Icons.arrow_upward_rounded, tip: tr('Up one folder'), onTap: _parent.isEmpty ? null : () => openDir(_parent)),
       ]),
       if (_dirs.isEmpty && _files.isEmpty)
-        const Group([GroupRow('This folder is empty', icon: Icons.folder_open_rounded)])
+        Group([GroupRow(tr('This folder is empty'), icon: Icons.folder_open_rounded)])
       else
         Group([
           for (final d in _dirs) GroupRow((d['name'] ?? '').toString(), icon: Icons.folder_rounded, minHeight: 54, onTap: () => openDir((d['path'] ?? '').toString())),
@@ -218,13 +219,13 @@ class FilesTabState extends State<FilesTab> {
               icon: _fileIcon((f['name'] ?? '').toString()),
               onTap: () => _openOnPhone(f),
               trailing: PopupMenuButton<String>(
-                tooltip: 'More',
+                tooltip: tr('More options'),
                 icon: Icon(Icons.more_horiz_rounded, color: context.c.onSurfaceVariant),
                 onSelected: (a) => switch (a) { 'pc' => s.api.openOnDesktop((f['path'] ?? '').toString()), 'save' => _download(f), _ => _openOnPhone(f) },
                 itemBuilder: (_) => [
-                  menuItem(context, 'open', 'Open on the phone', icon: Icons.smartphone_rounded),
-                  menuItem(context, 'pc', 'Open on the PC', icon: Icons.computer_rounded),
-                  menuItem(context, 'save', 'Save on the phone', icon: Icons.download_rounded),
+                  menuItem(context, 'open', tr('Open on phone'), icon: Icons.smartphone_rounded),
+                  menuItem(context, 'pc', tr('Open on PC'), icon: Icons.computer_rounded),
+                  menuItem(context, 'save', tr('Save to phone'), icon: Icons.download_rounded),
                 ],
               ),
             ),

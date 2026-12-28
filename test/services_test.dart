@@ -208,10 +208,10 @@ void main() {
 
   group('DeviceKeyStatus hardware detection labels', () {
     test('maps Keystore hardware security levels accurately', () {
-      expect(const DeviceKeyStatus(vaultKeyHw: 'strongbox').securityBadge, 'StrongBox Hardware Key');
-      expect(const DeviceKeyStatus(vaultKeyHw: 'trusted_environment').securityBadge, 'TEE Hardware Key');
-      expect(const DeviceKeyStatus(vaultKeyHw: 'tee').securityBadge, 'TEE Hardware Key');
-      expect(const DeviceKeyStatus(vaultKeyHw: 'software').securityBadge, 'Software Keystore');
+      expect(const DeviceKeyStatus(vaultKeyHw: 'strongbox').securityBadge, 'Security chip (StrongBox)');
+      expect(const DeviceKeyStatus(vaultKeyHw: 'trusted_environment').securityBadge, 'Secure hardware (TEE)');
+      expect(const DeviceKeyStatus(vaultKeyHw: 'tee').securityBadge, 'Secure hardware (TEE)');
+      expect(const DeviceKeyStatus(vaultKeyHw: 'software').securityBadge, 'Software only');
       expect(const DeviceKeyStatus(vaultKeyHw: 'unknown').securityBadge, '');
     });
   });
@@ -566,7 +566,7 @@ void main() {
         vaultKeyHw: 'strongbox',
       );
       expect(badCodeRes['ok'], isFalse);
-      expect(badCodeRes['error'].toString().toLowerCase(), contains('mismatch'));
+      expect(badCodeRes['error'].toString().toLowerCase(), contains("codes don't match"));
 
       // 2b. A server that omits the SAS code MUST abort pairing too (fail closed)
       tamperCode = false;
@@ -580,7 +580,7 @@ void main() {
         vaultKeyHw: 'strongbox',
       );
       expect(noCodeRes['ok'], isFalse);
-      expect(noCodeRes['error'].toString().toLowerCase(), contains('mismatch'));
+      expect(noCodeRes['error'].toString().toLowerCase(), contains("codes don't match"));
       omitCode = false;
 
       // 3. Mismatched TLS certificate pin MUST abort pairing
@@ -601,7 +601,7 @@ void main() {
         vaultKeyHw: 'strongbox',
       );
       expect(badPinRes['ok'], isFalse);
-      expect(badPinRes['error'].toString().toLowerCase(), contains('certificate'));
+      expect(badPinRes['error'].toString().toLowerCase(), contains("doesn't match the qr code"));
     });
 
     test('v2.1.2 regressions: MJPEG bounds, IPv6 learnServerIps, Vault secure flag & audio stop', () async {

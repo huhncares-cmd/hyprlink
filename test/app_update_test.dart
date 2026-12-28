@@ -61,12 +61,12 @@ void main() {
   testWidgets('from a store it is off and only goes on after the warning', (t) async {
     status = {'official': true, 'store': 'F-Droid', 'enabled': false, 'auto': false};
     await open(t);
-    expect(find.text('Off, updates come from F-Droid'), findsOneWidget);
+    expect(find.text('Off. Updates come from F-Droid.'), findsOneWidget);
     expect(find.text('Check for updates'), findsNothing);
 
     await t.tap(find.byKey(const Key('settings-updates')));
     await t.pumpAndSettle();
-    expect(find.textContaining('skip the checks F-Droid makes'), findsOneWidget);
+    expect(find.textContaining('skip the checks that F-Droid makes'), findsOneWidget);
     await t.tap(find.text('Cancel'));
     await t.pumpAndSettle();
     expect(calls, ['status']);
@@ -83,7 +83,7 @@ void main() {
   testWidgets('a build with another signature cannot turn it on', (t) async {
     status = {'official': false, 'store': '', 'enabled': true, 'auto': false};
     await open(t);
-    expect(find.textContaining('Only works in the official app'), findsOneWidget);
+    expect(find.textContaining('Only available in the official app'), findsOneWidget);
     expect(find.byKey(const Key('settings-updates')), findsNothing);
     expect(find.text('Check for updates'), findsNothing);
   });
@@ -99,8 +99,8 @@ void main() {
     await t.tap(find.text('Download and install'));
     await t.pump(const Duration(milliseconds: 400));
     await progress(t, {'phase': 'download', 'percent': 42});
-    expect(find.text('Cancel, 42 % loaded'), findsOneWidget);
-    await t.tap(find.text('Cancel, 42 % loaded'));
+    expect(find.text('Cancel (42%)'), findsOneWidget);
+    await t.tap(find.text('Cancel (42%)'));
     await progress(t, {'phase': 'cancelled'});
     expect(calls.last, 'cancel');
     expect(find.text('Download and install'), findsOneWidget);
@@ -108,7 +108,7 @@ void main() {
     await t.tap(find.text('Download and install'));
     await progress(t, {'phase': 'confirm'});
     expect(find.text('Install'), findsOneWidget);
-    expect(find.textContaining('Android asks'), findsOneWidget);
+    expect(find.textContaining('Android will ask'), findsOneWidget);
     await progress(t, {'phase': 'error', 'message': 'No space'});
     expect(find.text('No space'), findsWidgets);
     expect(u.step, UpdateStep.idle);
@@ -124,7 +124,7 @@ void main() {
     onCheck = () => {'version': '3.0.0', 'newer': false, 'size': 1, 'notes': ''};
     await t.tap(find.text('Check for updates'));
     await t.pumpAndSettle();
-    expect(find.text('You have the newest version'), findsOneWidget);
+    expect(find.text('HyprLink is up to date'), findsOneWidget);
     expect(find.text('The connection to GitHub failed'), findsNothing);
   });
 }

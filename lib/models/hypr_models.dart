@@ -1,3 +1,4 @@
+import '../l10n/l10n.dart';
 import '../theme/hypr_theme.dart';
 
 /// The desktop presented a different TLS certificate than the pinned one.
@@ -6,7 +7,7 @@ class CertificateMismatch implements Exception {
   const CertificateMismatch(this.seen);
 
   @override
-  String toString() => 'The desktop TLS certificate has changed.';
+  String toString() => tr("The PC's security certificate has changed.");
 }
 
 /// Parsed payload of a single-use `hyprlink://pair?v=2&...` QR code.

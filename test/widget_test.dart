@@ -29,7 +29,7 @@ void main() {
     );
 
     expect(find.text('HyprLink'), findsOneWidget);
-    expect(find.text('Scan the QR code'), findsOneWidget);
+    expect(find.text('Scan QR code'), findsOneWidget);
     expect(find.text('Settings'), findsOneWidget);
     expect(find.text('Linux Account'), findsNothing);
     expect(find.text('Password'), findsNothing);
@@ -46,7 +46,7 @@ void main() {
       ),
     );
 
-    await tester.tap(find.text('Type the code instead'));
+    await tester.tap(find.text('Enter code manually'));
     await tester.pumpAndSettle();
 
     await tester.enterText(find.byType(TextField), 'http://insecure.example/not-hyprlink');
@@ -71,7 +71,7 @@ void main() {
     expect(find.textContaining('01:23:45'), findsOneWidget);
     expect(find.text('Raphael Matjeschk'), findsOneWidget);
     expect(find.text('test-desktop'), findsOneWidget);
-    expect(find.byTooltip('Copy this for a bug report'), findsOneWidget);
+    expect(find.byTooltip('Copy details for a bug report'), findsOneWidget);
   });
 
   testWidgets('VaultGate blocks protected content when locked and renders child when unlocked', (WidgetTester tester) async {
@@ -199,7 +199,7 @@ void main() {
 
     await tester.tap(find.text('Run'));
     await tester.pumpAndSettle();
-    expect(find.text('Run this in the terminal?'), findsOneWidget);
+    expect(find.text('Run in the terminal?'), findsOneWidget);
     expect(executed, isEmpty);
 
     // Cancel must not run the command

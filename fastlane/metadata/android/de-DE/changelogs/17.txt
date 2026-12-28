@@ -1,0 +1,3 @@
+- HyprLink gibt es jetzt auf Deutsch. Die App folgt der Sprache deines Handys oder der Sprache, die du in den Android-Einstellungen für sie wählst (ab Android 13)
+- Alle englischen Texte sind überarbeitet und klarer formuliert
+- Meldungen vom PC erscheinen in der Sprache deines Handys. Dafür brauchst du HyprLink 3.2.0 am PC

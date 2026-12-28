@@ -142,6 +142,21 @@ class Native {
     } catch (_) {}
   }
 
+  /// Whether this Android has its own page for the language of one app (since 13).
+  static Future<bool> hasLanguageSettings() async {
+    try {
+      return await files.invokeMethod<bool>('hasLanguageSettings') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> openLanguageSettings() async {
+    try {
+      await files.invokeMethod<bool>('openLanguageSettings');
+    } catch (_) {}
+  }
+
   static Future<void> openNotificationSettings() async {
     try {
       await files.invokeMethod<void>('openNotificationSettings');

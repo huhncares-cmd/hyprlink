@@ -34,6 +34,7 @@ internal object ReleaseRules {
     private const val MAX_APK_BYTES = 300L * 1024 * 1024
     private val TAG = Regex("^v(\\d{1,4}\\.\\d{1,4}\\.\\d{1,4})$")
     private val SHA256 = Regex("^sha256:([0-9a-f]{64})$")
+    private const val GERMAN = "### Deutsch\n"
 
     /** Android's own installers: the user opened an APK by hand. */
     private val BY_HAND = setOf(
@@ -48,7 +49,7 @@ internal object ReleaseRules {
      * Only a stable release with exactly the APK the release workflow uploads, from this repository
      * and with a checksum. Anything else is null.
      */
-    fun parse(json: JSONObject): Release? {
+    fun parse(json: JSONObject, language: String = "en"): Release? {
         if (json.optBoolean("draft") || json.optBoolean("prerelease")) return null
         val tag = json.optString("tag_name")
         val version = TAG.matchEntire(tag)?.groupValues?.get(1) ?: return null
@@ -60,12 +61,15 @@ internal object ReleaseRules {
         val size = apk.optLong("size")
         val sha256 = SHA256.matchEntire(apk.optString("digest"))?.groupValues?.get(1) ?: return null
         if (apk.optString("browser_download_url") != url || size !in 1..MAX_APK_BYTES) return null
-        return Release(version, notes(json.optString("body")), url, size, sha256)
+        return Release(version, notes(json.optString("body"), language), url, size, sha256)
     }
 
-    /** The changelog without the title and the checksums the release workflow puts around it. */
-    fun notes(body: String): String = body.replace("\r", "")
-        .substringBefore("### Verification")
+    /**
+     * The changelog without the title and the checksums the release workflow puts around it. The
+     * German one stands behind the checksums, where apps before 3.2.0 do not look.
+     */
+    fun notes(body: String, language: String = "en"): String = body.replace("\r", "")
+        .let { if (language == "de" && GERMAN in it) it.substringAfter(GERMAN) else it.substringBefore("### Verification") }
         .lines()
         .filterNot { it.startsWith("## ") }
         .joinToString("\n")
@@ -202,7 +206,7 @@ class AppUpdater(private val activity: Activity, private val channel: MethodChan
         val pm = activity.packageManager
         pm.getApplicationLabel(pm.getApplicationInfo(packageName.orEmpty(), 0)).toString()
     } catch (_: PackageManager.NameNotFoundException) {
-        "your app store"
+        activity.getString(R.string.app_store)
     }
 
     /** Android refuses an update with another signature, so a self-built app cannot use the releases. */
@@ -215,10 +219,10 @@ class AppUpdater(private val activity: Activity, private val channel: MethodChan
 
     private fun check(): Map<String, Any> {
         val body = open("https://api.github.com/repos/${ReleaseRules.REPO}/releases/latest", "application/vnd.github+json") { conn ->
-            FileStorageHelper.readBounded(conn.inputStream, 1024 * 1024) ?: throw UpdateException("GitHub sent an answer this app does not understand")
+            FileStorageHelper.readBounded(conn.inputStream, 1024 * 1024) ?: throw UpdateException(R.string.update_bad_answer)
         }
-        val found = runCatching { ReleaseRules.parse(JSONObject(String(body, Charsets.UTF_8))) }.getOrNull()
-            ?: throw UpdateException("The newest release has no APK this app can use")
+        val found = runCatching { ReleaseRules.parse(JSONObject(String(body, Charsets.UTF_8)), activity.getString(R.string.language)) }.getOrNull()
+            ?: throw UpdateException(R.string.update_no_apk)
         release = found
         prefs.edit().putLong(KEY_CHECKED_AT, System.currentTimeMillis()).apply()
         return mapOf(
@@ -234,7 +238,7 @@ class AppUpdater(private val activity: Activity, private val channel: MethodChan
             ask()
             return
         }
-        val wanted = release ?: return emit("error", "message" to "Check for updates first")
+        val wanted = release ?: return emit("error", "message" to activity.getString(R.string.update_check_first))
         if (busy) return
         // Asked before the download, so a finished one is not lost if the user says no.
         if (!activity.packageManager.canRequestPackageInstalls() && openPermissionPage()) {
@@ -269,7 +273,7 @@ class AppUpdater(private val activity: Activity, private val channel: MethodChan
         val id = try {
             installer.createSession(params)
         } catch (_: IOException) {
-            throw UpdateException("There is not enough space on the phone")
+            throw UpdateException(R.string.update_no_space)
         }
         sessionId = id
         try {
@@ -283,7 +287,7 @@ class AppUpdater(private val activity: Activity, private val channel: MethodChan
                     session.abandon()
                     return
                 }
-                if (sha256 != wanted.sha256) throw UpdateException("The download is damaged, please try again")
+                if (sha256 != wanted.sha256) throw UpdateException(R.string.update_damaged)
                 session.commit(resultSender(id))
             }
         } catch (e: Exception) {
@@ -309,9 +313,9 @@ class AppUpdater(private val activity: Activity, private val channel: MethodChan
             conn.setRequestProperty("User-Agent", "HyprLink") // The default one names phone model and Android build.
             when (val code = conn.responseCode) {
                 200 -> return read(conn)
-                403, 429 -> throw UpdateException("GitHub gets too many requests right now, try again later")
-                404 -> throw UpdateException("GitHub has no release")
-                else -> throw UpdateException("GitHub answers with error $code")
+                403, 429 -> throw UpdateException(R.string.update_busy)
+                404 -> throw UpdateException(R.string.update_no_release)
+                else -> throw UpdateException(R.string.update_http, code)
             }
         } finally {
             conn.disconnect()
@@ -319,9 +323,9 @@ class AppUpdater(private val activity: Activity, private val channel: MethodChan
     }
 
     private fun message(e: Throwable): String = when (e) {
-        is UpdateException -> e.message.orEmpty()
-        is IOException -> "The connection to GitHub failed"
-        else -> "The update failed: ${e.message ?: e.javaClass.simpleName}"
+        is UpdateException -> activity.getString(e.text, *e.values)
+        is IOException -> activity.getString(R.string.update_offline)
+        else -> activity.getString(R.string.update_failed, e.message ?: e.javaClass.simpleName)
     }
 
     private fun onResult(intent: Intent) {
@@ -343,9 +347,9 @@ class AppUpdater(private val activity: Activity, private val channel: MethodChan
             PackageInstaller.STATUS_SUCCESS -> Unit // Android ends this process and installs the new version.
             PackageInstaller.STATUS_FAILURE_ABORTED -> emit("cancelled")
             PackageInstaller.STATUS_FAILURE_CONFLICT, PackageInstaller.STATUS_FAILURE_INCOMPATIBLE ->
-                emit("error", "message" to "Android refuses this update, it does not fit the installed app")
-            PackageInstaller.STATUS_FAILURE_STORAGE -> emit("error", "message" to "There is not enough space on the phone")
-            else -> emit("error", "message" to "Android could not install the update")
+                emit("error", "message" to activity.getString(R.string.update_refused))
+            PackageInstaller.STATUS_FAILURE_STORAGE -> emit("error", "message" to activity.getString(R.string.update_no_space))
+            else -> emit("error", "message" to activity.getString(R.string.update_not_installed))
         }
     }
 
@@ -382,7 +386,7 @@ class AppUpdater(private val activity: Activity, private val channel: MethodChan
         if (!closed) channel.invokeMethod("progress", mapOf("phase" to phase, *extra))
     }
 
-    private class UpdateException(message: String) : Exception(message)
+    private class UpdateException(val text: Int, vararg val values: Any) : Exception()
 
     companion object {
         const val CHANNEL = "dev.matjeschk.hyprlink/update"

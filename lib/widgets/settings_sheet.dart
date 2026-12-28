@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/l10n.dart';
 import '../services/app_state.dart';
 import '../services/app_update.dart';
 import '../services/desktop_media.dart';
@@ -29,6 +30,7 @@ class _SettingsSheetState extends State<SettingsSheet> with WidgetsBindingObserv
   bool _alwaysRun = false;
   bool _notifPerm = false;
   bool _notifEnabled = false;
+  bool _hasLanguages = false;
   bool _allowScreenshots = Native.allowScreenshots;
 
   @override
@@ -52,6 +54,8 @@ class _SettingsSheetState extends State<SettingsSheet> with WidgetsBindingObserv
   }
 
   Future<void> _load() async {
+    final languages = await Native.hasLanguageSettings();
+    if (mounted) setState(() => _hasLanguages = languages);
     if (widget.state == null) return;
     final background = await DesktopMediaNotification.isEnabled();
     final alwaysRun = await DesktopMediaNotification.isAlwaysRun();
@@ -69,10 +73,13 @@ class _SettingsSheetState extends State<SettingsSheet> with WidgetsBindingObserv
     if (on && _update.store.isNotEmpty) {
       final yes = await confirm(
         context,
-        title: 'Get updates from GitHub?',
-        text: 'HyprLink came from ${_update.store}. Updates from GitHub skip the checks ${_update.store} makes before it offers a version.\n\n'
-            'Both have the same signature, so ${_update.store} can still update the app later.',
-        action: 'Turn on',
+        title: tr('Get updates from GitHub?'),
+        text: tr(
+          'HyprLink was installed from {store}. Updates from GitHub skip the checks that {store} makes before it offers a version.\n\n'
+          'Both have the same signature, so {store} can still update the app later.',
+          {'store': _update.store},
+        ),
+        action: tr('Turn on'),
       );
       if (!yes) return;
     }
@@ -87,15 +94,15 @@ class _SettingsSheetState extends State<SettingsSheet> with WidgetsBindingObserv
   @override
   Widget build(BuildContext context) {
     final s = widget.state;
-    return SheetBody(title: 'Settings', children: [
+    return SheetBody(title: tr('Settings'), children: [
       if (s != null) ListenableBuilder(listenable: s, builder: (context, _) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [..._control(s), ..._sync(s)])),
       ListenableBuilder(listenable: _update, builder: (context, _) => _update.known ? _updates() : const SizedBox.shrink()),
-      const Heading('Privacy'),
+      Heading(tr('Privacy')),
       Group([
         ToggleRow(
-          'Allow screenshots',
+          tr('Allow screenshots'),
           key: const Key('settings-allow-screenshots'),
-          sub: _allowScreenshots ? 'Also of private pages like the terminal' : 'Private pages like the terminal cannot be captured',
+          sub: _allowScreenshots ? tr('Also on private pages like the terminal') : tr('Blocked on private pages like the terminal'),
           icon: Icons.screenshot_rounded,
           value: _allowScreenshots,
           onChanged: (v) {
@@ -105,38 +112,41 @@ class _SettingsSheetState extends State<SettingsSheet> with WidgetsBindingObserv
         ),
       ]),
       const Gap(16),
-      Group([GroupRow('About HyprLink', sub: 'Version and licences', icon: Icons.info_rounded, chevron: true, onTap: () => AboutSheet.show(context, api: widget.api))]),
+      Group([
+        if (_hasLanguages) GroupRow(tr('Language'), key: const Key('settings-language'), sub: tr('English'), icon: Icons.language_rounded, chevron: true, onTap: Native.openLanguageSettings),
+        GroupRow(tr('About HyprLink'), sub: tr('Version and licences'), icon: Icons.info_rounded, chevron: true, onTap: () => AboutSheet.show(context, api: widget.api)),
+      ]),
     ]);
   }
 
   List<Widget> _control(AppState s) => [
         if (s.moduleEnabled('trackpad')) ...[
-          const Heading('Pointer speed'),
+          Heading(tr('Pointer speed')),
           LevelSlider(
             icon: Icons.speed_rounded,
-            name: 'Pointer speed',
+            name: tr('Pointer speed'),
             value: s.pointerSpeed,
             min: AppState.minPointerSpeed,
             max: AppState.maxPointerSpeed,
-            text: (v) => '${v.toStringAsFixed(1)}x',
+            text: (v) => '${decimal(v, 1)}x',
             onChanged: s.setPointerSpeed,
             onChangeEnd: (v) => s.setPointerSpeed(v, save: true),
           ),
-          const Hint('On the trackpad: tap to click, hold to right-click, use two fingers to scroll.'),
+          Hint(tr('On the trackpad, tap to click, hold to right-click and scroll with two fingers.')),
         ],
         if (s.moduleEnabled('keyboard')) ...[
-          const Heading('Keyboard'),
-          Group([ToggleRow('Press Enter after typing', sub: 'Text you send to the PC is submitted right away', icon: Icons.keyboard_return_rounded, value: s.sendEnter, onChanged: s.setSendEnter)]),
+          Heading(tr('Keyboard')),
+          Group([ToggleRow(tr('Press Enter after sending'), sub: tr('Submits your text on the PC right away'), icon: Icons.keyboard_return_rounded, value: s.sendEnter, onChanged: s.setSendEnter)]),
         ],
       ];
 
   List<Widget> _sync(AppState s) => [
-        const Heading('Connection'),
+        Heading(tr('Connection')),
         Group([
           ToggleRow(
-            'Stay connected',
+            tr('Stay connected'),
             key: const Key('settings-background'),
-            sub: 'With the app closed, you still get the music controls and what you copy on the PC',
+            sub: tr('Keeps media controls and the shared clipboard working when the app is closed'),
             icon: Icons.sync_rounded,
             value: _background,
             onChanged: (v) {
@@ -147,9 +157,9 @@ class _SettingsSheetState extends State<SettingsSheet> with WidgetsBindingObserv
           // Notifications go to the PC by the same rule, also without the service.
           if (_background || (_notifPerm && _notifEnabled))
             ToggleRow(
-              'Always run',
+              tr('Always run'),
               key: const Key('settings-always'),
-              sub: _alwaysRun ? 'Also outside of Wi-Fi, uses more battery' : 'Only runs in Wi-Fi, saves battery',
+              sub: _alwaysRun ? tr('Also on mobile data. Uses more battery.') : tr('Only on Wi-Fi. Saves battery.'),
               icon: Icons.all_inclusive_rounded,
               value: _alwaysRun,
               onChanged: (v) {
@@ -159,22 +169,22 @@ class _SettingsSheetState extends State<SettingsSheet> with WidgetsBindingObserv
             ),
         ]),
         if (s.moduleEnabled('clipboard')) ...[
-          const Heading('Copy and paste between phone and PC'),
+          Heading(tr('Shared clipboard')),
           Group([
-            ToggleRow('Text', key: const Key('settings-copy-text'), sub: 'Copy on the PC, paste here. The other way, copy here and open HyprLink.', icon: Icons.content_paste_rounded, value: s.autoClipboardSync, onChanged: s.setAutoClipboardSync),
-            ToggleRow('Pictures and files', key: const Key('settings-copy-files'), sub: 'For example, copy a photo on the PC and paste it into a chat', icon: Icons.image_rounded, value: s.autoClipboardMediaSync, onChanged: s.setAutoClipboardMediaSync),
+            ToggleRow(tr('Text'), key: const Key('settings-copy-text'), sub: tr('Copy on the PC, paste here. For the other direction, open HyprLink after copying.'), icon: Icons.content_paste_rounded, value: s.autoClipboardSync, onChanged: s.setAutoClipboardSync),
+            ToggleRow(tr('Images and files'), key: const Key('settings-copy-files'), sub: tr('For example, copy a photo on the PC and paste it into a chat'), icon: Icons.image_rounded, value: s.autoClipboardMediaSync, onChanged: s.setAutoClipboardMediaSync),
           ]),
         ],
         if (s.moduleEnabled('notifications')) ...[
-          const Heading('Phone notifications'),
+          Heading(tr('Phone notifications')),
           Group([
             if (_notifPerm)
-              ToggleRow('Show them on the PC', sub: 'Read and answer messages there. Includes sign-in codes.', icon: Icons.notifications_rounded, value: _notifEnabled, onChanged: (v) {
+              ToggleRow(tr('Show on the PC'), sub: tr('Read and reply to messages there. Includes sign-in codes.'), icon: Icons.notifications_rounded, value: _notifEnabled, onChanged: (v) {
                 setState(() => _notifEnabled = v);
                 Native.setNotificationMirror(v);
               })
             else
-              const GroupRow('Show them on the PC', sub: 'Tap here and allow it in the Android settings', subLines: 2, icon: Icons.notifications_rounded, chevron: true, onTap: Native.openNotificationSettings),
+              GroupRow(tr('Show on the PC'), sub: tr('Tap to allow access in the Android settings'), subLines: 2, icon: Icons.notifications_rounded, chevron: true, onTap: Native.openNotificationSettings),
           ]),
         ],
       ];
@@ -183,44 +193,44 @@ class _SettingsSheetState extends State<SettingsSheet> with WidgetsBindingObserv
     final u = _update;
     final busy = u.step == UpdateStep.checking || u.step == UpdateStep.downloading;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      const Heading('Updates'),
+      Heading(tr('Updates')),
       Group([
         if (!u.official)
-          const GroupRow('Get updates in the app', sub: 'Only works in the official app. Somebody built this one themselves.', subLines: 3, icon: Icons.system_update_rounded)
+          GroupRow(tr('In-app updates'), sub: tr('Only available in the official app'), subLines: 3, icon: Icons.system_update_rounded)
         else ...[
           ToggleRow(
-            'Get updates in the app',
+            tr('In-app updates'),
             key: const Key('settings-updates'),
             sub: u.enabled
-                ? 'Downloaded from GitHub, where HyprLink is made'
+                ? tr('Downloads new versions from GitHub')
                 : u.store.isEmpty
-                    ? 'Off, you install new versions yourself'
-                    : 'Off, updates come from ${u.store}',
+                    ? tr('Off. Install updates manually.')
+                    : tr('Off. Updates come from {store}.', {'store': u.store}),
             icon: Icons.system_update_rounded,
             value: u.enabled,
             onChanged: _setUpdates,
           ),
           if (u.enabled) ...[
             ToggleRow(
-              'Check automatically',
+              tr('Check automatically'),
               key: const Key('settings-updates-auto'),
-              sub: u.auto ? 'Once a day, when you open the app' : 'Off, only when you tap the row below',
+              sub: u.auto ? tr('Once a day when you open the app') : tr('Off. Check manually below.'),
               icon: Icons.event_repeat_rounded,
               value: u.auto,
               onChanged: u.setAuto,
             ),
             GroupRow(
               u.found != null
-                  ? 'Version ${u.found!.version} is out'
+                  ? tr('Version {version} is available', {'version': u.found!.version})
                   : u.step == UpdateStep.checking
-                      ? 'Asking GitHub'
-                      : 'Check for updates',
+                      ? tr('Checking for updates…')
+                      : tr('Check for updates'),
               sub: u.step == UpdateStep.downloading
-                  ? '${u.percent} % loaded'
+                  ? tr('{percent} downloaded', {'percent': percent(u.percent)})
                   : u.found != null
-                      ? 'See what is new and install it'
+                      ? tr("See what's new and install it")
                       : u.upToDate
-                          ? 'You have the newest version'
+                          ? tr('HyprLink is up to date')
                           : null,
               icon: Icons.refresh_rounded,
               chevron: u.found != null,

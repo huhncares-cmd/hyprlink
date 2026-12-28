@@ -184,7 +184,7 @@ object FileStorageHelper {
                     setDataAndType(uri, "*/*")
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
-                ctx.startActivity(Intent.createChooser(fallback, "Open with").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                ctx.startActivity(Intent.createChooser(fallback, ctx.getString(R.string.open_with)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
             true
         } catch (_: Exception) {

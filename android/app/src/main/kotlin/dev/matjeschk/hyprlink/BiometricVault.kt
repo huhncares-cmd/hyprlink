@@ -165,7 +165,7 @@ class BiometricVault(private val activity: Activity) : MethodChannel.MethodCallH
     /** Generates independent Device Key and Biometric Vault Key; returns both SPKI public keys + HW levels. */
     private fun createKeyPairSet(result: MethodChannel.Result) {
         if (!isAvailable()) {
-            return result.error("UNAVAILABLE", "Please set up a screen lock or fingerprint on your phone.", null)
+            return result.error("UNAVAILABLE", activity.getString(R.string.vault_needs_lock), null)
         }
         try {
             clear()
@@ -219,8 +219,8 @@ class BiometricVault(private val activity: Activity) : MethodChannel.MethodCallH
             }
         }
         val prompt = BiometricPrompt.Builder(activity)
-            .setTitle("Unlock your PC")
-            .setSubtitle("Opens what HyprLink keeps locked")
+            .setTitle(activity.getString(R.string.vault_title))
+            .setSubtitle(activity.getString(R.string.vault_subtitle))
             .setAllowedAuthenticators(AUTHENTICATORS)
             .build()
         prompt.authenticate(

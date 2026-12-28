@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../l10n/l10n.dart';
 import '../services/app_state.dart';
 import '../services/app_update.dart';
 import '../services/desktop_media.dart';
@@ -52,7 +53,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       if (mounted) toast(context, m);
     });
     _savedFiles = _state.savedFiles.listen((f) {
-      if (mounted) toast(context, 'Saved: ${f.savedPath ?? f.name}', action: 'Open', onAction: () => Native.openFileOnPhone(f.name, f.bytes));
+      if (mounted) toast(context, tr('Saved: {path}', {'path': f.savedPath ?? f.name}), action: tr('Open'), onAction: () => Native.openFileOnPhone(f.name, f.bytes));
     });
     _syncMediaService(widget.api.baseUrl, widget.api.session.allKnownUrls);
     Native.files.setMethodCallHandler((call) async {
@@ -79,7 +80,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Future<void> _lookForUpdate() async {
     final info = await AppUpdate.instance.autoCheck();
-    if (info != null && mounted) toast(context, 'HyprLink ${info.version} is out', action: 'Show', onAction: () => UpdateSheet.show(context));
+    if (info != null && mounted) toast(context, tr('HyprLink {version} is available', {'version': info.version}), action: tr('View'), onAction: () => UpdateSheet.show(context));
   }
 
   void _syncMediaService(String baseUrl, List<String> knownUrls) {
@@ -149,7 +150,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   void _runInShell(String command) {
     if (!_state.showPcTab || !_state.moduleEnabled('terminal')) {
-      toast(context, 'The terminal is switched off on the PC');
+      toast(context, tr('The terminal is turned off on the PC'));
       return;
     }
     var pcIdx = 0;
@@ -196,7 +197,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             body: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Expanded(
                 child: names.isEmpty
-                    ? _message('HyprLink', title: 'Nothing to show', text: 'Every part is switched off. Turn on what you need in HyprLink on the PC, under Settings.')
+                    ? _message('HyprLink', title: tr('No features enabled'), text: tr('All features are turned off. Turn on what you need in the HyprLink settings on your PC.'))
                     : Stack(children: [
                         Offstage(
                           offstage: away,
@@ -228,10 +229,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     items: [
                       for (final name in names)
                         switch (name) {
-                          'Control' => (Icons.touch_app_outlined, Icons.touch_app_rounded, name),
-                          'Files' => (Icons.folder_outlined, Icons.folder_rounded, name),
-                          'PC' => (Icons.desktop_windows_outlined, Icons.desktop_windows_rounded, name),
-                          _ => (Icons.chat_bubble_outline_rounded, Icons.chat_bubble_rounded, name),
+                          'Control' => (Icons.touch_app_outlined, Icons.touch_app_rounded, tr(name)),
+                          'Files' => (Icons.folder_outlined, Icons.folder_rounded, tr(name)),
+                          'PC' => (Icons.desktop_windows_outlined, Icons.desktop_windows_rounded, tr(name)),
+                          _ => (Icons.chat_bubble_outline_rounded, Icons.chat_bubble_rounded, tr(name)),
                         },
                     ],
                   ),
@@ -245,21 +246,21 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   static Widget _column(Widget page) => Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 720), child: page));
 
   Widget _awayPage(String page) {
-    final host = widget.api.hostname.isEmpty ? 'Your PC' : widget.api.hostname;
+    final host = widget.api.hostname.isEmpty ? tr('Your PC') : widget.api.hostname;
     final other = _state.connectionDetail == AppState.otherDevice;
     return _message(
       page,
-      title: '$host does not answer',
+      title: tr("{host} isn't responding", {'host': host}),
       text: other
-          ? 'Another device now has its old address. The phone keeps looking for $host.'
-          : 'Is the PC awake and in the same network? The phone keeps trying.',
+          ? tr('Another device is now using its old address. Still looking for {host}.', {'host': host})
+          : tr('Make sure the PC is awake and on the same network. HyprLink keeps trying to connect.'),
       children: [
         Row(children: [
           Expanded(
-            child: Pill.main(_state.isOffline ? 'Try now' : 'Searching', height: 54, size: 16, busy: !_state.isOffline, onTap: _state.isOffline ? () => _state.reconnect(deepScan: true, userInitiated: true) : null),
+            child: Pill.main(_state.isOffline ? tr('Try again') : tr('Searching…'), height: 54, size: 16, busy: !_state.isOffline, onTap: _state.isOffline ? () => _state.reconnect(deepScan: true, userInitiated: true) : null),
           ),
           const Gap(8),
-          Expanded(child: Pill('Choose PC', height: 54, size: 16, onTap: _openPc)),
+          Expanded(child: Pill(tr('Choose PC'), height: 54, size: 16, onTap: _openPc)),
         ]),
       ],
     );
@@ -267,7 +268,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Widget _message(String page, {required String title, required String text, List<Widget> children = const []}) =>
       Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        PageTop(page, trailing: topActions(_state)),
+        PageTop(tr(page), trailing: topActions(_state)),
         Expanded(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 14),

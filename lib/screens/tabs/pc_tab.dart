@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../l10n/l10n.dart';
 import '../../services/app_state.dart';
 import '../../theme/hypr_theme.dart';
 import '../../widgets/pc_pill.dart';
@@ -124,7 +125,7 @@ class PcTabState extends State<PcTab> {
   Future<void> run(String command) async {
     final c = command.trim();
     if (c.isEmpty) return;
-    if (s.moduleVaultLocked('terminal')) return toast(context, 'Unlock the terminal first');
+    if (s.moduleVaultLocked('terminal')) return toast(context, tr('Unlock the terminal first'));
     openPage(PcPage.terminal);
     await s.terminal.runCommand(c);
   }
@@ -161,7 +162,7 @@ class PcTabState extends State<PcTab> {
   Future<void> _windowAction(String action, {String? address, int? workspace, int? pid}) async {
     final res = await s.api.windowAction(action, address: address, workspace: workspace, pid: pid);
     if (!mounted) return;
-    if (res['ok'] != true) return toast(context, (res['error'] ?? 'That did not work').toString());
+    if (res['ok'] != true) return toast(context, (res['error'] ?? tr('Something went wrong')).toString());
     setState(() {
       _windows = _list(res['windows']);
       _procs = _list(res['processes']);
@@ -175,7 +176,7 @@ class PcTabState extends State<PcTab> {
       ok = (await s.api.desktopAction(action))['ok'] == true;
     } catch (_) {}
     if (!mounted) return;
-    if (!ok) return toast(context, 'That did not work');
+    if (!ok) return toast(context, tr('Something went wrong'));
     if (action == 'toggle_theme') await s.refresh();
   }
 
@@ -204,28 +205,28 @@ class PcTabState extends State<PcTab> {
   }
 
   static const _names = {
-    'terminal': 'terminal',
-    'quick_actions': 'quick actions',
-    'screen': 'screen',
-    'windows': 'windows',
-    'scrcpy': 'phone screen',
-    'notifications': 'notifications',
+    'terminal': 'Terminal',
+    'quick_actions': 'Quick actions',
+    'screen': 'Screen',
+    'windows': 'Windows',
+    'scrcpy': 'Phone screen',
+    'notifications': 'Notifications',
   };
 
   Widget _overview() {
-    final locked = [for (final m in _names.entries) if (s.moduleVaultLocked(m.key)) m.value];
+    final locked = [for (final m in _names.entries) if (s.moduleVaultLocked(m.key)) tr(m.value)];
     final sound = _usable('media');
     final rows = [
-      if (_usable('terminal')) GroupRow('Terminal', sub: s.terminal.connected ? 'Still open' : 'Type commands on the PC', icon: Icons.terminal_rounded, chevron: true, onTap: () => openPage(PcPage.terminal)),
+      if (_usable('terminal')) GroupRow('Terminal', sub: s.terminal.connected ? tr('Session running') : tr('Run commands on the PC'), icon: Icons.terminal_rounded, chevron: true, onTap: () => openPage(PcPage.terminal)),
       if (_usable('windows')) ...[
-        GroupRow('Windows', sub: _windows.length == 1 ? '1 open window' : '${_windows.length} open windows', icon: Icons.web_asset_rounded, chevron: true, onTap: () => openPage(PcPage.windows)),
-        GroupRow('System', sub: _systemLine(), icon: Icons.memory_rounded, chevron: true, onTap: () => openPage(PcPage.system)),
+        GroupRow(tr('Windows'), sub: _windows.length == 1 ? tr('1 window open') : tr('{n} windows open', {'n': _windows.length}), icon: Icons.web_asset_rounded, chevron: true, onTap: () => openPage(PcPage.windows)),
+        GroupRow(tr('System'), sub: _systemLine(), icon: Icons.memory_rounded, chevron: true, onTap: () => openPage(PcPage.system)),
       ],
       if (_usable('scrcpy'))
-        GroupRow('Show this phone on the PC', sub: 'See and use it in a window there', icon: Icons.screen_share_rounded, onTap: () async {
+        GroupRow(tr('Mirror this phone to the PC'), sub: tr('View and control it in a window'), icon: Icons.screen_share_rounded, onTap: () async {
           tick();
           final res = await s.api.launchPhoneScrcpy();
-          if (mounted) toast(context, (res['action_message'] ?? res['error'] ?? 'Opens on the PC').toString());
+          if (mounted) toast(context, (res['action_message'] ?? res['error'] ?? tr('Opening on the PC…')).toString());
         }),
     ];
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -240,14 +241,14 @@ class PcTabState extends State<PcTab> {
             if (_usable('screen')) ...[_picture(), const Gap(16)],
             if (_usable('quick_actions')) ...[
               Circles([
-                CircleAction('Lock', Icons.lock_rounded, () => _desktopAction('lock_screen')),
-                CircleAction('Screen on', Icons.monitor_rounded, () => _desktopAction('monitors_on')),
-                CircleAction('Screen off', Icons.bedtime_rounded, () => _desktopAction('monitors_off')),
-                if (s.hasThemeToggle) CircleAction('Theme', Icons.contrast_rounded, () => _desktopAction('toggle_theme')),
-                CircleAction('Fullscreen', Icons.fullscreen_rounded, () => _desktopAction('fullscreen')),
-                CircleAction('Float', Icons.picture_in_picture_alt_rounded, () => _desktopAction('toggle_floating')),
-                CircleAction('Close', Icons.close_rounded, () => _desktopAction('close_window')),
-                if (sound) CircleAction(s.media['muted'] == true ? 'Unmute' : 'Mute', s.media['muted'] == true ? Icons.volume_up_rounded : Icons.volume_off_rounded, _toggleMute),
+                CircleAction(tr('Lock'), Icons.lock_rounded, () => _desktopAction('lock_screen')),
+                CircleAction(tr('Screen on'), Icons.monitor_rounded, () => _desktopAction('monitors_on')),
+                CircleAction(tr('Screen off'), Icons.bedtime_rounded, () => _desktopAction('monitors_off')),
+                if (s.hasThemeToggle) CircleAction(tr('Theme'), Icons.contrast_rounded, () => _desktopAction('toggle_theme')),
+                CircleAction(tr('Fullscreen'), Icons.fullscreen_rounded, () => _desktopAction('fullscreen')),
+                CircleAction(tr('Float'), Icons.picture_in_picture_alt_rounded, () => _desktopAction('toggle_floating')),
+                CircleAction(tr('Close'), Icons.close_rounded, () => _desktopAction('close_window')),
+                if (sound) CircleAction(s.media['muted'] == true ? tr('Unmute') : tr('Mute'), s.media['muted'] == true ? Icons.volume_up_rounded : Icons.volume_off_rounded, _toggleMute),
               ], size: 54),
               const Gap(16),
             ],
@@ -256,7 +257,7 @@ class PcTabState extends State<PcTab> {
               if (rows.isNotEmpty) const Gap(12),
               VaultGate(
                 state: s,
-                purpose: s.strictLocked ? 'Everything on this PC needs your fingerprint.' : 'Your PC asks for your fingerprint first: ${locked.join(', ')}.',
+                purpose: s.strictLocked ? tr('Unlock with your fingerprint to use this PC.') : tr('Your fingerprint is needed for: {name}.', {'name': locked.join(', ')}),
                 child: const SizedBox.shrink(),
               ),
             ],
@@ -270,14 +271,14 @@ class PcTabState extends State<PcTab> {
   String _value(String key) {
     final raw = (_system[key] ?? '').toString();
     final mb = RegExp(r'^(\d+) / (\d+) MB').firstMatch(raw);
-    if (mb != null) return '${(int.parse(mb[1]!) / 1024).toStringAsFixed(1)} of ${(int.parse(mb[2]!) / 1024).toStringAsFixed(1)} GB';
+    if (mb != null) return tr('{used} of {total} GB', {'used': decimal(int.parse(mb[1]!) / 1024, 1), 'total': decimal(int.parse(mb[2]!) / 1024, 1)});
     final gb = RegExp(r'^(\d+)G / (\d+)G').firstMatch(raw);
-    return gb != null ? '${gb[1]} of ${gb[2]} GB' : raw;
+    return gb != null ? tr('{used} of {total} GB', {'used': gb[1], 'total': gb[2]}) : raw;
   }
 
   String _systemLine() {
     final memory = _value('memory'), up = _value('uptime').split(' ').first;
-    return [if (memory.isNotEmpty) '$memory memory', if (up.isNotEmpty) 'up ${up.replaceFirst('h', ' h')}'].join(', ');
+    return [if (memory.isNotEmpty) '$memory RAM', if (up.isNotEmpty) tr('up {time}', {'time': up.replaceFirst('h', ' h')})].join(', ');
   }
 
   Widget _picture() {
@@ -300,7 +301,7 @@ class PcTabState extends State<PcTab> {
                   )
                 : Builder(
                     builder: (box) => Semantics(
-                      label: 'Screen of the PC',
+                      label: tr('PC screen'),
                       image: true,
                       child: GestureDetector(
                         // Only the live view passes taps on; a still picture just loads again.
@@ -314,16 +315,16 @@ class PcTabState extends State<PcTab> {
           Positioned(
             left: 12,
             bottom: 12,
-            child: Pill.main(_live ? 'Stop' : 'Live view', icon: _live ? Icons.stop_rounded : Icons.play_arrow_rounded, height: 44, onTap: () => _toggleLive(!_live)),
+            child: Pill.main(_live ? tr('Stop') : tr('Live view'), icon: _live ? Icons.stop_rounded : Icons.play_arrow_rounded, height: 44, onTap: () => _toggleLive(!_live)),
           ),
-          Positioned(right: 12, bottom: 12, child: RoundButton(Icons.fullscreen_rounded, tip: 'Fullscreen', size: 44, bg: c.surface, fg: c.onSurface, onTap: _openFullscreen)),
+          Positioned(right: 12, bottom: 12, child: RoundButton(Icons.fullscreen_rounded, tip: tr('Fullscreen'), size: 44, bg: c.surface, fg: c.onSurface, onTap: _openFullscreen)),
         ]),
       ),
     );
   }
 
   Widget _subPage(String title, List<Widget> children) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        PageTop(title, onBack: () => openPage(PcPage.overview), trailing: [IconAction(Icons.refresh_rounded, tip: 'Refresh', onTap: refresh)]),
+        PageTop(title, onBack: () => openPage(PcPage.overview), trailing: [IconAction(Icons.refresh_rounded, tip: tr('Refresh'), onTap: refresh)]),
         Expanded(
           child: RefreshIndicator(
             onRefresh: refresh,
@@ -334,8 +335,8 @@ class PcTabState extends State<PcTab> {
 
   Widget _windowsPage() {
     final c = context.c;
-    return _subPage('Windows', [
-      if (_windows.isEmpty) const Group([GroupRow('No window is open', icon: Icons.web_asset_off_rounded)]),
+    return _subPage(tr('Windows'), [
+      if (_windows.isEmpty) Group([GroupRow(tr('No open windows'), icon: Icons.web_asset_off_rounded)]),
       if (_windows.isNotEmpty)
         Group([
           for (final w in _windows)
@@ -343,7 +344,7 @@ class PcTabState extends State<PcTab> {
               (w['title'] ?? '').toString(),
               sub: (w['class'] ?? '').toString(),
               leading: Semantics(
-                label: 'Workspace ${w['workspace']}',
+                label: tr('Workspace {n}', {'n': w['workspace']}),
                 excludeSemantics: true,
                 child: Container(
                   width: 36,
@@ -354,18 +355,18 @@ class PcTabState extends State<PcTab> {
                 ),
               ),
               onTap: () => _windowAction('focus', address: w['address'].toString()),
-              trailing: IconAction(Icons.more_horiz_rounded, tip: 'More', onTap: () => _windowMenu(w)),
+              trailing: IconAction(Icons.more_horiz_rounded, tip: tr('More options'), onTap: () => _windowMenu(w)),
             ),
         ]),
-      if (_windows.isNotEmpty) const Hint('Tap a window to bring it to the front.'),
+      if (_windows.isNotEmpty) Hint(tr('Tap a window to switch to it.')),
       if (_procs.isNotEmpty) ...[
-        const Heading('Busiest programs'),
+        Heading(tr('Most active programs')),
         Group([
           for (final p in _procs.take(8))
             GroupRow(
               (p['name'] ?? '').toString(),
-              sub: '${p['cpu']}% processor, ${formatBytes(((p['rss_mb'] as num?) ?? 0) * 1024 * 1024)} memory',
-              trailing: IconAction(Icons.stop_circle_rounded, tip: s.vaultOpen ? 'Stop' : 'Unlock first', onTap: s.vaultOpen ? () => _stop(p) : null),
+              sub: '${percent(p['cpu'])} CPU, ${formatBytes(((p['rss_mb'] as num?) ?? 0) * 1024 * 1024)} RAM',
+              trailing: IconAction(Icons.stop_circle_rounded, tip: s.vaultOpen ? tr('Quit') : tr('Unlock first'), onTap: s.vaultOpen ? () => _stop(p) : null),
             ),
         ]),
       ],
@@ -373,7 +374,7 @@ class PcTabState extends State<PcTab> {
   }
 
   Future<void> _stop(Map<String, dynamic> p) async {
-    if (await confirm(context, title: 'Stop ${p['name']}?', text: 'Unsaved work in it is lost.', action: 'Stop')) {
+    if (await confirm(context, title: tr('Quit {name}?', {'name': p['name']}), text: tr('Unsaved changes will be lost.'), action: tr('Quit'))) {
       await _windowAction('kill_process', pid: p['pid'] as int);
     }
   }
@@ -388,7 +389,7 @@ class PcTabState extends State<PcTab> {
 
       final current = (w['workspace'] as num?)?.toInt() ?? 0;
       return SheetBody(title: (w['title'] ?? '').toString(), sub: (w['class'] ?? '').toString(), children: [
-        const Heading('Move to workspace'),
+        Heading(tr('Move to workspace')),
         for (final start in const [1, 4, 7]) ...[
           if (start > 1) const Gap(6),
           Segments(
@@ -399,20 +400,20 @@ class PcTabState extends State<PcTab> {
         ],
         const Gap(16),
         Group([
-          GroupRow('Bring to the front', icon: Icons.flip_to_front_rounded, onTap: () => run('focus')),
-          GroupRow('Close', icon: Icons.close_rounded, danger: true, onTap: () => run('close')),
+          GroupRow(tr('Switch to window'), icon: Icons.flip_to_front_rounded, onTap: () => run('focus')),
+          GroupRow(tr('Close'), icon: Icons.close_rounded, danger: true, onTap: () => run('close')),
         ]),
       ]);
     });
   }
 
-  Widget _systemPage() => _subPage('System', [
+  Widget _systemPage() => _subPage(tr('System'), [
         Group([
-          for (final (label, key, icon) in const [
-            ('Name', 'hostname', Icons.computer_rounded),
-            ('Memory', 'memory', Icons.memory_rounded),
-            ('Disk', 'disk_root', Icons.storage_rounded),
-            ('Running for', 'uptime', Icons.schedule_rounded),
+          for (final (label, key, icon) in [
+            (tr('Name'), 'hostname', Icons.computer_rounded),
+            (tr('Memory (RAM)'), 'memory', Icons.memory_rounded),
+            (tr('Storage'), 'disk_root', Icons.storage_rounded),
+            (tr('Uptime'), 'uptime', Icons.schedule_rounded),
             ('Kernel', 'kernel', Icons.settings_rounded),
           ])
             if (_value(key).isNotEmpty) GroupRow(label, sub: _value(key), icon: icon),

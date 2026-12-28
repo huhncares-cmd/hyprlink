@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/l10n.dart';
 import '../services/app_state.dart';
 import '../services/device_key.dart';
 import '../theme/hypr_theme.dart';
@@ -80,17 +81,17 @@ class _VaultGateState extends State<VaultGate> {
     if (!_loaded) return const SizedBox(height: 120, child: Center(child: CircularProgressIndicator()));
 
     final badge = _status.securityBadge;
-    return BigCard(title: 'Locked', text: widget.purpose, children: [
+    return BigCard(title: tr('Locked'), text: widget.purpose, children: [
       if (!_status.available)
-        const Notice('Set up a screen lock or a fingerprint on this phone first.')
+        Notice(tr('Set up a screen lock or fingerprint on this phone first.'))
       else if (_status.paired)
-        Pill.main('Unlock', icon: Icons.fingerprint_rounded, height: 56, size: 16, busy: _busy, onTap: _busy ? null : _unlock)
+        Pill.main(tr('Unlock'), icon: Icons.fingerprint_rounded, height: 56, size: 16, busy: _busy, onTap: _busy ? null : _unlock)
       else
-        Pill.main('Pair this phone again', icon: Icons.qr_code_scanner_rounded, height: 56, size: 16, onTap: _busy ? null : _repairViaQr),
+        Pill.main(tr('Pair this phone again'), icon: Icons.qr_code_scanner_rounded, height: 56, size: 16, onTap: _busy ? null : _repairViaQr),
       if (_error.isNotEmpty) ...[const Gap(10), Notice(_error)],
       if (badge.isNotEmpty) ...[
         const Gap(14),
-        Text('The key is kept in this phone ($badge).', textAlign: TextAlign.center, style: flex(13, color: context.c.onSurfaceVariant)),
+        Text(tr('Key storage: {where}', {'where': badge}), textAlign: TextAlign.center, style: flex(13, color: context.c.onSurfaceVariant)),
       ],
     ]);
   }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../l10n/l10n.dart';
 import '../theme/hypr_theme.dart';
 
 /// One line (or [lines]) of text in the app font. Without [color] it takes the colour around it.
@@ -618,7 +619,7 @@ class PageTop extends StatelessWidget {
           padding: EdgeInsets.fromLTRB(onBack == null ? 22 : 12, 12, 16, 12),
           child: Row(children: [
             if (onBack != null) ...[
-              RoundButton(Icons.arrow_back_rounded, tip: 'Back', size: 44, onTap: onBack, bg: context.c.surfaceContainerHigh, fg: context.c.onSurface),
+              RoundButton(Icons.arrow_back_rounded, tip: tr('Back'), size: 44, onTap: onBack, bg: context.c.surfaceContainerHigh, fg: context.c.onSurface),
               const Gap(14),
             ],
             Expanded(child: Semantics(header: true, child: Txt(title, onBack == null ? 32 : 28, w: 600, round: 100, color: context.c.onSurface))),
@@ -773,7 +774,7 @@ Future<bool> confirm(BuildContext context, {required String title, String? text,
         title: Text(title),
         content: content ?? (text == null ? null : Text(text)),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Cancel'))),
           FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(action)),
         ],
       ),
@@ -808,7 +809,7 @@ String formatBytes(num n) {
   if (n < 1024) return '$n B';
   var v = n / 1024;
   for (final unit in const ['KB', 'MB', 'GB']) {
-    if (v < 1024 || unit == 'GB') return '${v.toStringAsFixed(v < 10 ? 1 : 0)} $unit';
+    if (v < 1024 || unit == 'GB') return '${decimal(v, v < 10 ? 1 : 0)} $unit';
     v /= 1024;
   }
   return '';

@@ -367,7 +367,7 @@ void main() {
       state.pendingConfirmation = pending();
       await tester.pumpWidget(_wrap(AssistantTab(state: state, onRunInShell: (_) {})));
       await tester.pump();
-      await tester.tap(find.text('Reject'));
+      await tester.tap(find.text('Deny'));
       await tester.pump();
       expect(api.calls.lastWhere((c) => c.body?['id'] == 'c1').body?['approved'], isFalse);
     });

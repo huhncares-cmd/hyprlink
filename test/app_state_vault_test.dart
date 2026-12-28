@@ -139,7 +139,7 @@ void main() {
       await state.updateConfig({'provider': 'gemini_api', 'model': 'gemini-b'});
       await Future<void>.delayed(Duration.zero);
       expect(state.moduleVaultLocked('ai'), isTrue);
-      expect(notices, ['Locked, unlock it first']);
+      expect(notices, ['Locked. Unlock to continue.']);
     });
 
     test('any other refusal keeps models and chats', () async {
@@ -176,7 +176,7 @@ void main() {
       api.shellToken = 'hl_vlt_new';
       state.setVault(true, triggerRefresh: false);
       await t.pump(const Duration(milliseconds: 50));
-      expect(find.text('Loading'), findsOneWidget);
+      expect(find.text('Loading…'), findsOneWidget);
       state.ai = data;
       state.aiLocked = false;
       state.notifyListeners();

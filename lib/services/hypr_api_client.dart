@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
+import '../l10n/l10n.dart';
 import '../models/hypr_models.dart';
 import '../theme/hypr_theme.dart';
 import 'host_discovery.dart';
@@ -124,7 +125,7 @@ class HyprApiClient {
         final resp = await req.close().timeout(timeout);
         if (resp.statusCode >= 300 && resp.statusCode < 400) {
           await resp.drain<void>();
-          return {'ok': false, '_status': resp.statusCode, 'error': 'Unexpected HTTP redirect blocked'};
+          return {'ok': false, '_status': resp.statusCode, 'error': tr('Unexpected answer from the PC')};
         }
         final builder = BytesBuilder(copy: false);
         var total = 0;
@@ -173,6 +174,8 @@ class HyprApiClient {
 
   void _headers(HttpClientRequest req, [Map<String, String>? extraHeaders]) {
     req.headers.set(HttpHeaders.acceptHeader, 'application/json');
+    // The PC answers in the language of this phone.
+    req.headers.set(HttpHeaders.acceptLanguageHeader, L10n.language);
     if (session.token.isNotEmpty) req.headers.set(HttpHeaders.authorizationHeader, 'Bearer ${session.token}');
     if (shellToken.isNotEmpty) {
       req.headers.set('X-Vault-Token', shellToken);
@@ -247,16 +250,16 @@ class HyprApiClient {
   /// Manually switches to a new IP/URL while staying signed in (verifies the pinned TLS cert).
   Future<Map<String, dynamic>> switchEndpoint(String rawUrl) async {
     if (session.certPin.trim().isEmpty) {
-      return {'ok': false, 'error': 'Missing pinned TLS certificate. Please pair again.'};
+      return {'ok': false, 'error': tr('The security certificate is missing. Pair this phone again.')};
     }
     final norm = normalizeBaseUrl(rawUrl);
-    if (norm.isEmpty) return {'ok': false, 'error': 'Invalid address.'};
+    if (norm.isEmpty) return {'ok': false, 'error': tr('Invalid address.')};
     final host = await probe(norm, timeout: const Duration(seconds: 3));
-    if (host == null) return {'ok': false, 'error': 'Desktop unreachable at $norm.'};
+    if (host == null) return {'ok': false, 'error': tr("Can't reach a PC at {address}.", {'address': norm})};
     if (host.fingerprint != session.certPin) {
       return {
         'ok': false,
-        'error': 'Different TLS certificate — this is another desktop. Sign out to connect to a different machine.',
+        'error': tr('This is a different PC. Sign out first to connect to it.'),
       };
     }
     await _adoptHost(host);
@@ -303,7 +306,6 @@ class HyprApiClient {
     required String deviceKeyHw,
     required String vaultKeyHw,
   }) async {
-    Object? lastErr;
     for (final candidateUrl in qr.urls) {
       final norm = normalizeBaseUrl(candidateUrl);
       if (norm.isEmpty) continue;
@@ -331,7 +333,7 @@ class HyprApiClient {
         );
         if (res['ok'] == true) {
           if (lastCertDer.isEmpty || sha256Fingerprint(lastCertDer) != qr.fingerprint) {
-            return {'ok': false, 'error': 'Desktop TLS certificate could not be verified for pairing transcript.'};
+            return {'ok': false, 'error': tr("Couldn't verify the PC. Try pairing again.")};
           }
           final localCode = computePairingSas(
             pairToken: qr.pairToken,
@@ -342,19 +344,19 @@ class HyprApiClient {
           final remoteCode = (res['code'] ?? '').toString().trim();
           // Fail closed: a desktop that omits the code is treated like a mismatch.
           if (remoteCode != localCode) {
-            return {'ok': false, 'error': 'Pairing verification code mismatch — possible MITM attack.'};
+            return {'ok': false, 'error': tr("The codes don't match. Pairing was stopped for your security.")};
           }
           res['code'] = localCode;
           res['verified_locally'] = true;
         }
         return res;
       } on CertificateMismatch {
-        return {'ok': false, 'error': 'Desktop TLS certificate does not match QR code — possible MITM.'};
-      } catch (e) {
-        lastErr = e;
+        return {'ok': false, 'error': tr("This PC doesn't match the QR code. Pairing was stopped for your security.")};
+      } catch (_) {
+        // The next address may answer.
       }
     }
-    return {'ok': false, 'error': 'Could not reach desktop on LAN (${lastErr ?? 'unreachable'}).'};
+    return {'ok': false, 'error': tr("Can't reach the PC. Make sure both devices are on the same network.")};
   }
 
   /// Polls desktop approval status using the single-phone poll secret.

@@ -68,7 +68,7 @@ void main() {
 
   testWidgets('what is changed here is kept and reaches Android', (t) async {
     await open(t, s: state);
-    await t.tap(find.text('Press Enter after typing'));
+    await t.tap(find.text('Press Enter after sending'));
     await t.pumpAndSettle();
     expect(state.sendEnter, isFalse);
     expect(store['send_enter'], '0');
@@ -87,17 +87,17 @@ void main() {
     await t.pumpAndSettle();
     expect((store['auto_clip_media_sync'], store['auto_clip_sync']), ('1', '0'));
 
-    expect(find.text('Only runs in Wi-Fi, saves battery'), findsOneWidget);
+    expect(find.text('Only on Wi-Fi. Saves battery.'), findsOneWidget);
     await t.tap(find.byKey(const Key('settings-always')));
     await t.pumpAndSettle();
     expect(calls.last, 'setAlwaysRun true');
-    expect(find.text('Also outside of Wi-Fi, uses more battery'), findsOneWidget);
+    expect(find.text('Also on mobile data. Uses more battery.'), findsOneWidget);
 
     await t.tap(find.byKey(const Key('settings-background')));
     await t.pumpAndSettle();
     expect(calls.last, 'setEnabled false');
     expect(find.byKey(const Key('settings-always')), findsOneWidget, reason: 'notifications still use it');
-    await t.tap(find.text('Show them on the PC'));
+    await t.tap(find.text('Show on the PC'));
     await t.pumpAndSettle();
     expect(calls.last, 'setNotificationMirror false');
     expect(find.byKey(const Key('settings-always')), findsNothing);
@@ -117,8 +117,8 @@ void main() {
   testWidgets('notifications ask Android first, and coming back shows the switch', (t) async {
     allowed = false;
     await open(t, s: state);
-    expect(find.text('Tap here and allow it in the Android settings'), findsOneWidget);
-    await t.tap(find.text('Show them on the PC'));
+    expect(find.text('Tap to allow access in the Android settings'), findsOneWidget);
+    await t.tap(find.text('Show on the PC'));
     expect(calls.last, 'openNotificationSettings');
 
     allowed = true;
@@ -126,7 +126,7 @@ void main() {
       t.binding.handleAppLifecycleStateChanged(step);
     }
     await t.pumpAndSettle();
-    expect(find.text('Read and answer messages there. Includes sign-in codes.'), findsOneWidget);
+    expect(find.text('Read and reply to messages there. Includes sign-in codes.'), findsOneWidget);
   });
 
   testWidgets('before pairing only what needs no PC, on a small phone too', (t) async {
@@ -134,7 +134,7 @@ void main() {
     expect(find.text('Allow screenshots'), findsOneWidget);
     expect(find.text('About HyprLink'), findsOneWidget);
     expect(find.text('Stay connected'), findsNothing);
-    expect(find.text('Press Enter after typing'), findsNothing);
+    expect(find.text('Press Enter after sending'), findsNothing);
     await open(t, s: state, size: const Size(320, 480));
     expect(t.takeException(), isNull);
   });

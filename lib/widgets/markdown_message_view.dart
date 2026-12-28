@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../l10n/l10n.dart';
 import '../theme/hypr_theme.dart';
 import 'ui.dart';
 
@@ -33,8 +34,8 @@ class MarkdownMessageView extends StatelessWidget {
     if (cmd.isEmpty || onRunCommand == null) return;
     final yes = await confirm(
       context,
-      title: 'Run this in the terminal?',
-      action: 'Run',
+      title: tr('Run in the terminal?'),
+      action: tr('Run'),
       content: SingleChildScrollView(child: SelectableText(cmd, style: mono(14, color: context.c.onSurface))),
     );
     if (yes) onRunCommand!(cmd);
@@ -54,13 +55,13 @@ class MarkdownMessageView extends StatelessWidget {
               height: 44,
               child: Row(children: [
                 const Gap(14),
-                Expanded(child: Txt(block.lang.isEmpty ? 'Code' : block.lang, 13, w: 500, color: c.onSurfaceVariant)),
-                IconAction(Icons.copy_rounded, tip: 'Copy', onTap: () {
+                Expanded(child: Txt(block.lang.isEmpty ? tr('Code') : block.lang, 13, w: 500, color: c.onSurfaceVariant)),
+                IconAction(Icons.copy_rounded, tip: tr('Copy'), onTap: () {
                   Clipboard.setData(ClipboardData(text: block.content));
-                  toast(context, 'Copied');
+                  toast(context, tr('Copied'));
                 }),
                 if (isShell && onRunCommand != null) ...[
-                  Pill('Run', icon: Icons.play_arrow_rounded, height: 32, size: 13.5, padding: const EdgeInsets.only(left: 8, right: 14), onTap: () => _confirmAndRun(context, block.content)),
+                  Pill(tr('Run'), icon: Icons.play_arrow_rounded, height: 32, size: 13.5, padding: const EdgeInsets.only(left: 8, right: 14), onTap: () => _confirmAndRun(context, block.content)),
                   const Gap(8),
                 ],
               ]),
