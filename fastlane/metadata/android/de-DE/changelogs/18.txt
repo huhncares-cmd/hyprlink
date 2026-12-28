@@ -1,0 +1,4 @@
+- Am PC kopierte Bilder und Texte erscheinen jetzt von selbst auf der Seite „Dateien“. Tippe auf ein Bild, um es groß zu sehen
+- Bilder, die nicht geladen werden konnten, werden erneut geladen, und die Tastatur verwechselt kopierte Bilder nicht mehr
+- Kopiertes vom PC kommt auch an, nachdem HyprLink am PC neu gestartet wurde
+- Passen die App und HyprLink am PC nicht mehr zusammen, sagt dir die App beim Start, welche Seite ein Update braucht
