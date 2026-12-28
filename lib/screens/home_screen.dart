@@ -217,7 +217,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             for (final name in names)
                               switch (name) {
                                 'Control' => ControlTab(key: const ValueKey('Control'), state: s, active: active(name)),
-                                'Files' => _column(FilesTab(key: const ValueKey('Files'), state: s)),
+                                'Files' => _column(FilesTab(key: const ValueKey('Files'), state: s, active: active(name))),
                                 'PC' => _column(PcTab(key: _pcTab, state: s, active: active(name), onPage: (p) => setState(() => _pcPage = p))),
                                 _ => _column(AssistantTab(key: const ValueKey('Assistant'), state: s, onRunInShell: _runInShell)),
                               },

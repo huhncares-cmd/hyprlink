@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -43,6 +45,83 @@ void main() {
     for (final c in channels) {
       messenger.setMockMethodCallHandler(c, null);
     }
+  });
+
+  group('PC clipboard', () {
+    final png = base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==');
+    const media = '/api/v1/clipboard/media';
+
+    void copyOnPc(int seq, Map<String, dynamic> item) {
+      api.responses['/api/v1/clipboard'] = {
+        'ok': true,
+        'item': item,
+        'history': [{'id': 'c$seq', ...item}],
+      };
+      state.handleRemoteClipboardForTest({'seq': seq, 'source': 'desktop', ...item});
+      state.setPointerSpeed(state.pointerSpeed); // tells its listeners, like every answer of the PC
+    }
+
+    Future<void> open(WidgetTester tester, {bool active = true}) async {
+      state.modules = {'clipboard': true, 'files': false};
+      await tester.pumpWidget(_wrap(FilesTab(state: state, active: active)));
+      await tester.pumpAndSettle();
+    }
+
+    const picture = {'kind': 'image', 'media_id': 'ab12', 'filename': 'clipboard.png', 'text': 'clipboard.png', 'size': 70};
+
+    testWidgets('a picture copied on the PC appears by itself, and a tap shows it', (tester) async {
+      copyOnPc(1, {'kind': 'text', 'text': 'before'});
+      await open(tester);
+      expect(find.text('before'), findsOneWidget);
+
+      api.pictures['ab12'] = png;
+      copyOnPc(2, picture);
+      await tester.pumpAndSettle();
+      expect(find.text('before'), findsNothing);
+      expect(find.byType(Image), findsOneWidget);
+
+      await tester.tap(find.byType(Image));
+      await tester.pumpAndSettle();
+      expect(find.byType(InteractiveViewer), findsOneWidget);
+    });
+
+    testWidgets('a picture that failed to load is tried again', (tester) async {
+      copyOnPc(1, picture);
+      await open(tester);
+      expect(find.byType(Image), findsNothing);
+      api.pictures['ab12'] = png;
+      copyOnPc(2, picture);
+      await tester.pumpAndSettle();
+      expect(find.byType(Image), findsOneWidget);
+      expect(api.to(media).length, 2);
+      copyOnPc(3, picture); // loaded pictures are kept
+      await tester.pumpAndSettle();
+      expect(api.to(media).length, 2);
+    });
+
+    testWidgets('nothing is loaded while another page is on the screen', (tester) async {
+      copyOnPc(1, {'kind': 'text', 'text': 'before'});
+      await open(tester, active: false);
+      api.pictures['ab12'] = png;
+      copyOnPc(2, picture);
+      await tester.pumpAndSettle();
+      expect(api.to(media), isEmpty);
+      await open(tester);
+      expect(find.byType(Image), findsOneWidget);
+    });
+
+    test('after a restart of the PC, which counts from the beginning, new copies arrive again', () async {
+      final written = <Object?>[];
+      messenger.setMockMethodCallHandler(channels.first, (call) async {
+        if (call.method == 'setClipboardText') written.add((call.arguments as Map)['text']);
+        return true;
+      });
+      for (final (seq, text) in [(40, 'a'), (41, 'b'), (1, 'after the restart'), (2, 'c')]) {
+        state.handleRemoteClipboardForTest({'seq': seq, 'kind': 'text', 'text': text, 'source': 'desktop'});
+      }
+      await Future<void>.delayed(Duration.zero);
+      expect(written, ['b', 'c']);
+    });
   });
 
   group('FilesTab', () {

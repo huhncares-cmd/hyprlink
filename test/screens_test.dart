@@ -240,6 +240,14 @@ void main() {
     await t.pump(const Duration(seconds: 3));
     await go(t, 'Files');
   });
+  shot('clipboard-picture', (t) async {
+    final clip = {'id': 'p1', 'kind': 'image', 'media_id': 'ab12', 'filename': 'clipboard.png', 'text': 'clipboard.png', 'size': 482000};
+    await go(t, 'Files');
+    pc.responses['/api/v1/clipboard'] = {'ok': true, 'text': '', 'item': clip, 'history': [clip, ...DemoPc.clips]};
+    pc.responses['/api/v1/live'] = {...DemoPc.live, 'clipboard': {'seq': 99, 'source': 'desktop', ...clip}};
+    await t.pump(const Duration(seconds: 3));
+    await _settle(t);
+  });
   for (final (name, info) in [
     ('app-too-old', {'auth_protocol': 99}),
     ('pc-too-old', {'desktop_version': '1.0.0'}),

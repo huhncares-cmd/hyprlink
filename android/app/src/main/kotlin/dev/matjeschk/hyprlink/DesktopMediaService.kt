@@ -265,7 +265,7 @@ class DesktopMediaService : Service() {
                     val mediaId = cb.optString("media_id", "")
                     val filename = cb.optString("filename", "clipboard.bin")
                     val source = cb.optString("source", "desktop")
-                    if (clipSeq < 0) {
+                    if (clipSeq < 0 || seq < clipSeq) { // first contact, or the PC counts from the beginning again
                         clipSeq = seq
                     } else if (seq > clipSeq) {
                         clipSeq = seq

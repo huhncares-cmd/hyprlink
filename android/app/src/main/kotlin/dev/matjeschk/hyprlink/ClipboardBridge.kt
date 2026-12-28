@@ -8,6 +8,7 @@ import android.os.Build
 import androidx.core.content.FileProvider
 import java.io.File
 import java.io.FileOutputStream
+import java.security.MessageDigest
 
 /** Shared Android system clipboard reader/writer for text, images, and files. */
 object ClipboardBridge {
@@ -90,13 +91,23 @@ object ClipboardBridge {
         }
     }
 
+    /**
+     * Every picture gets a folder of its own. Pictures from the PC are all called clipboard.png, and
+     * with one shared address keyboards would show and paste the newest one for every older entry.
+     */
+    internal fun mediaFile(dir: File, safeName: String, bytes: ByteArray): File {
+        val hash = MessageDigest.getInstance("SHA-256").digest(bytes).take(8).joinToString("") { "%02x".format(it) }
+        val own = File(dir, hash).apply { mkdirs() }
+        own.setLastModified(System.currentTimeMillis())
+        dir.listFiles()?.filter { it != own }?.sortedByDescending { it.lastModified() }?.drop(9)?.forEach { it.deleteRecursively() }
+        return File(own, safeName)
+    }
+
     fun writeMedia(ctx: Context, filename: String, bytes: ByteArray): Boolean {
         if (bytes.isEmpty()) return false
         return try {
             val safeName = FileStorageHelper.sanitizeFilename(filename, "clipboard.png")
-            val dir = File(ctx.cacheDir, "hyprlink_clip").apply { mkdirs() }
-            dir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(10)?.forEach { it.delete() }
-            val outFile = File(dir, safeName)
+            val outFile = mediaFile(File(ctx.cacheDir, "hyprlink_clip"), safeName, bytes)
             FileOutputStream(outFile).use {
                 it.write(bytes)
                 it.flush()

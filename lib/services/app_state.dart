@@ -71,6 +71,9 @@ class AppState extends ChangeNotifier {
   bool autoClipboardSync = true;
   bool autoClipboardMediaSync = false;
   int _lastRemoteClipSeq = -1;
+
+  /// Another number whenever something else is on the PC clipboard.
+  int get clipboardSeq => _lastRemoteClipSeq;
   String _lastSyncedClip = '';
   bool vaultOpen = false;
   ConnectionStatus _connection = ConnectionStatus.connecting;
@@ -700,9 +703,10 @@ class AppState extends ChangeNotifier {
     final mediaId = (cb['media_id'] ?? '').toString();
     final filename = (cb['filename'] ?? 'clipboard.png').toString();
     final source = (cb['source'] ?? 'desktop').toString();
-    if (_lastRemoteClipSeq < 0) {
+    if (_lastRemoteClipSeq < 0 || seq < _lastRemoteClipSeq) {
       // Baseline on first poll so startup never overwrites the phone's existing clipboard,
-      // while ensuring the desktop's very first copy (seq == 1) is never dropped.
+      // while ensuring the desktop's very first copy (seq == 1) is never dropped. After a restart
+      // the desktop counts from the beginning again.
       _lastRemoteClipSeq = seq;
       return;
     }
