@@ -71,6 +71,9 @@ class AppState extends ChangeNotifier {
   bool autoClipboardSync = true;
   bool autoClipboardMediaSync = false;
   int _lastRemoteClipSeq = -1;
+
+  /// Another number whenever something else is on the PC clipboard.
+  int get clipboardSeq => _lastRemoteClipSeq;
   String _lastSyncedClip = '';
   bool vaultOpen = false;
   ConnectionStatus _connection = ConnectionStatus.connecting;
@@ -90,8 +93,8 @@ class AppState extends ChangeNotifier {
     if (value == ConnectionStatus.offline) unreachable = true;
   }
 
-  /// Non-empty when this app and the paired desktop do not fit together (see compat.dart).
-  String compatWarning = '';
+  /// Set when this app and the paired desktop do not fit together (see compat.dart).
+  compat.CompatProblem compatProblem = compat.CompatProblem.none;
   int _consecutiveFailures = 0;
   bool _reconnecting = false;
   DateTime? _lastFastScan;
@@ -142,8 +145,23 @@ class AppState extends ChangeNotifier {
       Native.setAutoClipboardMediaSync(autoClipboardMediaSync);
       notifyListeners();
     });
+    checkCompat();
     refresh();
     _timer = Timer.periodic(const Duration(seconds: 2), (_) => poll());
+  }
+
+  /// Asks the PC for its version without a login. With a changed protocol the login itself fails, and
+  /// that must not look like a removed pairing. True if app and PC do not fit together.
+  Future<bool> checkCompat() async {
+    final found = await api.compatProblem();
+    if (found != null) _setCompat(found);
+    return compatProblem.exists;
+  }
+
+  void _setCompat(compat.CompatProblem problem) {
+    if (problem.text == compatProblem.text) return;
+    compatProblem = problem;
+    notifyListeners();
   }
 
   /// While the slider moves only the speed changes; [save] keeps it for the next start.
@@ -565,6 +583,12 @@ class AppState extends ChangeNotifier {
         _reauthRetryAfter = null;
         await refresh();
       case DeviceReauthResult.rejected:
+        if (await checkCompat()) {
+          // The update brings the login back, so the pairing stays.
+          _reauthRetryAfter = DateTime.now().add(reauthRetryDelay);
+          _handleNetworkFailure();
+          return;
+        }
         // Only an explicit desktop reject (revoked / unknown device) ends the pairing.
         await DeviceKey.clear();
         onSessionLost();
@@ -656,7 +680,7 @@ class AppState extends ChangeNotifier {
       }
       if (res['clipboard'] is Map) _handleRemoteClipboard(Map<String, dynamic>.from(res['clipboard'] as Map));
       _applyCapabilities(res);
-      compatWarning = compat.compatWarning(res, appVersion: (phone['app_version'] ?? '').toString());
+      _setCompat(compat.CompatProblem.of(res, appVersion: (phone['app_version'] ?? '').toString()));
       if (res['desktop_push'] is Map) await _handlePushes(Map<String, dynamic>.from(res['desktop_push'] as Map));
       await _handleLiveAiUpdate(res);
       notifyListeners();
@@ -679,9 +703,10 @@ class AppState extends ChangeNotifier {
     final mediaId = (cb['media_id'] ?? '').toString();
     final filename = (cb['filename'] ?? 'clipboard.png').toString();
     final source = (cb['source'] ?? 'desktop').toString();
-    if (_lastRemoteClipSeq < 0) {
+    if (_lastRemoteClipSeq < 0 || seq < _lastRemoteClipSeq) {
       // Baseline on first poll so startup never overwrites the phone's existing clipboard,
-      // while ensuring the desktop's very first copy (seq == 1) is never dropped.
+      // while ensuring the desktop's very first copy (seq == 1) is never dropped. After a restart
+      // the desktop counts from the beginning again.
       _lastRemoteClipSeq = seq;
       return;
     }

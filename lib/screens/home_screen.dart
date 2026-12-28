@@ -9,6 +9,7 @@ import '../services/desktop_media.dart';
 import '../services/device_key.dart';
 import '../services/hypr_api_client.dart';
 import '../services/native.dart';
+import '../widgets/compat_sheet.dart';
 import '../widgets/media_player.dart';
 import '../widgets/pc_pill.dart';
 import '../widgets/pc_sheet.dart';
@@ -43,11 +44,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   int _tab = 0;
   PcPage _pcPage = PcPage.overview;
   bool _wasBackgrounded = false;
+  bool _compatShown = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _state.addListener(_showCompatProblem);
     _state.start();
     _messages = _state.messages.listen((m) {
       if (mounted) toast(context, m);
@@ -76,6 +79,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       if (coldStart) WidgetsBinding.instance.addPostFrameCallback((_) => _openPlayer());
     });
     _lookForUpdate();
+  }
+
+  /// Once at every start, for as long as app and PC do not fit together.
+  void _showCompatProblem() {
+    if (_compatShown || !_state.compatProblem.exists) return;
+    _compatShown = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) CompatSheet.show(context, _state);
+    });
   }
 
   Future<void> _lookForUpdate() async {
@@ -205,7 +217,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             for (final name in names)
                               switch (name) {
                                 'Control' => ControlTab(key: const ValueKey('Control'), state: s, active: active(name)),
-                                'Files' => _column(FilesTab(key: const ValueKey('Files'), state: s)),
+                                'Files' => _column(FilesTab(key: const ValueKey('Files'), state: s, active: active(name))),
                                 'PC' => _column(PcTab(key: _pcTab, state: s, active: active(name), onPage: (p) => setState(() => _pcPage = p))),
                                 _ => _column(AssistantTab(key: const ValueKey('Assistant'), state: s, onRunInShell: _runInShell)),
                               },
@@ -214,8 +226,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         if (away) Positioned.fill(child: _awayPage(current)),
                       ]),
               ),
-              if (s.compatWarning.isNotEmpty && s.isOnline && !typing)
-                Padding(padding: const EdgeInsets.fromLTRB(12, 8, 12, 0), child: Notice(s.compatWarning, icon: Icons.system_update_rounded, error: false)),
+              if (s.compatProblem.exists && !typing)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                  child: GestureDetector(onTap: () => CompatSheet.show(context, s), child: Notice(s.compatProblem.text, icon: Icons.system_update_rounded, error: false)),
+                ),
               if (player) Padding(padding: const EdgeInsets.fromLTRB(12, 8, 12, 4), child: PlayerRow(state: s)),
             ]),
             bottomNavigationBar: names.length < 2 || typing

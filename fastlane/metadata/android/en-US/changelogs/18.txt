@@ -1,0 +1,4 @@
+- Pictures and text copied on the PC now appear on the Files page by themselves. Tap a picture to see it in full
+- Pictures that could not be loaded are tried again, and your keyboard no longer mixes up copied pictures
+- Copies from the PC keep arriving after HyprLink was restarted on the PC
+- If the app and HyprLink on the PC no longer fit together, the app tells you at the start which one needs the update

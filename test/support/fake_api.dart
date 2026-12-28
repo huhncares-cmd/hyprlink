@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:hyprlink/services/hypr_api_client.dart';
 import 'package:hyprlink/services/session_store.dart';
@@ -19,6 +20,8 @@ class FakeApi extends HyprApiClient {
 
   final calls = <ApiCall>[];
   final responses = <String, Map<String, dynamic>>{};
+  /// Pictures of the PC clipboard, by media_id
+  final pictures = <String, Uint8List>{};
   final streams = <StreamController<Map<String, dynamic>>>[];
   final streamOffsets = <int>[];
 
@@ -37,6 +40,12 @@ class FakeApi extends HyprApiClient {
     final res = Map<String, dynamic>.from(responses[path] ?? {'ok': true, '_status': 200});
     checkVault(shellToken, res);
     return res;
+  }
+
+  @override
+  Future<Uint8List?> getBytes(String path, {Map<String, String>? query, Duration timeout = const Duration(seconds: 60)}) async {
+    calls.add(ApiCall('GET', path, null, query));
+    return pictures[query?['id']];
   }
 
   @override

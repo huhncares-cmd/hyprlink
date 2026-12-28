@@ -14,7 +14,10 @@ import 'ui.dart';
 class ClipboardSection extends StatefulWidget {
   final AppState state;
 
-  const ClipboardSection({super.key, required this.state});
+  /// The page is on the screen: only then something new on the PC is loaded, pictures can be big.
+  final bool active;
+
+  const ClipboardSection({super.key, required this.state, this.active = true});
 
   @override
   State<ClipboardSection> createState() => ClipboardSectionState();
@@ -27,22 +30,50 @@ class ClipboardSectionState extends State<ClipboardSection> {
 
   /// What a paste on the PC would insert right now.
   Map<String, dynamic> _current = const {};
-  final Map<String, Uint8List?> _thumbCache = {};
+  final Map<String, Uint8List> _thumbCache = {};
   final Set<String> _thumbLoading = {};
   bool _expanded = false;
+  bool _loading = false;
+
+  /// The [AppState.clipboardSeq] the list belongs to.
+  int _loadedSeq = -1;
 
   AppState get _s => widget.state;
 
   @override
   void initState() {
     super.initState();
+    _s.addListener(_reloadIfNew);
     reload();
   }
 
+  @override
+  void didUpdateWidget(ClipboardSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active && !oldWidget.active) _reloadIfNew();
+  }
+
+  @override
+  void dispose() {
+    _s.removeListener(_reloadIfNew);
+    super.dispose();
+  }
+
+  void _reloadIfNew() {
+    if (widget.active && _s.isOnline && !_loading && _s.clipboardSeq != _loadedSeq) reload();
+  }
+
   Future<void> reload() async {
+    final seq = _s.clipboardSeq;
+    _loading = true;
     try {
       _show(await _s.api.fetchClipboard());
-    } catch (_) {}
+      _loadedSeq = seq;
+    } catch (_) {
+      // The next answer of the PC tries again.
+    } finally {
+      _loading = false;
+    }
   }
 
   void _show(Map<String, dynamic> res) {
@@ -77,12 +108,13 @@ class ClipboardSectionState extends State<ClipboardSection> {
     try {
       final bytes = await _s.api.downloadClipboardMedia(mediaId);
       if (!mounted) return;
+      if (bytes == null || bytes.isEmpty) return; // tried again when the list is loaded again
       if (_thumbCache.length >= _maxThumbCache) {
         _thumbCache.remove(_thumbCache.keys.first);
       }
-      setState(() => _thumbCache[mediaId] = (bytes != null && bytes.isNotEmpty) ? bytes : null);
+      setState(() => _thumbCache[mediaId] = bytes);
     } catch (_) {
-      if (mounted) setState(() => _thumbCache[mediaId] = null);
+      // Same here
     } finally {
       _thumbLoading.remove(mediaId);
     }
@@ -331,16 +363,20 @@ class ClipboardSectionState extends State<ClipboardSection> {
   }
 
   Widget _thumb(Map<String, dynamic> c, double size) {
-    final bytes = _thumbCache[(c['media_id'] ?? '').toString()];
+    final id = (c['media_id'] ?? '').toString();
+    final bytes = _thumbCache[id];
     final icon = Icon(c['kind'] == 'image' ? Icons.image_rounded : Icons.insert_drive_file_rounded, size: size * 0.5, color: context.c.onSecondaryContainer);
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(size * 0.28),
-      child: SizedBox(
-        width: size,
-        height: size,
-        child: ColoredBox(
-          color: context.c.secondaryContainer,
-          child: bytes == null ? icon : Image.memory(bytes, fit: BoxFit.cover, cacheWidth: 200, gaplessPlayback: true, errorBuilder: (_, _, _) => icon),
+    return GestureDetector(
+      onTap: c['kind'] == 'image' && bytes != null ? () => _showImagePreview(id, _titleOf(c), bytes) : null,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(size * 0.28),
+        child: SizedBox(
+          width: size,
+          height: size,
+          child: ColoredBox(
+            color: context.c.secondaryContainer,
+            child: bytes == null ? icon : Image.memory(bytes, fit: BoxFit.cover, cacheWidth: 200, gaplessPlayback: true, errorBuilder: (_, _, _) => icon),
+          ),
         ),
       ),
     );
@@ -359,15 +395,11 @@ class ClipboardSectionState extends State<ClipboardSection> {
 
   Widget _historyRow(Map<String, dynamic> c) {
     final media = _isMedia(c);
-    final bytes = _thumbCache[(c['media_id'] ?? '').toString()];
     return GroupRow(
       _titleOf(c).replaceAll(RegExp(r'\s+'), ' '),
       sub: media && c['size'] is num ? '${c['kind'] == 'image' ? tr('Image') : tr('File')}, ${formatBytes(c['size'] as num)}' : null,
       leading: media
-          ? GestureDetector(
-              onTap: c['kind'] == 'image' && bytes != null ? () => _showImagePreview(c['media_id'].toString(), _titleOf(c), bytes) : null,
-              child: _thumb(c, 40),
-            )
+          ? _thumb(c, 40)
           : c['pinned'] == true
               ? Icon(Icons.push_pin_rounded, size: 20, color: context.c.primary)
               : null,

@@ -14,7 +14,10 @@ import '../../widgets/vault_gate.dart';
 /// Clipboard, sending files to the PC, and the files in the home folder of the PC.
 class FilesTab extends StatefulWidget {
   final AppState state;
-  const FilesTab({super.key, required this.state});
+
+  /// The page is on the screen.
+  final bool active;
+  const FilesTab({super.key, required this.state, this.active = true});
 
   @override
   State<FilesTab> createState() => FilesTabState();
@@ -133,7 +136,7 @@ class FilesTabState extends State<FilesTab> {
                     physics: const AlwaysScrollableScrollPhysics(),
                     padding: EdgeInsets.fromLTRB(16, 0, 16, showFiles ? 94 : 16),
                     children: [
-                      if (s.moduleEnabled('clipboard') && !clipLocked) ClipboardSection(key: _clipboardKey, state: s),
+                      if (s.moduleEnabled('clipboard') && !clipLocked) ClipboardSection(key: _clipboardKey, state: s, active: widget.active),
                       if (clipLocked || filesLocked) ...[
                         const Gap(10),
                         VaultGate(

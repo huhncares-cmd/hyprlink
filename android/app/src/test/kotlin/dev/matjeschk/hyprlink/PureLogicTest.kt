@@ -9,7 +9,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import java.io.ByteArrayInputStream
+import java.io.File
 import java.io.InputStream
+import java.nio.file.Files
 import java.security.KeyPairGenerator
 import java.security.Signature
 import java.security.spec.ECGenParameterSpec
@@ -104,6 +106,29 @@ class VaultChallengeTest {
         assertTrue(verify(nonce))
         assertFalse(verify(ByteArray(32) { 8 }))
         assertEquals(sig.toList(), Base64.getDecoder().decode(VaultChallenge.encode(sig)).toList())
+    }
+}
+
+class ClipboardMediaFileTest {
+    @Test
+    fun everyPictureHasItsOwnAddressAndOldOnesGo() {
+        val dir = Files.createTempDirectory("clip").toFile()
+        try {
+            val first = ClipboardBridge.mediaFile(dir, "clipboard.png", byteArrayOf(1)).apply { writeBytes(byteArrayOf(1)) }
+            val second = ClipboardBridge.mediaFile(dir, "clipboard.png", byteArrayOf(2)).apply { writeBytes(byteArrayOf(2)) }
+            assertNotEquals(first, second)
+            assertEquals("clipboard.png", second.name)
+            assertArrayEquals(byteArrayOf(1), first.readBytes())
+            assertEquals(first, ClipboardBridge.mediaFile(dir, "clipboard.png", byteArrayOf(1)))
+            File(dir, "clipboard.png").writeBytes(byteArrayOf(9)) // from older versions
+            dir.listFiles()!!.forEach { it.setLastModified(1000) }
+            val last = (3..14).map { ClipboardBridge.mediaFile(dir, "clipboard.png", byteArrayOf(it.toByte())) }.last()
+            assertEquals(10, dir.listFiles()!!.size)
+            assertFalse(first.exists())
+            assertTrue(last.parentFile!!.isDirectory)
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 }
 
