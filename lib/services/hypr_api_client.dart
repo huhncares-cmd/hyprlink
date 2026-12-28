@@ -8,8 +8,10 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import '../l10n/l10n.dart';
 import '../models/hypr_models.dart';
 import '../theme/hypr_theme.dart';
+import 'compat.dart';
 import 'host_discovery.dart';
 import 'mjpeg_parser.dart';
+import 'native.dart';
 import 'session_store.dart';
 import 'sha256.dart';
 
@@ -357,6 +359,18 @@ class HyprApiClient {
       }
     }
     return {'ok': false, 'error': tr("Can't reach the PC. Make sure both devices are on the same network.")};
+  }
+
+  /// Whether this app and the PC fit together, which the PC also tells without a login. Null if it
+  /// does not answer.
+  Future<CompatProblem?> compatProblem() async {
+    try {
+      final phone = await Native.phoneStatus();
+      final info = await request('GET', '/api/v1/health', timeout: const Duration(seconds: 5));
+      return info['ok'] == true ? CompatProblem.of(info, appVersion: (phone['app_version'] ?? '').toString()) : null;
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Polls desktop approval status using the single-phone poll secret.

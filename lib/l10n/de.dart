@@ -468,9 +468,19 @@ const de = <String, String>{
   "This PC doesn't match the QR code. Pairing was stopped for your security.": 'Dieser PC passt nicht zum QR-Code. Das Koppeln wurde zu deiner Sicherheit abgebrochen.',
 
   // services/compat.dart
-  'HyprLink on your PC and this app use different pairing protocols ({pc} and {app}). Update both.': 'HyprLink am PC und diese App nutzen verschiedene Koppel-Protokolle ({pc} und {app}). Aktualisiere beide.',
+  'This app is too old for HyprLink on your PC. Update the app.': 'Diese App ist zu alt für HyprLink am PC. Aktualisiere die App.',
+  'HyprLink on your PC is too old for this app. Update it.': 'HyprLink am PC ist zu alt für diese App. Aktualisiere es.',
   'HyprLink on your PC ({version}) is too old for this app. Update it to {min} or newer.': 'HyprLink am PC ({version}) ist zu alt für diese App. Aktualisiere es auf {min} oder neuer.',
   'This app ({version}) is too old for your PC. Update it to {min} or newer.': 'Diese App ({version}) ist zu alt für deinen PC. Aktualisiere sie auf {min} oder neuer.',
+
+  // widgets/compat_sheet.dart
+  'Update the app': 'App aktualisieren',
+  'Later': 'Später',
+  'Update HyprLink on your PC': 'HyprLink am PC aktualisieren',
+  'Get the update from where you installed the app, or look for it in the settings. Your PC stays paired.':
+      'Hol dir das Update dort, wo du die App installiert hast, oder such in den Einstellungen danach. Dein PC bleibt gekoppelt.',
+  'On Arch Linux, update the package hyprlink-desktop and restart HyprLink on the PC. Your phone stays paired.':
+      'Aktualisiere unter Arch Linux das Paket hyprlink-desktop und starte HyprLink am PC neu. Dein Handy bleibt gekoppelt.',
 
   // models/hypr_models.dart
   "The PC's security certificate has changed.": 'Das Sicherheitszertifikat des PCs hat sich geändert.',

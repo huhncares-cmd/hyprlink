@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hyprlink/services/app_state.dart';
+import 'package:hyprlink/services/compat.dart';
 import 'package:hyprlink/services/hypr_api_client.dart';
 import 'package:hyprlink/services/session_store.dart';
 
@@ -12,6 +13,7 @@ class _FakeApi extends HyprApiClient {
 
   Object? challenge; // Map response or an exception to throw
   Object? verify;
+  Map<String, dynamic> health = {'ok': true, '_status': 200};
   int challengeCalls = 0;
 
   @override
@@ -40,7 +42,7 @@ class _FakeApi extends HyprApiClient {
     Map<String, String>? extraHeaders,
     Duration timeout = const Duration(seconds: 15),
   }) async =>
-      {'ok': true, '_status': 200};
+      path == '/api/v1/health' ? health : {'ok': true, '_status': 200};
 
   @override
   Future<DiscoveredHost?> findPinnedDesktop({bool deepScan = true}) async => null;
@@ -135,6 +137,16 @@ void main() {
       await t.state.handle401ForTest();
       expect(clearCalls, 1);
       expect(t.lost, [1]);
+    });
+
+    test('a PC with a newer protocol does not end the pairing, the update brings the login back', () async {
+      final t = build();
+      t.api.challenge = {'ok': false, '_status': 401, 'device_unknown': true};
+      t.api.health = {'ok': true, '_status': 200, 'version': '9.0.0', 'auth_protocol': kAuthProtocol + 1};
+      await t.state.handle401ForTest();
+      expect(t.state.compatProblem.tooOld, TooOld.app);
+      expect(clearCalls, 0);
+      expect(t.lost, isEmpty);
     });
 
     test('Wi-Fi drop during re-auth keeps the device key and session', () async {

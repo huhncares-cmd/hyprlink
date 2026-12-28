@@ -100,7 +100,7 @@ sequenceDiagram
 2. **Two-Key Android Keystore Architecture**: Regular connections authenticate via an independent non-biometric **Device Key**, while Vault-protected features require a separate biometric-bound **Vault Key** (`AUTH_BIOMETRIC_STRONG | AUTH_DEVICE_CREDENTIAL`) with hardware security level detection (`StrongBox` / `TEE`).
 3. **Encrypted Credential Storage & Granular Vault**: Background media and notification services store session tokens encrypted via Android Keystore (`AES-256-GCM`), never in plaintext `SharedPreferences`. Granular per-module Vault rules and the global **Strict Vault** override are enforced centrally on the desktop.
 4. **Background Session Renewal**: Desktop sessions expire after 7 days (or on "sign out everywhere"). The app and its background services renew them silently with the non-biometric Device Key, only against the pinned desktop and never after you signed out. A device the desktop no longer knows wipes its stored credentials.
-5. **Version Compatibility**: The app reports its version (`x.y.z` only) to the paired desktop and shows a banner when the desktop's pairing protocol or minimum versions do not match.
+5. **Version Compatibility**: App and desktop can be updated separately: releases keep working with older versions of the other side (from 2.3.0 on), and tests hold on to that. If a break cannot be avoided, the app says at every start which side to update, and the pairing is kept. For this it reports its version (`x.y.z` only) to the paired desktop.
 
 Full threat model and protocol: [hyprlink-desktop/docs/SECURITY.md](https://github.com/huhncares-cmd/hyprlink-desktop/blob/main/docs/SECURITY.md).
 

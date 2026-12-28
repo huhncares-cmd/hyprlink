@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../l10n/l10n.dart';
+import '../services/compat.dart';
 import '../services/device_key.dart';
 import '../services/hypr_api_client.dart';
 import '../services/native.dart';
@@ -67,7 +68,8 @@ class _LoginScreenState extends State<LoginScreen> {
   Future<void> _startQrPairing(String rawUri) async {
     final parsed = QrPairingPayload.tryParse(rawUri);
     if (parsed == null) {
-      setState(() => _error = tr('This is not a HyprLink code. On your PC, open HyprLink and select “Show QR code”.'));
+      final problem = CompatProblem.ofQrCode(rawUri);
+      setState(() => _error = problem.exists ? problem.text : tr('This is not a HyprLink code. On your PC, open HyprLink and select “Show QR code”.'));
       return;
     }
 
@@ -89,8 +91,10 @@ class _LoginScreenState extends State<LoginScreen> {
       );
       if (!mounted) return;
       if (res['ok'] != true) {
+        final problem = await widget.api.compatProblem();
         await DeviceKey.clear();
-        setState(() => _error = (res['error'] ?? tr('Pairing failed')).toString());
+        if (!mounted) return;
+        setState(() => _error = problem != null && problem.exists ? problem.text : (res['error'] ?? tr('Pairing failed')).toString());
         return;
       }
       setState(() {
