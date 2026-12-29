@@ -499,6 +499,14 @@ const de = <String, String>{
   '{n} more': '{n} weitere',
   'Dismiss': 'Ausblenden',
 
+  // widgets/code_card.dart, the Vault Key
+  'Allow on the PC': 'Am PC erlauben',
+  'This was declined on the PC.': 'Das wurde am PC abgelehnt.',
+  'The request timed out. Try again.': 'Die Anfrage ist abgelaufen. Versuch es noch mal.',
+  'The screen lock of this phone was changed. Allow it on the PC to unlock again.': 'Die Bildschirmsperre dieses Handys wurde geändert. Erlaube es am PC, um wieder zu entsperren.',
+  'The screen lock of this phone was changed. Unlock the Vault once in the app, and allow it on the PC.': 'Die Bildschirmsperre dieses Handys wurde geändert. Entsperre den Vault einmal in der App und erlaube es am PC.',
+  'For this, update HyprLink on the PC first. Or pair this phone again.': 'Aktualisiere dafür zuerst HyprLink am PC. Oder kopple dieses Handy neu.',
+
   // widgets/notification_apps_sheet.dart
   'Apps': 'Apps',
   'Choose which ones the PC gets to see': 'Wähle, welche der PC zu sehen bekommt',

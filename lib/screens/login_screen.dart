@@ -9,6 +9,7 @@ import '../services/device_key.dart';
 import '../services/hypr_api_client.dart';
 import '../services/native.dart';
 import '../theme/hypr_theme.dart';
+import '../widgets/code_card.dart';
 import '../widgets/settings_sheet.dart';
 import '../widgets/ui.dart';
 
@@ -232,25 +233,8 @@ class _LoginScreenState extends State<LoginScreen> {
       );
 
   List<Widget> _waiting() {
-    final ink = context.c.onPrimaryContainer;
     return [
-      Container(
-        padding: const EdgeInsets.fromLTRB(20, 34, 20, 26),
-        decoration: BoxDecoration(color: context.c.primaryContainer, borderRadius: BorderRadius.circular(32)),
-        child: Column(children: [
-          FittedBox(
-            child: Text(_pairCode, style: flex(58, w: 600, h: 1, color: ink).copyWith(letterSpacing: 5, fontFeatures: const [FontFeature.tabularFigures()])),
-          ),
-          const Gap(24),
-          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.4, color: ink)),
-            const Gap(12),
-            Flexible(child: Txt(_pairHost.isEmpty ? tr('Waiting for your PC') : tr('Waiting for {host}', {'host': _pairHost}), 16, w: 500, color: ink)),
-          ]),
-        ]),
-      ),
-      const Gap(10),
-      Group([GroupRow(tr('Confirm on your PC'), sub: tr('Only allow it if your PC shows this code'), subLines: 2, icon: Icons.verified_user_rounded)]),
+      CodeCard(_pairCode, host: _pairHost),
       const Gap(16),
       Pill(tr('Cancel'), height: 54, size: 16, onTap: _cancelWaiting),
     ];

@@ -4,6 +4,7 @@ import '../l10n/l10n.dart';
 import '../services/app_state.dart';
 import '../services/device_key.dart';
 import '../theme/hypr_theme.dart';
+import 'code_card.dart';
 import 'ui.dart';
 
 /// Shows [child] while the Vault on the PC is unlocked, otherwise a card that unlocks it.
@@ -62,6 +63,7 @@ class _VaultGateState extends State<VaultGate> {
       _error = '';
     });
     try {
+      if (_status.needsVaultKey && !await VaultKeySheet.show(context, s.api)) return;
       final error = await s.unlockVaultWithBiometrics();
       if (error != null && error.isNotEmpty) _fail(error);
     } finally {
@@ -84,10 +86,14 @@ class _VaultGateState extends State<VaultGate> {
     return BigCard(title: tr('Locked'), text: widget.purpose, children: [
       if (!_status.available)
         Notice(tr('Set up a screen lock or fingerprint on this phone first.'))
-      else if (_status.paired)
+      else if (_status.paired || _status.needsVaultKey)
         Pill.main(tr('Unlock'), icon: Icons.fingerprint_rounded, height: 56, size: 16, busy: _busy, onTap: _busy ? null : _unlock)
       else
         Pill.main(tr('Pair this phone again'), icon: Icons.qr_code_scanner_rounded, height: 56, size: 16, onTap: _busy ? null : _repairViaQr),
+      if (_status.needsVaultKey && _error.isEmpty) ...[
+        const Gap(10),
+        Notice(tr('The screen lock of this phone was changed. Allow it on the PC to unlock again.')),
+      ],
       if (_error.isNotEmpty) ...[const Gap(10), Notice(_error)],
       if (badge.isNotEmpty) ...[
         const Gap(14),

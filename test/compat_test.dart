@@ -37,7 +37,7 @@ void main() {
 
   test('the app works with every desktop from kMinDesktopVersion on', () {
     // A newer route goes in here once the app does without it on an older desktop.
-    const mayBeMissing = <String>{'/api/v1/files/stream'};
+    const mayBeMissing = <String>{'/api/v1/files/stream', '/api/v1/vault/key'};
     final known = File('test/support/routes-$kMinDesktopVersion.txt').readAsLinesSync().toSet();
     final used = <String>{
       for (final dir in ['lib', 'android/app/src/main'])

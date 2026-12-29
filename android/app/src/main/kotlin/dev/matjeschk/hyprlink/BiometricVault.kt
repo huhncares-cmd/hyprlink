@@ -26,8 +26,9 @@ import java.security.spec.ECGenParameterSpec
  * 1. Device Key (`hyprlink_device_key_v2`): EC P-256 key stored in AndroidKeyStore without
  *    biometric gating so paired reconnects and background services can authenticate the device.
  * 2. Vault Key (`hyprlink_vault_key_v2`): Separate EC P-256 key strictly bound to
- *    BiometricPrompt authentication (`AUTH_BIOMETRIC_STRONG | AUTH_DEVICE_CREDENTIAL`) and
- *    invalidated if new biometrics are enrolled.
+ *    BiometricPrompt authentication (`AUTH_BIOMETRIC_STRONG | AUTH_DEVICE_CREDENTIAL`). Android
+ *    deletes it when the screen lock is removed. The phone stays paired then: [createVaultKey]
+ *    makes a new one, which somebody has to allow at the PC.
  *
  * Inspects `KeyInfo` to report real hardware-backing security level (`strongbox`,
  * `trusted_environment`, or `software`) truthfully instead of assuming hardware backing.
@@ -50,6 +51,11 @@ class BiometricVault(private val activity: Activity) : MethodChannel.MethodCallH
                 result.success(null)
             }
             "createKeyPairSet" -> createKeyPairSet(result)
+            "createVaultKey" -> createVaultKey(result)
+            "vaultKeyAllowed" -> {
+                prefs.edit().remove(KEY_VAULT_KEY_NEW).apply()
+                result.success(null)
+            }
             "signDevice" -> signDevice(call.argument<String>("nonce").orEmpty(), result)
             "signVault", "sign" -> signVault(call.argument<String>("nonce").orEmpty(), result)
             "clear" -> {
@@ -64,10 +70,11 @@ class BiometricVault(private val activity: Activity) : MethodChannel.MethodCallH
         val devKey = privateKey(DEVICE_KEY_ALIAS)
         val vltKey = privateKey(VAULT_KEY_ALIAS)
         val devId = prefs.getString(KEY_DEVICE_ID, "").orEmpty()
-        val hasBoth = devKey != null && vltKey != null
+        val vaultReady = vltKey != null && !prefs.getBoolean(KEY_VAULT_KEY_NEW, false)
         return mapOf(
             "available" to isAvailable(),
-            "paired" to (devId.isNotEmpty() && hasBoth),
+            "paired" to (devId.isNotEmpty() && devKey != null && vaultReady),
+            "needsVaultKey" to (devId.isNotEmpty() && devKey != null && !vaultReady),
             "hasDeviceKey" to (devKey != null),
             "hasVaultKey" to (vltKey != null),
             "deviceKeyHw" to inspectSecurityLevel(devKey),
@@ -184,6 +191,25 @@ class BiometricVault(private val activity: Activity) : MethodChannel.MethodCallH
         }
     }
 
+    /** A new Vault Key for a phone that stays paired. It counts once the PC allowed it ("vaultKeyAllowed"). */
+    private fun createVaultKey(result: MethodChannel.Result) {
+        if (!isAvailable()) return result.error("UNAVAILABLE", activity.getString(R.string.vault_needs_lock), null)
+        try {
+            val devicePublic = keyStore().getCertificate(DEVICE_KEY_ALIAS)?.publicKey ?: return result.error("NOT_PAIRED", "No device key paired", null)
+            prefs.edit().putBoolean(KEY_VAULT_KEY_NEW, true).commit() // before the old key is overwritten
+            val pair = generateEcKey(VAULT_KEY_ALIAS, requireBiometric = true)
+            result.success(
+                mapOf(
+                    "device_public_key" to VaultChallenge.encode(devicePublic.encoded),
+                    "vault_public_key" to VaultChallenge.encode(pair.public.encoded),
+                    "vault_key_hw" to inspectSecurityLevel(pair.private),
+                ),
+            )
+        } catch (e: Exception) {
+            result.error("KEYSTORE", e.message, null)
+        }
+    }
+
     /** Signs a device-auth challenge with the non-biometric Device Key. */
     private fun signDevice(nonceB64: String, result: MethodChannel.Result) {
         VaultChallenge.problem(nonceB64)?.let { return result.error("INVALID", it, null) }
@@ -200,13 +226,15 @@ class BiometricVault(private val activity: Activity) : MethodChannel.MethodCallH
     private fun signVault(nonceB64: String, result: MethodChannel.Result) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return result.error("UNAVAILABLE", "Android 11+ required", null)
         VaultChallenge.problem(nonceB64)?.let { return result.error("INVALID", it, null) }
-        val key = privateKey(VAULT_KEY_ALIAS) ?: return result.error("NOT_PAIRED", "No Vault key paired", null)
+        val key = privateKey(VAULT_KEY_ALIAS)
+        if (key == null || prefs.getBoolean(KEY_VAULT_KEY_NEW, false)) return result.error("INVALIDATED", "No Vault key that the PC knows", null)
         val nonce = VaultChallenge.decode(nonceB64) ?: return result.error("INVALID", "Invalid challenge", null)
         val signature = try {
             Signature.getInstance("SHA256withECDSA").apply { initSign(key) }
         } catch (_: KeyPermanentlyInvalidatedException) {
-            clear()
-            return result.error("INVALIDATED", "Vault key invalidated (biometrics changed)", null)
+            // Only this key: with the Device Key everything outside the Vault goes on working.
+            runCatching { keyStore().deleteEntry(VAULT_KEY_ALIAS) }
+            return result.error("INVALIDATED", "Vault key invalidated (screen lock changed)", null)
         } catch (e: Exception) {
             return result.error("KEYSTORE", e.message, null)
         }
@@ -259,6 +287,7 @@ class BiometricVault(private val activity: Activity) : MethodChannel.MethodCallH
         internal const val PREFS = "hyprlink_device"
         private const val LEGACY_PREFS = "hyprlink_vault"
         internal const val KEY_DEVICE_ID = "device_id"
+        private const val KEY_VAULT_KEY_NEW = "vault_key_new"
         private const val AUTHENTICATORS =
             BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
     }

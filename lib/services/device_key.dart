@@ -24,6 +24,9 @@ class DeviceKeyStatus {
   final bool hasDeviceKey;
   final bool hasVaultKey;
 
+  /// Paired, but Android deleted the Vault Key, or the PC has not allowed the new one yet.
+  final bool needsVaultKey;
+
   /// Detected Android Keystore security level: 'strongbox', 'trusted_environment', 'software', or 'unknown'.
   final String deviceKeyHw;
   final String vaultKeyHw;
@@ -33,6 +36,7 @@ class DeviceKeyStatus {
     this.paired = false,
     this.hasDeviceKey = false,
     this.hasVaultKey = false,
+    this.needsVaultKey = false,
     this.deviceKeyHw = 'unknown',
     this.vaultKeyHw = 'unknown',
   });
@@ -85,6 +89,7 @@ class DeviceKey {
         paired: res?['paired'] == true,
         hasDeviceKey: res?['hasDeviceKey'] == true,
         hasVaultKey: res?['hasVaultKey'] == true,
+        needsVaultKey: res?['needsVaultKey'] == true,
         deviceKeyHw: (res?['deviceKeyHw'] ?? 'unknown').toString(),
         vaultKeyHw: (res?['vaultKeyHw'] ?? 'unknown').toString(),
       );
@@ -139,8 +144,32 @@ class DeviceKey {
       return await _channel.invokeMethod<String>('signVault', {'nonce': nonce});
     } on PlatformException catch (e) {
       if (e.code == 'CANCELLED') return null;
+      if (e.code == 'INVALIDATED') {
+        changes.value++;
+        throw DeviceKeyException(tr('The screen lock of this phone was changed. Unlock the Vault once in the app, and allow it on the PC.'));
+      }
       throw _map(e);
     }
+  }
+
+  /// A new Vault Key for a phone that stays paired. [vaultKeyAllowed] says that the PC took it.
+  static Future<GeneratedKeyPairSet> createVaultKey() async {
+    try {
+      final res = await _channel.invokeMapMethod<String, dynamic>('createVaultKey') ?? const {};
+      return GeneratedKeyPairSet(
+        devicePublicKey: '${res['device_public_key'] ?? ''}',
+        vaultPublicKey: '${res['vault_public_key'] ?? ''}',
+        deviceKeyHw: '',
+        vaultKeyHw: '${res['vault_key_hw'] ?? 'unknown'}',
+      );
+    } on PlatformException catch (e) {
+      throw _map(e);
+    }
+  }
+
+  static Future<void> vaultKeyAllowed() async {
+    await _channel.invokeMethod<void>('vaultKeyAllowed');
+    changes.value++;
   }
 
   static Future<void> clear() async {

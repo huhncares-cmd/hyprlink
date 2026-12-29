@@ -501,7 +501,6 @@ class AppState extends ChangeNotifier {
       }
       return (res['error'] ?? tr("Couldn't unlock")).toString();
     } on DeviceKeyException catch (e) {
-      if (e.invalidated) await DeviceKey.clear();
       return e.message;
     } catch (e) {
       return tr("Couldn't unlock. The PC isn't responding.");

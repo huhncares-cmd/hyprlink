@@ -9,6 +9,7 @@ import '../l10n/l10n.dart';
 import '../models/hypr_models.dart';
 import '../theme/hypr_theme.dart';
 import 'compat.dart';
+import 'device_key.dart';
 import 'host_discovery.dart';
 import 'mjpeg_parser.dart';
 import 'native.dart';
@@ -359,6 +360,21 @@ class HyprApiClient {
       }
     }
     return {'ok': false, 'error': tr("Can't reach the PC. Make sure both devices are on the same network.")};
+  }
+
+  /// Asks the PC to take a new Vault Key for this phone. [pollQrPairing] tells when it was allowed.
+  Future<Map<String, dynamic>> submitVaultKey(GeneratedKeyPairSet keys) async {
+    final res = await request('POST', '/api/v1/vault/key', body: {'vault_public_key': keys.vaultPublicKey, 'vault_key_hw': keys.vaultKeyHw});
+    if (res['_status'] == 404) return {'ok': false, 'error': tr('For this, update HyprLink on the PC first. Or pair this phone again.')};
+    if (res['ok'] != true) return res;
+    if (sha256Fingerprint(lastCertDer) != session.certPin) return {'ok': false, 'error': tr("Couldn't verify the PC. Try pairing again.")};
+    final code = computeRenewalSas(
+      salt: '${res['salt']}',
+      devicePublicKeyDer: base64Decode(keys.devicePublicKey),
+      vaultPublicKeyDer: base64Decode(keys.vaultPublicKey),
+      certDer: lastCertDer,
+    );
+    return res['code'] == code ? res : {'ok': false, 'error': tr("The codes don't match. Pairing was stopped for your security.")};
   }
 
   /// Whether this app and the PC fit together, which the PC also tells without a login. Null if it
