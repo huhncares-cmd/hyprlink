@@ -75,13 +75,16 @@ internal object DeviceReauth {
                 val http = BridgeHttp(baseUrl, "", pin)
                 val ch = http.postJson("/api/v1/auth/challenge", JSONObject().put("device_id", deviceId))
                 val nonce = VaultChallenge.decode(ch.optString("nonce")) ?: return Result(Outcome.TRANSIENT)
-                val sig = VaultChallenge.encode(VaultChallenge.sign(key, nonce))
+                val version = VaultChallenge.version(ch.optInt("signature_version", 1))
+                val message = VaultChallenge.message(version, "device", deviceId, pin, nonce) ?: return Result(Outcome.TRANSIENT)
+                val sig = VaultChallenge.encode(VaultChallenge.sign(key, message))
                 val res = http.postJson(
                     "/api/v1/auth/device",
                     JSONObject()
                         .put("device_id", deviceId)
                         .put("challenge_id", ch.optString("challenge_id"))
-                        .put("signature", sig),
+                        .put("signature", sig)
+                        .put("signature_version", version),
                 )
                 res.optString("token")
             } catch (e: BridgeHttp.HttpError) {

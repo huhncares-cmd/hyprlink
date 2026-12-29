@@ -56,8 +56,19 @@ class BiometricVault(private val activity: Activity) : MethodChannel.MethodCallH
                 prefs.edit().remove(KEY_VAULT_KEY_NEW).apply()
                 result.success(null)
             }
-            "signDevice" -> signDevice(call.argument<String>("nonce").orEmpty(), result)
-            "signVault", "sign" -> signVault(call.argument<String>("nonce").orEmpty(), result)
+            "signDevice", "signVault" -> {
+                val nonce = call.argument<String>("nonce").orEmpty()
+                VaultChallenge.problem(nonce)?.let { return result.error("INVALID", it, null) }
+                val vault = call.method == "signVault"
+                val message = VaultChallenge.message(
+                    call.argument<Int>("version") ?: 1,
+                    if (vault) "vault" else "device",
+                    prefs.getString(KEY_DEVICE_ID, "").orEmpty(),
+                    call.argument<String>("pin").orEmpty(),
+                    VaultChallenge.decode(nonce) ?: ByteArray(0),
+                ) ?: return result.error("INVALID", "Invalid challenge", null)
+                if (vault) signVault(message, result) else signDevice(message, result)
+            }
             "clear" -> {
                 clear()
                 result.success(null)
@@ -211,24 +222,20 @@ class BiometricVault(private val activity: Activity) : MethodChannel.MethodCallH
     }
 
     /** Signs a device-auth challenge with the non-biometric Device Key. */
-    private fun signDevice(nonceB64: String, result: MethodChannel.Result) {
-        VaultChallenge.problem(nonceB64)?.let { return result.error("INVALID", it, null) }
+    private fun signDevice(message: ByteArray, result: MethodChannel.Result) {
         val key = privateKey(DEVICE_KEY_ALIAS) ?: return result.error("NOT_PAIRED", "No device key paired", null)
-        val nonce = VaultChallenge.decode(nonceB64) ?: return result.error("INVALID", "Invalid challenge", null)
         try {
-            result.success(VaultChallenge.encode(VaultChallenge.sign(key, nonce)))
+            result.success(VaultChallenge.encode(VaultChallenge.sign(key, message)))
         } catch (e: Exception) {
             result.error("CRYPTO", e.message, null)
         }
     }
 
     /** Signs a Vault challenge with the biometric-bound Vault Key after BiometricPrompt succeeds. */
-    private fun signVault(nonceB64: String, result: MethodChannel.Result) {
+    private fun signVault(message: ByteArray, result: MethodChannel.Result) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return result.error("UNAVAILABLE", "Android 11+ required", null)
-        VaultChallenge.problem(nonceB64)?.let { return result.error("INVALID", it, null) }
         val key = privateKey(VAULT_KEY_ALIAS)
         if (key == null || prefs.getBoolean(KEY_VAULT_KEY_NEW, false)) return result.error("INVALIDATED", "No Vault key that the PC knows", null)
-        val nonce = VaultChallenge.decode(nonceB64) ?: return result.error("INVALID", "Invalid challenge", null)
         val signature = try {
             Signature.getInstance("SHA256withECDSA").apply { initSign(key) }
         } catch (_: KeyPermanentlyInvalidatedException) {
@@ -260,7 +267,7 @@ class BiometricVault(private val activity: Activity) : MethodChannel.MethodCallH
                     reply {
                         try {
                             val s = authResult.cryptoObject?.signature ?: signature
-                            s.update(nonce)
+                            s.update(message)
                             result.success(VaultChallenge.encode(s.sign()))
                         } catch (e: Exception) {
                             result.error("CRYPTO", e.message, null)
@@ -310,10 +317,29 @@ internal object VaultChallenge {
     fun decode(nonceB64: String): ByteArray? =
         decodeRaw(nonceB64)?.takeIf { nonceB64.isNotBlank() && it.size in MIN_BYTES..MAX_BYTES }
 
-    fun sign(key: PrivateKey, nonce: ByteArray): ByteArray =
+    /** The newest way to sign that this app and a PC with [offered] both know. */
+    fun version(offered: Int): Int = if (offered >= 2) 2 else 1
+
+    /**
+     * What is signed, matching `hyprlink_desktop.security.signed_message`, or null if it must not be.
+     * Version 1 is the bare nonce. Version 2 names the PC by the certificate this phone really talks
+     * to ([pin]) and the purpose, so one PC cannot use the answer to sign in to another one.
+     */
+    fun message(version: Int, purpose: String, deviceId: String, pin: String, nonce: ByteArray): ByteArray? {
+        // An old-style nonce that is a new-style message in disguise
+        if (version < 2) return nonce.takeUnless { String(it, Charsets.ISO_8859_1).startsWith(PREFIX) }
+        val hex = pin.replace(":", "")
+        if (hex.length != 64 || deviceId.isEmpty()) return null
+        val fingerprint = ByteArray(32) { (hex.substring(it * 2, it * 2 + 2).toIntOrNull(16) ?: return null).toByte() }
+        return "$PREFIX-v2\u0000$purpose\u0000$deviceId\u0000".toByteArray() + fingerprint + nonce
+    }
+
+    private const val PREFIX = "hyprlink-auth"
+
+    fun sign(key: PrivateKey, message: ByteArray): ByteArray =
         Signature.getInstance("SHA256withECDSA").apply {
             initSign(key)
-            update(nonce)
+            update(message)
         }.sign()
 
     fun encode(bytes: ByteArray): String = java.util.Base64.getEncoder().encodeToString(bytes)

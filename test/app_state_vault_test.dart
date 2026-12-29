@@ -131,6 +131,26 @@ void main() {
       }
     }
 
+    test('signs for this PC, and in the old way for an old one', () async {
+      needsKey = false;
+      final asked = <Object?>[];
+      messenger.setMockMethodCallHandler(channels[2], (call) async {
+        if (call.method == 'signVault') asked.add(call.arguments);
+        return call.method == 'deviceId' ? 'phone-1' : 'c2ln';
+      });
+      for (final offered in [2, null]) {
+        api.responses['/api/v1/vault/challenge'] = {'ok': true, '_status': 200, 'challenge_id': 'c', 'nonce': 'AAAA', 'signature_version': ?offered};
+        expect(await state.unlockVaultWithBiometrics(), isNull);
+        state.setVault(false, triggerRefresh: false);
+      }
+      final pin = api.session.certPin;
+      expect(asked, [
+        {'nonce': 'AAAA', 'version': 2, 'pin': pin},
+        {'nonce': 'AAAA', 'version': 1, 'pin': pin},
+      ]);
+      expect([for (final c in api.to('/api/v1/vault/unlock')) c.body!['signature_version']], [2, 1]);
+    });
+
     test('nothing else is forgotten', () async {
       expect(await state.unlockVaultWithBiometrics(), contains('screen lock'));
       expect(calls, ['deviceId', 'signVault']); // neither "clear" nor a lost session

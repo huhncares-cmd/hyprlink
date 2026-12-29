@@ -129,19 +129,26 @@ class DeviceKey {
     }
   }
 
+  /// The way of signing that this app and the PC both know. It goes back with the signature.
+  static int signatureVersion(Map<String, dynamic> challenge) => (challenge['signature_version'] is num ? challenge['signature_version'] as num : 1) >= 2 ? 2 : 1;
+
+  /// What Android needs to sign: from version 2 on, the answer only fits the PC with this [pin].
+  static Map<String, Object> _toSign(Map<String, dynamic> challenge, String pin) =>
+      {'nonce': '${challenge['nonce']}', 'version': signatureVersion(challenge), 'pin': pin};
+
   /// Signs a device-auth challenge with the non-biometric Device Key.
-  static Future<String> signDevice(String nonce) async {
+  static Future<String> signDevice(Map<String, dynamic> challenge, String pin) async {
     try {
-      return await _channel.invokeMethod<String>('signDevice', {'nonce': nonce}) ?? '';
+      return await _channel.invokeMethod<String>('signDevice', _toSign(challenge, pin)) ?? '';
     } on PlatformException catch (e) {
       throw _map(e);
     }
   }
 
   /// Signs a Vault challenge with the biometric-bound Vault Key. Returns null if cancelled.
-  static Future<String?> signVault(String nonce) async {
+  static Future<String?> signVault(Map<String, dynamic> challenge, String pin) async {
     try {
-      return await _channel.invokeMethod<String>('signVault', {'nonce': nonce});
+      return await _channel.invokeMethod<String>('signVault', _toSign(challenge, pin));
     } on PlatformException catch (e) {
       if (e.code == 'CANCELLED') return null;
       if (e.code == 'INVALIDATED') {

@@ -332,6 +332,7 @@ class HyprApiClient {
             'vault_public_key': vaultPublicKey,
             'device_key_hw': deviceKeyHw,
             'vault_key_hw': vaultKeyHw,
+            'signature_version': 2,
           },
         );
         if (res['ok'] == true) {
@@ -413,11 +414,18 @@ class HyprApiClient {
   Future<Map<String, dynamic>> authDeviceChallenge(String deviceId) =>
       request('POST', '/api/v1/auth/challenge', body: {'device_id': deviceId});
 
-  Future<Map<String, dynamic>> verifyDeviceChallenge(String deviceId, String challengeId, String signature) async {
+  Map<String, dynamic> _signed(String deviceId, Map<String, dynamic> challenge, String signature) => {
+        'device_id': deviceId,
+        'challenge_id': '${challenge['challenge_id']}',
+        'signature': signature,
+        'signature_version': DeviceKey.signatureVersion(challenge),
+      };
+
+  Future<Map<String, dynamic>> verifyDeviceChallenge(String deviceId, Map<String, dynamic> challenge, String signature) async {
     final res = await request(
       'POST',
       '/api/v1/auth/device',
-      body: {'device_id': deviceId, 'challenge_id': challengeId, 'signature': signature},
+      body: _signed(deviceId, challenge, signature),
     );
     if (res['ok'] == true && res['token'] != null) {
       session = session.copyWith(
@@ -623,9 +631,9 @@ class HyprApiClient {
   Future<Map<String, dynamic>> vaultChallenge(String deviceId) =>
       request('POST', '/api/v1/vault/challenge', body: {'device_id': deviceId});
 
-  Future<Map<String, dynamic>> unlockVault(String deviceId, String challengeId, String signature) async {
+  Future<Map<String, dynamic>> unlockVault(String deviceId, Map<String, dynamic> challenge, String signature) async {
     final res = await request('POST', '/api/v1/vault/unlock',
-        body: {'device_id': deviceId, 'challenge_id': challengeId, 'signature': signature});
+        body: _signed(deviceId, challenge, signature));
     if (res['ok'] == true) shellToken = (res['vault_token'] ?? res['shell_token'] ?? '').toString();
     return res;
   }

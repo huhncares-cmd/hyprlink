@@ -487,9 +487,9 @@ class AppState extends ChangeNotifier {
         return '';
       }
       if (challenge['ok'] != true) return (challenge['error'] ?? tr("The PC isn't responding")).toString();
-      final signature = await DeviceKey.signVault(challenge['nonce'].toString());
+      final signature = await DeviceKey.signVault(challenge, api.session.certPin);
       if (signature == null) return ''; // user cancelled the prompt
-      final res = await api.unlockVault(deviceId, challenge['challenge_id'].toString(), signature);
+      final res = await api.unlockVault(deviceId, challenge, signature);
       if (res['ok'] == true) {
         setVault(true);
         return null;
@@ -547,9 +547,9 @@ class AppState extends ChangeNotifier {
       if (devId.isEmpty) return DeviceReauthResult.rejected; // nothing left to re-authenticate with
       final ch = await api.authDeviceChallenge(devId);
       if (ch['ok'] != true) return classifyReauthFailure(ch);
-      final sig = await DeviceKey.signDevice(ch['nonce'].toString());
+      final sig = await DeviceKey.signDevice(ch, api.session.certPin);
       if (sig.isEmpty) return DeviceReauthResult.transient;
-      final res = await api.verifyDeviceChallenge(devId, ch['challenge_id'].toString(), sig);
+      final res = await api.verifyDeviceChallenge(devId, ch, sig);
       if (res['ok'] == true && api.token.isNotEmpty) {
         onEndpointChanged?.call(api.baseUrl, api.session.allKnownUrls);
         return DeviceReauthResult.success;
