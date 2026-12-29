@@ -285,3 +285,19 @@ class AppVersionTest {
         assertEquals("", AppVersion.sanitize(""))
     }
 }
+
+class PrivateCacheTest {
+    @Test
+    fun copiedPicturesAreGoneAfterLocking() {
+        val dir = Files.createTempDirectory("clip").toFile()
+        try {
+            File(dir, "opened.pdf").writeText("x")
+            val picture = ClipboardBridge.mediaFile(dir, "clipboard.png", byteArrayOf(1, 2, 3)).apply { writeBytes(byteArrayOf(1, 2, 3)) }
+            assertTrue(picture.exists())
+            FileStorageHelper.emptyFolder(dir)
+            assertEquals(emptyList<String>(), dir.list().orEmpty().toList())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+}

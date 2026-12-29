@@ -47,14 +47,12 @@ object FileStorageHelper {
     }
 
     fun clearPrivateCaches(ctx: Context) {
-        for (sub in listOf("hyprlink_open", "hyprlink_clip")) {
-            runCatching {
-                val dir = File(ctx.cacheDir, sub)
-                if (dir.exists()) {
-                    dir.listFiles()?.forEach { it.delete() }
-                }
-            }
-        }
+        for (sub in listOf("hyprlink_open", "hyprlink_clip")) runCatching { emptyFolder(File(ctx.cacheDir, sub)) }
+    }
+
+    /** Copied pictures are in folders of their own, which delete() alone does not remove. */
+    internal fun emptyFolder(dir: File) {
+        dir.listFiles()?.forEach { it.deleteRecursively() }
     }
 
     private val EXTRA_MIME_TYPES = mapOf(
