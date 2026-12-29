@@ -97,6 +97,9 @@ void main() {
               'getAppInfo' => {'version_name': '3.0.0', 'version_code': 12, 'device_model': 'Fairphone 5', 'android_release': '15', 'android_sdk': 35},
               'status' => {'available': true, 'paired': true, 'hasDeviceKey': true, 'hasVaultKey': true, 'deviceKeyHw': 'strongbox', 'vaultKeyHw': 'strongbox'},
               'createKeyPairSet' => {'device_public_key': 'a', 'vault_public_key': 'b'},
+              'get' when (call.arguments as Map)['key'] == 'other_pcs' && name == 'my-pc' => jsonEncode([
+                  {'base_url': 'https://192.168.1.44:8765', 'hostname': 'living-room', 'token': 't', 'cert_pin': 'BB', 'slot': '2'},
+                ]),
               _ => null,
             },
           );

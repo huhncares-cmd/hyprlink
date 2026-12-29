@@ -30,6 +30,9 @@ import java.security.spec.ECGenParameterSpec
  *    deletes it when the screen lock is removed. The phone stays paired then: [createVaultKey]
  *    makes a new one, which somebody has to allow at the PC.
  *
+ * Every paired PC has a key pair of its own, so no PC can tell from the key which other PCs this
+ * phone uses. The first one keeps the plain names, the others add their slot ([PcSlot]).
+ *
  * Inspects `KeyInfo` to report real hardware-backing security level (`strongbox`,
  * `trusted_environment`, or `software`) truthfully instead of assuming hardware backing.
  */
@@ -43,17 +46,18 @@ class BiometricVault(private val activity: Activity) : MethodChannel.MethodCallH
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        val pc = PcSlot.of(call.argument<String>("slot").orEmpty()) ?: return result.error("INVALID", "Invalid slot", null)
         when (call.method) {
-            "status" -> result.success(statusMap())
-            "deviceId" -> result.success(prefs.getString(KEY_DEVICE_ID, "") ?: "")
+            "status" -> result.success(statusMap(pc))
+            "deviceId" -> result.success(prefs.getString(pc.deviceId, "") ?: "")
             "setDeviceId" -> {
-                prefs.edit().putString(KEY_DEVICE_ID, call.argument<String>("device_id").orEmpty()).apply()
+                prefs.edit().putString(pc.deviceId, call.argument<String>("device_id").orEmpty()).apply()
                 result.success(null)
             }
-            "createKeyPairSet" -> createKeyPairSet(result)
-            "createVaultKey" -> createVaultKey(result)
+            "createKeyPairSet" -> createKeyPairSet(pc, result)
+            "createVaultKey" -> createVaultKey(pc, result)
             "vaultKeyAllowed" -> {
-                prefs.edit().remove(KEY_VAULT_KEY_NEW).apply()
+                prefs.edit().remove(pc.vaultKeyNew).apply()
                 result.success(null)
             }
             "signDevice", "signVault" -> {
@@ -63,25 +67,25 @@ class BiometricVault(private val activity: Activity) : MethodChannel.MethodCallH
                 val message = VaultChallenge.message(
                     call.argument<Int>("version") ?: 1,
                     if (vault) "vault" else "device",
-                    prefs.getString(KEY_DEVICE_ID, "").orEmpty(),
+                    prefs.getString(pc.deviceId, "").orEmpty(),
                     call.argument<String>("pin").orEmpty(),
                     VaultChallenge.decode(nonce) ?: ByteArray(0),
                 ) ?: return result.error("INVALID", "Invalid challenge", null)
-                if (vault) signVault(message, result) else signDevice(message, result)
+                if (vault) signVault(pc, message, result) else signDevice(pc, message, result)
             }
             "clear" -> {
-                clear()
+                clear(pc)
                 result.success(null)
             }
             else -> result.notImplemented()
         }
     }
 
-    private fun statusMap(): Map<String, Any> {
-        val devKey = privateKey(DEVICE_KEY_ALIAS)
-        val vltKey = privateKey(VAULT_KEY_ALIAS)
-        val devId = prefs.getString(KEY_DEVICE_ID, "").orEmpty()
-        val vaultReady = vltKey != null && !prefs.getBoolean(KEY_VAULT_KEY_NEW, false)
+    private fun statusMap(pc: PcSlot): Map<String, Any> {
+        val devKey = privateKey(pc.deviceKey)
+        val vltKey = privateKey(pc.vaultKey)
+        val devId = prefs.getString(pc.deviceId, "").orEmpty()
+        val vaultReady = vltKey != null && !prefs.getBoolean(pc.vaultKeyNew, false)
         return mapOf(
             "available" to isAvailable(),
             "paired" to (devId.isNotEmpty() && devKey != null && vaultReady),
@@ -128,10 +132,10 @@ class BiometricVault(private val activity: Activity) : MethodChannel.MethodCallH
         }
     }
 
-    private fun clear() {
-        prefs.edit().clear().apply()
-        runCatching { keyStore().deleteEntry(DEVICE_KEY_ALIAS) }
-        runCatching { keyStore().deleteEntry(VAULT_KEY_ALIAS) }
+    private fun clear(pc: PcSlot) {
+        prefs.edit().remove(pc.deviceId).remove(pc.vaultKeyNew).apply()
+        runCatching { keyStore().deleteEntry(pc.deviceKey) }
+        runCatching { keyStore().deleteEntry(pc.vaultKey) }
     }
 
     private fun generateEcKey(alias: String, requireBiometric: Boolean): KeyPair {
@@ -181,14 +185,14 @@ class BiometricVault(private val activity: Activity) : MethodChannel.MethodCallH
     }
 
     /** Generates independent Device Key and Biometric Vault Key; returns both SPKI public keys + HW levels. */
-    private fun createKeyPairSet(result: MethodChannel.Result) {
+    private fun createKeyPairSet(pc: PcSlot, result: MethodChannel.Result) {
         if (!isAvailable()) {
             return result.error("UNAVAILABLE", activity.getString(R.string.vault_needs_lock), null)
         }
         try {
-            clear()
-            val devPair = generateEcKey(DEVICE_KEY_ALIAS, requireBiometric = false)
-            val vltPair = generateEcKey(VAULT_KEY_ALIAS, requireBiometric = true)
+            clear(pc)
+            val devPair = generateEcKey(pc.deviceKey, requireBiometric = false)
+            val vltPair = generateEcKey(pc.vaultKey, requireBiometric = true)
             result.success(
                 mapOf(
                     "device_public_key" to VaultChallenge.encode(devPair.public.encoded),
@@ -203,12 +207,12 @@ class BiometricVault(private val activity: Activity) : MethodChannel.MethodCallH
     }
 
     /** A new Vault Key for a phone that stays paired. It counts once the PC allowed it ("vaultKeyAllowed"). */
-    private fun createVaultKey(result: MethodChannel.Result) {
+    private fun createVaultKey(pc: PcSlot, result: MethodChannel.Result) {
         if (!isAvailable()) return result.error("UNAVAILABLE", activity.getString(R.string.vault_needs_lock), null)
         try {
-            val devicePublic = keyStore().getCertificate(DEVICE_KEY_ALIAS)?.publicKey ?: return result.error("NOT_PAIRED", "No device key paired", null)
-            prefs.edit().putBoolean(KEY_VAULT_KEY_NEW, true).commit() // before the old key is overwritten
-            val pair = generateEcKey(VAULT_KEY_ALIAS, requireBiometric = true)
+            val devicePublic = keyStore().getCertificate(pc.deviceKey)?.publicKey ?: return result.error("NOT_PAIRED", "No device key paired", null)
+            prefs.edit().putBoolean(pc.vaultKeyNew, true).commit() // before the old key is overwritten
+            val pair = generateEcKey(pc.vaultKey, requireBiometric = true)
             result.success(
                 mapOf(
                     "device_public_key" to VaultChallenge.encode(devicePublic.encoded),
@@ -222,8 +226,8 @@ class BiometricVault(private val activity: Activity) : MethodChannel.MethodCallH
     }
 
     /** Signs a device-auth challenge with the non-biometric Device Key. */
-    private fun signDevice(message: ByteArray, result: MethodChannel.Result) {
-        val key = privateKey(DEVICE_KEY_ALIAS) ?: return result.error("NOT_PAIRED", "No device key paired", null)
+    private fun signDevice(pc: PcSlot, message: ByteArray, result: MethodChannel.Result) {
+        val key = privateKey(pc.deviceKey) ?: return result.error("NOT_PAIRED", "No device key paired", null)
         try {
             result.success(VaultChallenge.encode(VaultChallenge.sign(key, message)))
         } catch (e: Exception) {
@@ -232,15 +236,15 @@ class BiometricVault(private val activity: Activity) : MethodChannel.MethodCallH
     }
 
     /** Signs a Vault challenge with the biometric-bound Vault Key after BiometricPrompt succeeds. */
-    private fun signVault(message: ByteArray, result: MethodChannel.Result) {
+    private fun signVault(pc: PcSlot, message: ByteArray, result: MethodChannel.Result) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return result.error("UNAVAILABLE", "Android 11+ required", null)
-        val key = privateKey(VAULT_KEY_ALIAS)
-        if (key == null || prefs.getBoolean(KEY_VAULT_KEY_NEW, false)) return result.error("INVALIDATED", "No Vault key that the PC knows", null)
+        val key = privateKey(pc.vaultKey)
+        if (key == null || prefs.getBoolean(pc.vaultKeyNew, false)) return result.error("INVALIDATED", "No Vault key that the PC knows", null)
         val signature = try {
             Signature.getInstance("SHA256withECDSA").apply { initSign(key) }
         } catch (_: KeyPermanentlyInvalidatedException) {
             // Only this key: with the Device Key everything outside the Vault goes on working.
-            runCatching { keyStore().deleteEntry(VAULT_KEY_ALIAS) }
+            runCatching { keyStore().deleteEntry(pc.vaultKey) }
             return result.error("INVALIDATED", "Vault key invalidated (screen lock changed)", null)
         } catch (e: Exception) {
             return result.error("KEYSTORE", e.message, null)
@@ -287,16 +291,25 @@ class BiometricVault(private val activity: Activity) : MethodChannel.MethodCallH
     companion object {
         const val CHANNEL = "dev.matjeschk.hyprlink/vault"
         internal const val KEYSTORE = "AndroidKeyStore"
-        internal const val DEVICE_KEY_ALIAS = "hyprlink_device_key_v2"
-        private const val VAULT_KEY_ALIAS = "hyprlink_vault_key_v2"
         private const val LEGACY_DEVICE_ALIAS = "hyprlink_device_key"
         private const val LEGACY_VAULT_ALIAS = "hyprlink_vault_key"
         internal const val PREFS = "hyprlink_device"
         private const val LEGACY_PREFS = "hyprlink_vault"
-        internal const val KEY_DEVICE_ID = "device_id"
-        private const val KEY_VAULT_KEY_NEW = "vault_key_new"
         private const val AUTHENTICATORS =
             BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+    }
+}
+
+/** Where the keys for one of the paired PCs are. Slot "" is the first PC, also from older versions. */
+internal class PcSlot private constructor(slot: String) {
+    private val suffix = if (slot.isEmpty()) "" else ".$slot"
+    val deviceKey = "hyprlink_device_key_v2$suffix"
+    val vaultKey = "hyprlink_vault_key_v2$suffix"
+    val deviceId = "device_id$suffix"
+    val vaultKeyNew = "vault_key_new$suffix"
+
+    companion object {
+        fun of(slot: String): PcSlot? = if (slot.length <= 8 && slot.all { it in '0'..'9' }) PcSlot(slot) else null
     }
 }
 

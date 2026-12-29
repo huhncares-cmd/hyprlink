@@ -23,11 +23,15 @@ class LoginScreen extends StatefulWidget {
   final VoidCallback onAuthenticated;
   final bool autoScan;
 
+  /// Set when another PC is in use already and stays paired.
+  final VoidCallback? onCancel;
+
   const LoginScreen({
     super.key,
     required this.api,
     required this.onAuthenticated,
     this.autoScan = true,
+    this.onCancel,
   });
 
   @override
@@ -49,9 +53,12 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   void dispose() {
     _pollTimer?.cancel();
+    if (_pairRequestId.isNotEmpty) DeviceKey.clear(_slot); // left while the PC was still asked
     _manualInput.dispose();
     super.dispose();
   }
+
+  String get _slot => widget.api.session.slot;
 
   Future<void> _scanQr() async {
     setState(() => _error = null);
@@ -79,7 +86,7 @@ class _LoginScreenState extends State<LoginScreen> {
       _error = null;
     });
     try {
-      final keys = await DeviceKey.createKeyPairSet();
+      final keys = await DeviceKey.createKeyPairSet(_slot);
       final phone = await Native.phoneStatus();
       final model = (phone['model'] ?? 'Android').toString().trim();
       final res = await widget.api.submitQrPairing(
@@ -93,7 +100,7 @@ class _LoginScreenState extends State<LoginScreen> {
       if (!mounted) return;
       if (res['ok'] != true) {
         final problem = await widget.api.compatProblem();
-        await DeviceKey.clear();
+        await DeviceKey.clear(_slot);
         if (!mounted) return;
         setState(() => _error = problem != null && problem.exists ? problem.text : (res['error'] ?? tr('Pairing failed')).toString());
         return;
@@ -124,12 +131,13 @@ class _LoginScreenState extends State<LoginScreen> {
       if (status == 'pending') return;
       _pollTimer?.cancel();
       if (status == 'approved' && res['device_id'] != null && widget.api.token.isNotEmpty) {
-        await DeviceKey.setDeviceId(res['device_id'].toString());
+        await DeviceKey.setDeviceId(_slot, res['device_id'].toString());
         if (!mounted) return;
+        _pairRequestId = '';
         widget.onAuthenticated();
         return;
       }
-      await DeviceKey.clear();
+      await DeviceKey.clear(_slot);
       setState(() {
         _pairRequestId = '';
         _pairPollSecret = '';
@@ -145,7 +153,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   void _cancelWaiting() {
     _pollTimer?.cancel();
-    DeviceKey.clear();
+    DeviceKey.clear(_slot);
     setState(() {
       _pairRequestId = '';
       _pairPollSecret = '';
@@ -173,7 +181,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Txt('HyprLink', 44, w: 650, round: 100, color: c.onSurface),
                         const Gap(6),
-                        Text(waiting ? tr('Compare the codes') : tr('Connect your phone to your PC'), style: flex(18, h: 1.35, color: c.onSurfaceVariant)),
+                        Text(waiting ? tr('Compare the codes') : widget.onCancel == null ? tr('Connect your phone to your PC') : tr('Pair another PC'), style: flex(18, h: 1.35, color: c.onSurfaceVariant)),
                       ]),
                     ),
                     const Gap(28),
@@ -181,7 +189,11 @@ class _LoginScreenState extends State<LoginScreen> {
                     if (_error != null) ...[const Gap(12), Notice(_error!)],
                     const Spacer(),
                     const Gap(24),
-                    Center(child: TextButton(onPressed: () => SettingsSheet.show(context, api: widget.api), child: Text(tr('Settings')))),
+                    Center(
+                      child: widget.onCancel == null
+                          ? TextButton(onPressed: () => SettingsSheet.show(context, api: widget.api), child: Text(tr('Settings')))
+                          : TextButton(onPressed: widget.onCancel, child: Text(tr('Back'))),
+                    ),
                   ]),
                 ),
               ),

@@ -35,7 +35,15 @@ class HyprApiClient {
   Uint8List lastCertDer = Uint8List(0);
   late HttpClient _http = _client();
 
-  HyprApiClient(this.session);
+  HyprApiClient(this.session, {this.saves = true});
+
+  /// Whether [session] is the one of the PC in use. An answer of the PC that was in use before must
+  /// not bring it back, and a new PC takes over only after it was paired.
+  bool saves;
+
+  Future<void> _save() async {
+    if (saves) await SessionStore.save(session);
+  }
 
   /// Drops pooled sockets (essential after switching Wi-Fi/VPN networks so stale TCP
   /// keep-alives don't stall new requests). By default keeps any in-flight request alive.
@@ -262,7 +270,7 @@ class HyprApiClient {
     if (host.fingerprint != session.certPin) {
       return {
         'ok': false,
-        'error': tr('This is a different PC. Sign out first to connect to it.'),
+        'error': tr('This is a different PC. Pair this phone with it first.'),
       };
     }
     await _adoptHost(host);
@@ -275,7 +283,7 @@ class HyprApiClient {
       session = session.copyWith(hostname: host.hostname);
     }
     resetHttpClient();
-    await SessionStore.save(session);
+    await _save();
   }
 
   /// Remembers additional LAN/VPN IPs reported by the desktop so future Wi-Fi switches roam instantly.
@@ -296,7 +304,7 @@ class HyprApiClient {
       return false;
     }
     session = updated;
-    await SessionStore.save(session);
+    await _save();
     return true;
   }
 
@@ -317,6 +325,7 @@ class HyprApiClient {
         knownUrls: qr.urls.map(normalizeBaseUrl).where((u) => u.isNotEmpty).toList(),
         hostname: qr.hostname,
         certPin: qr.fingerprint,
+        slot: session.slot,
       );
       resetHttpClient(force: true);
       try {
@@ -405,7 +414,7 @@ class HyprApiClient {
         username: (res['username'] ?? session.username).toString(),
         hostname: (res['hostname'] ?? session.hostname).toString(),
       );
-      await SessionStore.save(session);
+      await _save();
     }
     return res;
   }
@@ -433,7 +442,7 @@ class HyprApiClient {
         username: (res['username'] ?? session.username).toString(),
         hostname: (res['hostname'] ?? session.hostname).toString(),
       );
-      await SessionStore.save(session);
+      await _save();
     }
     return res;
   }
@@ -441,7 +450,7 @@ class HyprApiClient {
   Future<void> logout({bool everywhere = false, bool skipRemote = false}) async {
     if (!skipRemote && session.token.isNotEmpty) {
       try {
-        await request('POST', '/api/v1/auth/logout', body: {'everywhere': everywhere});
+        await request('POST', '/api/v1/auth/logout', body: {'everywhere': everywhere}, timeout: const Duration(seconds: 5));
       } catch (_) {}
     }
     shellToken = '';

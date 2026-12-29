@@ -145,8 +145,8 @@ void main() {
       }
       final pin = api.session.certPin;
       expect(asked, [
-        {'nonce': 'AAAA', 'version': 2, 'pin': pin},
-        {'nonce': 'AAAA', 'version': 1, 'pin': pin},
+        {'slot': '', 'nonce': 'AAAA', 'version': 2, 'pin': pin},
+        {'slot': '', 'nonce': 'AAAA', 'version': 1, 'pin': pin},
       ]);
       expect([for (final c in api.to('/api/v1/vault/unlock')) c.body!['signature_version']], [2, 1]);
     });

@@ -272,10 +272,9 @@ class PhoneNotificationListener : NotificationListenerService() {
         }
     }
 
-    private fun readBridgeCreds(): Triple<String, String, List<String>>? {
+    private fun readBridgeCreds(): Triple<String, String, List<String>>? = synchronized(DeviceReauth.storeLock) {
         val prefs = getSharedPreferences(DesktopMediaService.PREFS, Context.MODE_PRIVATE)
-        val token = DesktopMediaService.readToken(this)
-        val pin = DesktopMediaService.readPin(this)
+        val (token, pin) = DesktopMediaService.readLogin(this)
         val primary = prefs.getString(DesktopMediaService.KEY_BASE_URL, "").orEmpty()
         val known = prefs.getString(DesktopMediaService.KEY_KNOWN_URLS, "").orEmpty()
             .split("\n").map { it.trim() }.filter { it.isNotEmpty() }
@@ -304,8 +303,7 @@ class PhoneNotificationListener : NotificationListenerService() {
         return when (renewed.outcome) {
             DeviceReauth.Outcome.RENEWED -> renewed.token
             DeviceReauth.Outcome.REJECTED -> {
-                clearSensitiveState()
-                DesktopMediaService.clearToken(this)
+                DesktopMediaService.forgetRejected(this, pin)
                 ""
             }
             DeviceReauth.Outcome.SIGNED_OUT -> {

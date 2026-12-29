@@ -30,6 +30,7 @@ class MediaChannelHandler(
                     call.argument<String>("pin").orEmpty(),
                     call.argument<String>("host").orEmpty(),
                     known,
+                    call.argument<String>("slot").orEmpty(),
                 )
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                     activity.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED

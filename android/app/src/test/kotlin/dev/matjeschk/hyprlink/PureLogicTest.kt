@@ -251,6 +251,28 @@ class DesktopAudioFramingTest {
     }
 }
 
+class PcSlotTest {
+    @Test
+    fun theFirstPcKeepsTheNamesOfOlderVersions() {
+        val first = PcSlot.of("")!!
+        assertEquals(
+            listOf("hyprlink_device_key_v2", "hyprlink_vault_key_v2", "device_id", "vault_key_new"),
+            listOf(first.deviceKey, first.vaultKey, first.deviceId, first.vaultKeyNew),
+        )
+    }
+
+    @Test
+    fun noTwoPcsShareAnything() {
+        val names = listOf("", "2", "3", "22").flatMap { slot -> PcSlot.of(slot)!!.let { listOf(it.deviceKey, it.vaultKey, it.deviceId, it.vaultKeyNew) } }
+        assertEquals(names.size, names.toSet().size)
+    }
+
+    @Test
+    fun onlyNumbersAreSlots() {
+        for (bad in listOf("a", "2.", " 2", "-1", "123456789", "٣")) assertNull(bad, PcSlot.of(bad))
+    }
+}
+
 class DeviceReauthLogicTest {
     private fun body(json: String) = org.json.JSONObject(json)
 

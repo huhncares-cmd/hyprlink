@@ -451,6 +451,7 @@ class AppState extends ChangeNotifier {
       moduleEnabled('windows');
 
   void _applyCapabilities(Map<String, dynamic> res) {
+    if (_disposed) return;
     if (res['capabilities'] is Map) {
       _capabilitiesLoaded = true;
       final caps = Map<String, dynamic>.from(res['capabilities'] as Map);
@@ -489,6 +490,7 @@ class AppState extends ChangeNotifier {
   double terminalFontSize = 13;
 
   void setVault(bool open, {bool triggerRefresh = true}) {
+    if (_disposed) return; // a late answer of a PC that is no longer in use
     final effectiveOpen = open && api.shellToken.isNotEmpty;
     if (!effectiveOpen) {
       api.shellToken = '';
@@ -522,16 +524,16 @@ class AppState extends ChangeNotifier {
   /// pairing gone and the session already handed to [onSessionLost]), otherwise an error message.
   Future<String?> unlockVaultWithBiometrics() async {
     try {
-      final deviceId = await DeviceKey.deviceId();
+      final deviceId = await DeviceKey.deviceId(api.session.slot);
       if (deviceId.isEmpty) return tr('Pair this phone with the QR code first.');
       final challenge = await api.vaultChallenge(deviceId);
       if (challenge['device_unknown'] == true) {
-        await DeviceKey.clear();
+        await DeviceKey.clear(api.session.slot);
         onSessionLost();
         return '';
       }
       if (challenge['ok'] != true) return (challenge['error'] ?? tr("The PC isn't responding")).toString();
-      final signature = await DeviceKey.signVault(challenge, api.session.certPin);
+      final signature = await DeviceKey.signVault(challenge, api.session);
       if (signature == null) return ''; // user cancelled the prompt
       final res = await api.unlockVault(deviceId, challenge, signature);
       if (res['ok'] == true) {
@@ -539,7 +541,7 @@ class AppState extends ChangeNotifier {
         return null;
       }
       if (res['device_unknown'] == true) {
-        await DeviceKey.clear();
+        await DeviceKey.clear(api.session.slot);
         onSessionLost();
         return '';
       }
@@ -587,11 +589,11 @@ class AppState extends ChangeNotifier {
 
   Future<DeviceReauthResult> _performSilentDeviceReauth() async {
     try {
-      final devId = await DeviceKey.deviceId();
+      final devId = await DeviceKey.deviceId(api.session.slot);
       if (devId.isEmpty) return DeviceReauthResult.rejected; // nothing left to re-authenticate with
       final ch = await api.authDeviceChallenge(devId);
       if (ch['ok'] != true) return classifyReauthFailure(ch);
-      final sig = await DeviceKey.signDevice(ch, api.session.certPin);
+      final sig = await DeviceKey.signDevice(ch, api.session);
       if (sig.isEmpty) return DeviceReauthResult.transient;
       final res = await api.verifyDeviceChallenge(devId, ch, sig);
       if (res['ok'] == true && api.token.isNotEmpty) {
@@ -635,7 +637,7 @@ class AppState extends ChangeNotifier {
           return;
         }
         // Only an explicit desktop reject (revoked / unknown device) ends the pairing.
-        await DeviceKey.clear();
+        await DeviceKey.clear(api.session.slot);
         onSessionLost();
       case DeviceReauthResult.transient:
         _reauthRetryAfter = DateTime.now().add(reauthRetryDelay);

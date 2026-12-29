@@ -2,21 +2,30 @@ import 'package:flutter/material.dart';
 
 import '../l10n/l10n.dart';
 import '../services/app_state.dart';
+import '../services/device_key.dart';
 import '../services/hypr_api_client.dart';
+import '../services/session_store.dart';
 import '../theme/hypr_theme.dart';
 import 'ui.dart';
 
-/// Everything about the PC itself: where it is, the player, signing out.
+/// Everything about the PC itself: where it is, the player, other PCs, signing out.
 class PcSheet extends StatefulWidget {
   final AppState state;
   final VoidCallback? onPlayer;
   final VoidCallback onLogout;
   final VoidCallback onLogoutEverywhere;
+  final void Function(StoredSession pc) onSwitch;
+  final VoidCallback onAdd;
 
-  const PcSheet({super.key, required this.state, this.onPlayer, required this.onLogout, required this.onLogoutEverywhere});
-
-  static Future<void> show(BuildContext context, AppState state, {VoidCallback? onPlayer, required VoidCallback onLogout, required VoidCallback onLogoutEverywhere}) =>
-      showSheet<void>(context, (_) => PcSheet(state: state, onPlayer: onPlayer, onLogout: onLogout, onLogoutEverywhere: onLogoutEverywhere));
+  const PcSheet({
+    super.key,
+    required this.state,
+    this.onPlayer,
+    required this.onLogout,
+    required this.onLogoutEverywhere,
+    required this.onSwitch,
+    required this.onAdd,
+  });
 
   @override
   State<PcSheet> createState() => _PcSheetState();
@@ -28,6 +37,7 @@ class _PcSheetState extends State<PcSheet> {
   bool _switching = false;
   String? _error;
   List<DiscoveredHost> _foundHosts = const [];
+  List<StoredSession> _others = const [];
 
   AppState get _state => widget.state;
   HyprApiClient get _api => _state.api;
@@ -49,9 +59,12 @@ class _PcSheetState extends State<PcSheet> {
       _scanning = true;
       _error = null;
     });
+    final others = await SessionStore.others();
+    if (!mounted) return;
+    setState(() => _others = others);
     final list = await HyprApiClient.scan(
       hint: _api.baseUrl,
-      knownUrls: _api.session.allKnownUrls,
+      knownUrls: [..._api.session.allKnownUrls, for (final pc in others) ...pc.allKnownUrls],
       hostname: _api.hostname,
     );
     if (!mounted) return;
@@ -95,6 +108,26 @@ class _PcSheetState extends State<PcSheet> {
     if (yes) everywhere ? widget.onLogoutEverywhere() : widget.onLogout();
   }
 
+  static String _nameOf(StoredSession pc) => pc.hostname.isEmpty ? _hostOf(pc.baseUrl) : pc.hostname;
+
+  Future<void> _remove(StoredSession pc) async {
+    final yes = await confirm(
+      context,
+      title: tr('Remove {host}?', {'host': _nameOf(pc)}),
+      text: tr('To reconnect to {host}, scan its QR code again.', {'host': _nameOf(pc)}),
+      action: tr('Remove'),
+    );
+    if (!yes) return;
+    await SessionStore.remove(pc);
+    await DeviceKey.clear(pc.slot);
+    if (mounted) setState(() => _others = [for (final o in _others) if (o.slot != pc.slot) o]);
+    try {
+      await HyprApiClient(pc, saves: false).request('POST', '/api/v1/auth/logout', body: {'everywhere': false});
+    } catch (_) {
+      // Not reachable: the login runs out by itself.
+    }
+  }
+
   static String _hostOf(String url) => Uri.tryParse(url)?.host ?? url;
 
   @override
@@ -102,11 +135,13 @@ class _PcSheetState extends State<PcSheet> {
     final c = context.c;
     final pin = _api.session.certPin;
     final found = {for (final h in _foundHosts) h.baseUrl: h};
-    // Our PC first, then addresses it had before, then other PCs with HyprLink.
+    final byPin = {for (final h in _foundHosts) h.fingerprint: h};
+    final paired = {for (final pc in _others) pc.certPin};
+    // Our PC first, then addresses it had before, then PCs with HyprLink that this phone does not know.
     final urls = [
       ...found.values.where((h) => h.fingerprint == pin).map((h) => h.baseUrl),
       ..._api.session.allKnownUrls.where((u) => !found.containsKey(u)),
-      ...found.values.where((h) => h.fingerprint != pin).map((h) => h.baseUrl),
+      ...found.values.where((h) => h.fingerprint != pin && !paired.contains(h.fingerprint)).map((h) => h.baseUrl),
     ];
     final check = Icon(Icons.check_rounded, color: c.primary);
 
@@ -135,7 +170,7 @@ class _PcSheetState extends State<PcSheet> {
                             : tr('Different PC at {address}', {'address': found[u]!.ip}),
                 icon: found[u] == null && u != _api.baseUrl ? Icons.history_rounded : Icons.lan_rounded,
                 trailing: u == _api.baseUrl && _state.isOnline ? check : null,
-                onTap: _switching ? null : () => _connectTo(u),
+                onTap: _switching ? null : found[u] != null && found[u]!.fingerprint != pin ? widget.onAdd : () => _connectTo(u),
               ),
             if (urls.isEmpty) GroupRow(_scanning ? tr('Searching the network…') : tr('No PC found'), icon: Icons.lan_rounded),
           ]),
@@ -149,6 +184,18 @@ class _PcSheetState extends State<PcSheet> {
           ),
           if (_error != null) ...[const Gap(8), Notice(_error!)],
           const Gap(16),
+          Group([
+            for (final pc in _others)
+              GroupRow(
+                _nameOf(pc),
+                sub: byPin[pc.certPin] == null ? tr('Paired') : tr('Reachable ({ms} ms)', {'ms': byPin[pc.certPin]!.latencyMs}),
+                icon: Icons.computer_rounded,
+                trailing: IconAction(Icons.delete_outline_rounded, tip: tr('Remove {host}', {'host': _nameOf(pc)}), onTap: () => _remove(pc)),
+                onTap: () => widget.onSwitch(byPin[pc.certPin] == null ? pc : pc.withActiveUrl(byPin[pc.certPin]!.baseUrl)),
+              ),
+            GroupRow(tr('Pair another PC'), icon: Icons.add_rounded, onTap: widget.onAdd),
+          ]),
+          const Gap(10),
           if (widget.onPlayer != null) ...[
             Group([GroupRow(tr('Media player'), icon: Icons.music_note_rounded, chevron: true, onTap: widget.onPlayer)]),
             const Gap(10),

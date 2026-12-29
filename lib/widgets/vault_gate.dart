@@ -44,7 +44,7 @@ class _VaultGateState extends State<VaultGate> {
   }
 
   Future<void> _reload() async {
-    final st = await DeviceKey.status();
+    final st = await DeviceKey.status(s.api.session.slot);
     if (mounted) {
       setState(() {
         _status = st;
@@ -72,7 +72,7 @@ class _VaultGateState extends State<VaultGate> {
   }
 
   Future<void> _repairViaQr() async {
-    await DeviceKey.clear();
+    await DeviceKey.clear(s.api.session.slot);
     await s.api.logout();
     s.onSessionLost();
   }

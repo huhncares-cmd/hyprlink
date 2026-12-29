@@ -141,8 +141,7 @@ class DesktopMediaService : Service() {
         }
         val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val base = prefs.getString(KEY_BASE_URL, "").orEmpty()
-        val token = readToken(this)
-        val pin = readPin(this)
+        val (token, pin) = readLogin(this)
         val savedKnown = prefs.getString(KEY_KNOWN_URLS, "").orEmpty()
             .split("\n").map { it.trim() }.filter { it.isNotEmpty() }
         hostLabel = prefs.getString(KEY_HOST, "").orEmpty().ifEmpty { getString(R.string.your_pc) }
@@ -317,6 +316,7 @@ class DesktopMediaService : Service() {
                 when (action) {
                     PollErrorAction.RENEW_SESSION -> {
                         val renewed = DeviceReauth.renew(this, currentBaseUrl, currentPin, currentToken)
+                        if (!isCurrent()) return
                         when (renewed.outcome) {
                             DeviceReauth.Outcome.RENEWED -> {
                                 currentToken = renewed.token
@@ -326,7 +326,7 @@ class DesktopMediaService : Service() {
                             DeviceReauth.Outcome.TRANSIENT -> Unit // back off below and retry
                             DeviceReauth.Outcome.REJECTED -> {
                                 // The desktop no longer knows this device: wipe the stored credential.
-                                clearToken(this)
+                                forgetRejected(this, currentPin)
                                 main.post { stopSelf() }
                                 return
                             }
@@ -378,13 +378,17 @@ class DesktopMediaService : Service() {
                 val probeClient = BridgeHttp(url, "", currentPin)
                 val health = probeClient.getJson("/api/v1/health", readTimeoutMs = 2500, maxBytes = 16 * 1024)
                 if (health.optString("service") == "quickshell-ai-mobile-bridge") {
+                    if (!isCurrent()) return false
                     currentBaseUrl = url
                     http = newClient()
                     knownUrls = (listOf(url) + knownUrls).distinct().take(12)
-                    getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                        .putString(KEY_BASE_URL, url)
-                        .putString(KEY_KNOWN_URLS, knownUrls.joinToString("\n"))
-                        .apply()
+                    synchronized(DeviceReauth.storeLock) {
+                        if (readLogin(this).pin != currentPin) return false // the app uses another PC now
+                        getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                            .putString(KEY_BASE_URL, url)
+                            .putString(KEY_KNOWN_URLS, knownUrls.joinToString("\n"))
+                            .apply()
+                    }
                     return true
                 }
             } catch (_: Exception) {
@@ -594,6 +598,7 @@ class DesktopMediaService : Service() {
         const val KEY_TOKEN = "token"
         const val KEY_PIN = "pin"
         const val KEY_HOST = "host"
+        const val KEY_SLOT = "slot"
         const val KEY_KNOWN_URLS = "known_urls"
         const val KEY_ENABLED = "enabled"
         const val KEY_AUTO_CLIP_SYNC = "auto_clip_sync"
@@ -729,7 +734,14 @@ class DesktopMediaService : Service() {
             return if (clean.contains(':')) "https://[$clean]:$port" else "https://$clean:$port"
         }
 
-        fun readToken(ctx: Context): String {
+        /** The login for the PC the app uses right now. The parts belong together, see [DeviceReauth.storeLock]. */
+        data class Login(val token: String, val pin: String, val slot: String)
+
+        fun readLogin(ctx: Context): Login = synchronized(DeviceReauth.storeLock) {
+            Login(readToken(ctx), readPin(ctx), ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_SLOT, "").orEmpty())
+        }
+
+        private fun readToken(ctx: Context): String {
             val encrypted = SecureStore.get(ctx, SECURE_KEY_TOKEN).orEmpty()
             if (encrypted.isNotEmpty()) {
                 val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -746,7 +758,7 @@ class DesktopMediaService : Service() {
             return ""
         }
 
-        fun readPin(ctx: Context): String {
+        private fun readPin(ctx: Context): String {
             val encrypted = SecureStore.get(ctx, SECURE_KEY_PIN).orEmpty()
             if (encrypted.isNotEmpty()) {
                 val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -779,6 +791,11 @@ class DesktopMediaService : Service() {
                 .apply()
         }
 
+        /** The PC with this [pin] does not know the phone any more. The app may already use another one. */
+        fun forgetRejected(ctx: Context, pin: String) = synchronized(DeviceReauth.storeLock) {
+            if (readLogin(ctx).pin == pin) clearToken(ctx)
+        }
+
         /** Stores a session token renewed in the background (AES-GCM SecureStore only). */
         internal fun storeToken(ctx: Context, token: String) {
             synchronized(DeviceReauth.storeLock) {
@@ -793,20 +810,22 @@ class DesktopMediaService : Service() {
             pin: String,
             host: String,
             knownUrls: List<String> = emptyList(),
+            slot: String = "",
         ) {
             val merged = (listOf(baseUrl) + knownUrls).map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(12)
             // Store Bearer token and TLS pin ONLY in AES-256-GCM Keystore-backed SecureStore
             synchronized(DeviceReauth.storeLock) {
                 SecureStore.set(ctx, SECURE_KEY_TOKEN, token.ifEmpty { null })
                 SecureStore.set(ctx, SECURE_KEY_PIN, pin.ifEmpty { null })
+                ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                    .remove(KEY_TOKEN)
+                    .remove(KEY_PIN)
+                    .putString(KEY_BASE_URL, baseUrl)
+                    .putString(KEY_HOST, host)
+                    .putString(KEY_KNOWN_URLS, merged.joinToString("\n"))
+                    .putString(KEY_SLOT, slot)
+                    .apply()
             }
-            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                .remove(KEY_TOKEN)
-                .remove(KEY_PIN)
-                .putString(KEY_BASE_URL, baseUrl)
-                .putString(KEY_HOST, host)
-                .putString(KEY_KNOWN_URLS, merged.joinToString("\n"))
-                .apply()
         }
 
         fun setEnabled(ctx: Context, enabled: Boolean) {

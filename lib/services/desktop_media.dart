@@ -13,6 +13,7 @@ class DesktopMediaNotification {
     String pin = '',
     String host = '',
     List<String> knownUrls = const [],
+    String slot = '',
   }) async {
     try {
       await _channel.invokeMethod<void>('start', {
@@ -21,6 +22,7 @@ class DesktopMediaNotification {
         'pin': pin,
         'host': host,
         'known_urls': knownUrls,
+        'slot': slot,
       });
     } on PlatformException {
       // Service is optional; the app works without it.

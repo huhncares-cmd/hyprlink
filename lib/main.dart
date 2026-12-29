@@ -8,6 +8,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'l10n/l10n.dart';
 import 'screens/home_screen.dart';
 import 'screens/login_screen.dart';
+import 'services/device_key.dart';
 import 'services/hypr_api_client.dart';
 import 'services/native.dart';
 import 'services/session_store.dart';
@@ -43,6 +44,7 @@ class HyprLinkApp extends StatefulWidget {
 class _HyprLinkAppState extends State<HyprLinkApp> with WidgetsBindingObserver {
   HyprApiClient? _api;
   bool _signedIn = false;
+  String _notice = '';
 
   @override
   void initState() {
@@ -50,8 +52,14 @@ class _HyprLinkAppState extends State<HyprLinkApp> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     Native.loadAllowScreenshots();
     HyprTheme.paletteNotifier.addListener(_rememberPalette);
-    Future.wait([SessionStore.load(), Native.secureGet(_paletteKey)]).then((loaded) {
-      final session = loaded[0]! as StoredSession;
+    Future.wait([SessionStore.load(), Native.secureGet(_paletteKey), SessionStore.others()]).then((loaded) async {
+      var session = loaded[0]! as StoredSession;
+      final others = loaded[2]! as List<StoredSession>;
+      if (!session.paired && others.isNotEmpty) {
+        // The app was closed between signing out and going on with another PC.
+        await SessionStore.switchTo(others.first, previous: session);
+        session = others.first;
+      }
       if (!mounted) return;
       try {
         HyprTheme.applyServerPalette(Map<String, dynamic>.from(jsonDecode(loaded[1] as String? ?? '{}') as Map));
@@ -60,7 +68,7 @@ class _HyprLinkAppState extends State<HyprLinkApp> with WidgetsBindingObserver {
       }
       setState(() {
         _api = HyprApiClient(session);
-        _signedIn = session.token.isNotEmpty && session.certPin.isNotEmpty;
+        _signedIn = session.paired;
       });
     });
   }
@@ -91,6 +99,48 @@ class _HyprLinkAppState extends State<HyprLinkApp> with WidgetsBindingObserver {
 
   void _rememberPalette() => Native.secureSet(_paletteKey, jsonEncode(HyprTheme.paletteNotifier.value.toJson()));
 
+  /// Goes on with [next], a PC that is paired.
+  Future<void> _use(HyprApiClient next, {String notice = ''}) async {
+    final old = _api;
+    if (old == null) return; // already on the way to another one
+    old.saves = false;
+    setState(() => _api = null);
+    // The old page lets go of Android's callbacks before the new one takes them.
+    await WidgetsBinding.instance.endOfFrame;
+    var previous = old.session;
+    for (final pc in [previous, ...await SessionStore.others()]) {
+      if (pc.slot == next.session.slot || pc.certPin != next.session.certPin) continue;
+      // The same PC was paired once more, so its older keys are of no use.
+      await DeviceKey.clear(pc.slot);
+      if (pc.slot == previous.slot) previous = StoredSession(slot: pc.slot);
+      await SessionStore.remove(pc);
+    }
+    final stored = await SessionStore.switchTo(next.session, previous: previous);
+    if (!mounted) return;
+    if (!stored && previous.paired) {
+      old.saves = true;
+      setState(() {
+        _api = old;
+        _notice = tr("This phone couldn't save that. Try again.");
+      });
+      return;
+    }
+    next.saves = true;
+    setState(() {
+      _api = next;
+      _signedIn = true;
+      _notice = notice;
+    });
+  }
+
+  Future<void> _signedOut() async {
+    final others = await SessionStore.others();
+    if (!mounted) return;
+    if (others.isEmpty) return setState(() => _signedIn = false);
+    final next = others.first;
+    await _use(HyprApiClient(next, saves: false), notice: tr('Signed out of {old}. Now using {new}.', {'old': _api?.hostname ?? '', 'new': next.hostname}));
+  }
+
   @override
   Widget build(BuildContext context) {
     return ValueListenableBuilder<HyprPalette>(
@@ -112,7 +162,7 @@ class _HyprLinkAppState extends State<HyprLinkApp> with WidgetsBindingObserver {
           home: api == null
               ? const Scaffold()
               : _signedIn
-                  ? HomeScreen(api: api, onLogout: () => setState(() => _signedIn = false))
+                  ? HomeScreen(api: api, notice: _notice, onLogout: _signedOut, onSwitchPc: _use)
                   : LoginScreen(api: api, onAuthenticated: () => setState(() => _signedIn = true)),
         );
       },

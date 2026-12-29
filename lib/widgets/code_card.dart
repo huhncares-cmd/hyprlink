@@ -71,7 +71,7 @@ class _VaultKeySheetState extends State<VaultKeySheet> {
 
   Future<void> _start() async {
     try {
-      final res = await widget.api.submitVaultKey(await DeviceKey.createVaultKey());
+      final res = await widget.api.submitVaultKey(await DeviceKey.createVaultKey(widget.api.session.slot));
       if (!mounted) return;
       setState(() => res['ok'] == true ? _request = res : _error = '${res['error'] ?? tr("The PC isn't responding")}');
       if (res['ok'] == true) _timer = Timer.periodic(const Duration(milliseconds: 1400), (_) => _poll());
@@ -91,7 +91,7 @@ class _VaultKeySheetState extends State<VaultKeySheet> {
     }
     if (_timer?.isActive != true || !const {'approved', 'denied', 'expired'}.contains(status)) return;
     _timer?.cancel();
-    if (status == 'approved') await DeviceKey.vaultKeyAllowed();
+    if (status == 'approved') await DeviceKey.vaultKeyAllowed(widget.api.session.slot);
     if (!mounted) return;
     if (status == 'approved') return Navigator.pop(context, true);
     setState(() => _error = status == 'denied' ? tr('This was declined on the PC.') : tr('The request timed out. Try again.'));

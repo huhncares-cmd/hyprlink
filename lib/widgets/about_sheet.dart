@@ -32,7 +32,7 @@ class _AboutSheetState extends State<AboutSheet> {
   Future<void> _load() async {
     final results = await Future.wait<dynamic>([
       Native.appInfo(),
-      DeviceKey.status(),
+      DeviceKey.status(widget.api?.session.slot ?? ''),
     ]);
     if (!mounted) return;
     setState(() {
