@@ -29,6 +29,8 @@ class BridgeHttp(
         val featureDisabled: Boolean get() = body?.opt("feature_disabled") == true
     }
 
+    fun fits(baseUrl: String, token: String, pin: String): Boolean = baseUrl == this.baseUrl && token == this.token && pin == pinSha256
+
     private val sslFactory by lazy {
         val trustPinned = object : X509TrustManager {
             override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()

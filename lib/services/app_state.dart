@@ -101,7 +101,14 @@ class AppState extends ChangeNotifier {
   DateTime? _lastDeepScan;
   final _messages = StreamController<String>.broadcast();
   final _savedFiles = StreamController<SavedFile>.broadcast();
+  @visibleForTesting
+  static DateTime Function() clock = DateTime.now;
   Timer? _timer;
+  bool _background = false;
+  bool _pushWaits = false;
+  int _skipped = 0;
+  Duration _deepScanPause = _deepScanStart;
+  static const _deepScanStart = Duration(seconds: 25);
   bool _polling = false;
   bool _disposed = false;
 
@@ -147,7 +154,34 @@ class AppState extends ChangeNotifier {
     });
     checkCompat();
     refresh();
-    _timer = Timer.periodic(const Duration(seconds: 2), (_) => poll());
+    _startTimer();
+  }
+
+  void _startTimer() {
+    _timer?.cancel();
+    _timer = Timer.periodic(Duration(seconds: _background ? 10 : 2), (_) => _tick());
+  }
+
+  /// Every 2 s while somebody looks at the app. In the background it only asks if the background
+  /// service does not listen, or if something is known to wait, and rarely while the PC is away.
+  Future<void> _tick() async {
+    if (_background && !_pushWaits) {
+      if (_consecutiveFailures > 3 && ++_skipped % 6 != 0) return;
+      if (!await DesktopMediaNotification.appHasToAsk()) return;
+    }
+    await poll();
+  }
+
+  /// The background service heard that the PC has something for this phone.
+  Future<void> onPushWaiting() async {
+    _pushWaits = true;
+    await poll();
+  }
+
+  void onAppPaused() {
+    if (_background) return;
+    _background = true;
+    _startTimer();
   }
 
   /// Asks the PC for its version without a login. With a changed protocol the login itself fails, and
@@ -223,6 +257,10 @@ class AppState extends ChangeNotifier {
   /// Called when the app returns from the background (e.g., right after switching Wi-Fi networks).
   /// Never force-closes in-flight requests (like an active biometric vault unlock).
   Future<void> onAppResumed() async {
+    _background = false;
+    _deepScanPause = _deepScanStart;
+    _lastDeepScan = null;
+    if (_timer != null) _startTimer();
     api.resetHttpClient(force: false);
     await refresh();
   }
@@ -254,11 +292,14 @@ class AppState extends ChangeNotifier {
       liveStatus = '';
     }
     if (!_reconnecting) {
-      final now = DateTime.now();
-      final canDeep = _lastDeepScan == null || now.difference(_lastDeepScan!) >= const Duration(seconds: 25);
+      final now = clock();
+      // Looking at every address of the network costs battery and rarely helps, so it gets rarer. In
+      // the background nobody is waiting for it.
+      final canDeep = !_background && (_lastDeepScan == null || now.difference(_lastDeepScan!) >= _deepScanPause);
       final canFast = _lastFastScan == null || now.difference(_lastFastScan!) >= const Duration(seconds: 6);
-      if (immediateReconnect || canDeep || canFast) {
-        unawaited(reconnect(deepScan: immediateReconnect || canDeep));
+      if (canDeep && _lastDeepScan != null) _deepScanPause = _longer(_deepScanPause);
+      if (canDeep || ((immediateReconnect || canFast) && (!_background || _pushWaits))) {
+        unawaited(reconnect(deepScan: !_background && (immediateReconnect || canDeep)));
       } else if (connection != ConnectionStatus.offline) {
         connection = ConnectionStatus.offline;
         connectionDetail = tr('Unreachable');
@@ -269,6 +310,8 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  static Duration _longer(Duration pause) => pause * 2 < const Duration(minutes: 5) ? pause * 2 : const Duration(minutes: 5);
+
   /// Actively searches for our pinned desktop on remembered IPs, UDP broadcast, and LAN subnet.
   Future<bool> reconnect({bool deepScan = true, bool userInitiated = false}) async {
     if (_reconnecting) return false;
@@ -277,12 +320,13 @@ class AppState extends ChangeNotifier {
     connectionDetail = deepScan ? tr('Searching the network…') : tr('Trying known addresses…');
     notifyListeners();
     try {
-      _lastFastScan = DateTime.now();
+      _lastFastScan = clock();
       if (deepScan) _lastDeepScan = _lastFastScan;
       final prevUrl = api.baseUrl;
       final host = await api.findPinnedDesktop(deepScan: deepScan);
       if (host != null) {
         _consecutiveFailures = 0;
+        _deepScanPause = _deepScanStart;
         connection = ConnectionStatus.connected;
         connectionDetail = host.ip;
         onEndpointChanged?.call(api.baseUrl, api.session.allKnownUrls);
@@ -653,8 +697,10 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> poll() async {
-    if (_polling || _reconnecting) return;
+    if (_polling || _reconnecting) return; // A push that waits is fetched with the next tick.
     _polling = true;
+    final fetching = _pushWaits;
+    _pushWaits = false;
     try {
       final phone = await Native.phoneStatus();
       final res = await api.fetchLive({
@@ -689,6 +735,7 @@ class AppState extends ChangeNotifier {
     } on CertificateMismatch {
       await _handleCertificateMismatch();
     } catch (_) {
+      _pushWaits = _pushWaits || fetching;
       _handleNetworkFailure();
     } finally {
       _polling = false;

@@ -27,6 +27,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import org.json.JSONObject
 import java.net.DatagramPacket
@@ -152,7 +153,7 @@ class DesktopMediaService : Service() {
         currentToken = token
         currentPin = pin
         knownUrls = (listOf(base) + savedKnown).distinct()
-        http = BridgeHttp(base, token, pin, vaultTokenProvider = { activeVaultToken })
+        http = newClient()
         val idle = idleNotification()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(NOTIFICATION_ID, idle, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
@@ -172,6 +173,8 @@ class DesktopMediaService : Service() {
 
     override fun onDestroy() {
         running = false
+        reportsPushes = false
+        asleep = false
         worker?.interrupt()
         runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkCallback) }
         runCatching { unregisterReceiver(screenReceiver) }
@@ -237,7 +240,10 @@ class DesktopMediaService : Service() {
     private fun poll() {
         var since = ""
         var clipSeq = -1
+        var pushSeen = NO_PUSH
         var failures = 0
+        // One client for as long as nothing changes, so the TLS connection can be used again.
+        var client = newClient()
         while (isCurrent()) {
             if (!LinkPolicy.mayTry(this)) {
                 showOffline(Link.AWAY)
@@ -247,16 +253,21 @@ class DesktopMediaService : Service() {
                 continue
             }
             try {
-                val client = BridgeHttp(currentBaseUrl, currentToken, currentPin, vaultTokenProvider = { activeVaultToken })
+                if (!client.fits(currentBaseUrl, currentToken, currentPin)) client = newClient()
                 http = client
                 val encSince = URLEncoder.encode(since, "UTF-8")
+                val waitSeconds = waitSeconds(reportsPushes, getSystemService(PowerManager::class.java)?.isInteractive != false)
                 val state = client.getJson(
-                    "/api/v1/media/wait?since=$encSince&clip_seq=$clipSeq&timeout=25${batteryQuerySuffix()}",
-                    readTimeoutMs = 40000,
+                    "/api/v1/media/wait?since=$encSince&clip_seq=$clipSeq&push=$pushSeen&timeout=$waitSeconds${batteryQuerySuffix()}",
+                    readTimeoutMs = (waitSeconds + 15) * 1000,
                 )
                 if (!isCurrent()) return
                 since = state.optString("sig")
                 failures = 0
+                reportsPushes = state.has("push") // PCs before 3.4.0 do not say
+                val push = state.optString("push").ifEmpty { NO_PUSH }
+                if (push != NO_PUSH && push != pushSeen) main.post { onPush?.invoke() }
+                pushSeen = push
                 val cb = state.optJSONObject("clipboard")
                 if (cb != null) {
                     val seq = cb.optInt("seq", 0)
@@ -294,6 +305,7 @@ class DesktopMediaService : Service() {
                     artBitmap = null
                 }
                 link = Link.ONLINE
+                asleep = false
                 main.post { render(state) }
             } catch (e: BridgeHttp.HttpError) {
                 if (!isCurrent()) return
@@ -349,6 +361,8 @@ class DesktopMediaService : Service() {
         }
     }
 
+    private fun newClient() = BridgeHttp(currentBaseUrl, currentToken, currentPin, vaultTokenProvider = { activeVaultToken })
+
     private fun tryRoamToReachableEndpoint(): Boolean {
         val candidates = LinkedHashSet<String>()
         knownUrls.forEach { if (it != currentBaseUrl) candidates.add(it) }
@@ -361,7 +375,7 @@ class DesktopMediaService : Service() {
                 val health = probeClient.getJson("/api/v1/health", readTimeoutMs = 2500, maxBytes = 16 * 1024)
                 if (health.optString("service") == "quickshell-ai-mobile-bridge") {
                     currentBaseUrl = url
-                    http = BridgeHttp(url, currentToken, currentPin, vaultTokenProvider = { activeVaultToken })
+                    http = newClient()
                     knownUrls = (listOf(url) + knownUrls).distinct().take(12)
                     getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                         .putString(KEY_BASE_URL, url)
@@ -427,6 +441,7 @@ class DesktopMediaService : Service() {
 
     private fun showOffline(reason: Link) {
         link = reason
+        asleep = true
         main.post { renderIdle() }
     }
 
@@ -558,6 +573,7 @@ class DesktopMediaService : Service() {
         private const val ACTION_TOGGLE = "dev.matjeschk.hyprlink.MEDIA_TOGGLE"
         private const val ACTION_NEXT = "dev.matjeschk.hyprlink.MEDIA_NEXT"
         private const val ACTION_PREV = "dev.matjeschk.hyprlink.MEDIA_PREV"
+        private const val NO_PUSH = "-"
         const val PREFS = "hyprlink_media"
         const val KEY_BASE_URL = "base_url"
         const val KEY_TOKEN = "token"
@@ -571,6 +587,24 @@ class DesktopMediaService : Service() {
         @Volatile var lastBackgroundMediaId: String = ""
         // Strictly in-memory Vault token (never persisted to disk/SharedPreferences).
         @Volatile var activeVaultToken: String = ""
+
+        /** The PC tells this service when a file, a reply or a ring waits for the phone. */
+        @Volatile private var reportsPushes = false
+
+        /** The service found no PC and tries again by its own rules. */
+        @Volatile private var asleep = false
+
+        /** Set while the app is there to fetch what the PC has for it. Called on the main thread. */
+        var onPush: (() -> Unit)? = null
+
+        /** In the background the app only has to ask the PC itself if this service does not do it. */
+        fun appHasToAsk(ctx: Context): Boolean = !reportsPushes && !asleep && LinkPolicy.mayTry(ctx)
+
+        /**
+         * With the screen off, one long request instead of four short ones: every answer wakes the
+         * phone up. A PC that does not report pushes ends every request after 30 s anyway.
+         */
+        internal fun waitSeconds(reportsPushes: Boolean, screenOn: Boolean): Int = if (reportsPushes && !screenOn) 110 else 25
 
         internal enum class PollErrorAction { RENEW_SESSION, FORGET_VAULT_AND_WAIT, WAIT, BACKOFF }
 

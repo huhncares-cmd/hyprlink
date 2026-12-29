@@ -71,7 +71,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       }
     });
     WidgetsBinding.instance.addPostFrameCallback((_) => _showShared());
-    DesktopMediaNotification.listenForOpen(_openPlayer).then((coldStart) {
+    DesktopMediaNotification.listenForOpen(_openPlayer, onPush: _state.onPushWaiting).then((coldStart) {
       if (coldStart) WidgetsBinding.instance.addPostFrameCallback((_) => _openPlayer());
     });
     _lookForUpdate();
@@ -111,6 +111,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
       _wasBackgrounded = true;
+      _state.onAppPaused();
     } else if (state == AppLifecycleState.resumed && _wasBackgrounded) {
       _wasBackgrounded = false;
       _state.onAppResumed();

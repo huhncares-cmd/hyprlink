@@ -43,6 +43,22 @@ class LinkPolicyTest {
     }
 
     @Test
+    fun waitsLongerWhileTheScreenIsOff() {
+        assertEquals(110, DesktopMediaService.waitSeconds(reportsPushes = true, screenOn = false))
+        assertEquals(25, DesktopMediaService.waitSeconds(reportsPushes = true, screenOn = true))
+        assertEquals(25, DesktopMediaService.waitSeconds(reportsPushes = false, screenOn = false))
+    }
+
+    @Test
+    fun aClientIsKeptWhileNothingChanged() {
+        val client = BridgeHttp("https://10.0.0.2:8765", "token", "AA")
+        assertTrue(client.fits("https://10.0.0.2:8765", "token", "AA"))
+        assertFalse(client.fits("https://10.0.0.3:8765", "token", "AA"))
+        assertFalse(client.fits("https://10.0.0.2:8765", "new", "AA"))
+        assertFalse(client.fits("https://10.0.0.2:8765", "token", "BB"))
+    }
+
+    @Test
     fun onlyAnOwnInterfaceWithAPrivateAddressIsAHotspot() {
         fun ip(s: String) = listOf(InetAddress.getByName(s))
         assertTrue(LinkPolicy.hasHotspot(mapOf("wwan1" to ip("10.113.79.224"), "wlan1" to ip("192.168.43.1")), setOf("wwan1")))

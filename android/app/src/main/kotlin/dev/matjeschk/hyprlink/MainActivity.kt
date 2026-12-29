@@ -31,6 +31,7 @@ class MainActivity : FlutterActivity() {
     private var pendingQrResult: MethodChannel.Result? = null
     private var methodChannel: MethodChannel? = null
     private var mediaChannel: MethodChannel? = null
+    private val pushListener: () -> Unit = { mediaChannel?.invokeMethod("pushWaiting", null) }
     private var updater: AppUpdater? = null
     private var transfers: TransferChannel? = null
     private var pendingSharePayload: Map<String, Any?>? = null
@@ -92,6 +93,8 @@ class MainActivity : FlutterActivity() {
                 }
             )
         }
+
+        DesktopMediaService.onPush = pushListener
 
         transfers = TransferChannel(this, messenger)
         updater = AppUpdater(this, MethodChannel(messenger, AppUpdater.CHANNEL))
@@ -373,6 +376,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        if (DesktopMediaService.onPush === pushListener) DesktopMediaService.onPush = null
         updater?.close()
         transfers?.close()
         DesktopAudioPlayer.stop()

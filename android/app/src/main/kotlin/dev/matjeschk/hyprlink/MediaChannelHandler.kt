@@ -65,6 +65,7 @@ class MediaChannelHandler(
                 if (DesktopMediaService.isEnabled(activity) && DesktopMediaService.hasToken(activity)) DesktopMediaService.start(activity)
                 result.success(null)
             }
+            "appHasToAsk" -> result.success(DesktopMediaService.appHasToAsk(activity))
             "isAlwaysRun" -> result.success(LinkPolicy.isAlways(activity))
             else -> result.notImplemented()
         }
