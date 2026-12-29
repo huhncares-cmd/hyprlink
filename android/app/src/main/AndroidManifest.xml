@@ -7,6 +7,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"/>
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <uses-permission android:name="android.permission.VIBRATE"/>
     <uses-permission android:name="android.permission.CAMERA"/>
     <!-- Only for updates from GitHub that the user starts in the app (AppUpdater). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
@@ -86,6 +87,9 @@
         </receiver>
         <receiver
             android:name=".UpdateResultReceiver"
+            android:exported="false"/>
+        <receiver
+            android:name=".StopRingReceiver"
             android:exported="false"/>
         <provider
             android:name="androidx.core.content.FileProvider"

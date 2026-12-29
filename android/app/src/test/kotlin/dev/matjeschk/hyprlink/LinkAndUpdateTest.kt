@@ -50,6 +50,14 @@ class LinkPolicyTest {
     }
 
     @Test
+    fun aLostPhoneIsLoudButNeverQuieterThanBefore() {
+        assertEquals(12, PhoneRinger.loudEnough(0, 15))
+        assertEquals(6, PhoneRinger.loudEnough(1, 7))
+        assertEquals(7, PhoneRinger.loudEnough(7, 7))
+        assertEquals(1, PhoneRinger.loudEnough(0, 1))
+    }
+
+    @Test
     fun aClientIsKeptWhileNothingChanged() {
         val client = BridgeHttp("https://10.0.0.2:8765", "token", "AA")
         assertTrue(client.fits("https://10.0.0.2:8765", "token", "AA"))

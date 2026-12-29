@@ -4,7 +4,6 @@ import android.app.Activity
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.media.RingtoneManager
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
@@ -113,7 +112,7 @@ class MainActivity : FlutterActivity() {
             }
             "getPhoneStatus" -> result.success(readPhoneStatus())
             "getAppInfo" -> result.success(readAppInfo())
-            "ringFindMyPhone" -> result.success(ringPhone())
+            "ringFindMyPhone" -> result.success(runCatching { PhoneRinger.start(this) }.isSuccess)
             "notificationMirrorStatus" -> result.success(
                 mapOf(
                     "permission" to PhoneNotificationListener.hasPermission(this),
@@ -289,12 +288,6 @@ class MainActivity : FlutterActivity() {
             "device_model" to (Build.MODEL ?: "Android"),
         )
     }
-
-    private fun ringPhone(): Boolean = runCatching {
-        val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-        RingtoneManager.getRingtone(applicationContext, uri)?.play()
-    }.isSuccess
 
     private fun launchFilePicker(result: MethodChannel.Result) {
         if (pendingPickResult != null) {

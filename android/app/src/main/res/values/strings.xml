@@ -24,6 +24,11 @@
     <string name="channel_media_text">Shows and controls what\'s playing on your PC</string>
     <string name="channel_link">PC connection</string>
     <string name="channel_link_text">Keeps the shared clipboard and media controls working</string>
+    <string name="channel_find">Find my phone</string>
+    <string name="channel_find_text">Shows how to stop the sound when your PC rings this phone</string>
+    <string name="find_title">Your PC is looking for this phone</string>
+    <string name="find_text">Tap to stop the sound</string>
+    <string name="find_stop">Stop</string>
     <string name="your_pc">Your PC</string>
     <string name="playing_on">on %1$s</string>
     <string name="previous">Previous</string>

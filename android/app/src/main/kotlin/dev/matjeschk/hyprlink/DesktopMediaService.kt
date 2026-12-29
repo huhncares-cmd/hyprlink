@@ -268,6 +268,8 @@ class DesktopMediaService : Service() {
                 val push = state.optString("push").ifEmpty { NO_PUSH }
                 if (push != NO_PUSH && push != pushSeen) main.post { onPush?.invoke() }
                 pushSeen = push
+                // This works without the app, which is what somebody who looks for the phone needs.
+                if (state.optBoolean("ring")) main.post { runCatching { PhoneRinger.start(this) } }
                 val cb = state.optJSONObject("clipboard")
                 if (cb != null) {
                     val seq = cb.optInt("seq", 0)
