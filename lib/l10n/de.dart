@@ -143,12 +143,10 @@ const de = <String, String>{
   'ctrl+shift+b or f5': 'ctrl+shift+b oder f5',
 
   // screens/tabs/files_tab.dart
-  'Opening {name}…': '{name} wird geöffnet…',
-  "Couldn't load the file": 'Die Datei konnte nicht geladen werden',
-  'No app can open this file. Saved: {path}': 'Keine App kann diese Datei öffnen. Gespeichert: {path}',
+  'No app can open this file': 'Keine App kann diese Datei öffnen',
   'Downloading {name}…': '{name} wird heruntergeladen…',
   'Clipboard': 'Zwischenablage',
-  'Send file': 'Datei senden',
+  'Send files': 'Dateien senden',
   'Home folder': 'Persönlicher Ordner',
   'Downloads': 'Downloads',
   'From this phone': 'Von diesem Handy',
@@ -188,7 +186,6 @@ const de = <String, String>{
   'Pin': 'Anheften',
   'Clear all': 'Alles löschen',
   'Image': 'Bild',
-  'File': 'Datei',
 
   // screens/tabs/pc_tab.dart
   'Unlock the terminal first': 'Entsperre zuerst das Terminal',
@@ -421,6 +418,7 @@ const de = <String, String>{
   'Sending…': 'Wird gesendet…',
   "Couldn't send": 'Nicht gesendet',
   'Sent to the PC': 'An den PC gesendet',
+  '{n} more files': '{n} weitere Dateien',
   'Send to your PC': 'An deinen PC senden',
   'Send to {host}': 'An {host} senden',
   'Always saved to Downloads as well': 'Wird immer auch in Downloads gespeichert',
@@ -490,4 +488,15 @@ const de = <String, String>{
 
   // models/hypr_models.dart
   "The PC's security certificate has changed.": 'Das Sicherheitszertifikat des PCs hat sich geändert.',
+
+  // services/transfers.dart, widgets/transfer_bar.dart
+  '{n} files sent to the PC': '{n} Dateien an den PC gesendet',
+  'The PC is locked': 'Der PC ist gesperrt',
+  'HyprLink on the PC is too old for files over 32 MB': 'HyprLink auf dem PC ist zu alt für Dateien über 32 MB',
+  "Can't read this file any more": 'Die Datei lässt sich nicht mehr lesen',
+  "Couldn't save the file on this phone": 'Die Datei konnte nicht auf dem Handy gespeichert werden',
+  '{done} of {total}': '{done} von {total}',
+  '{n} more': '{n} weitere',
+  'Dismiss': 'Ausblenden',
+  'File': 'Datei',
 };

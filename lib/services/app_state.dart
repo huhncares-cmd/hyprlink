@@ -11,15 +11,9 @@ import 'device_key.dart';
 import 'hypr_api_client.dart';
 import 'native.dart';
 import 'remote_terminal.dart';
+import 'transfers.dart';
 
 enum ConnectionStatus { connecting, connected, reconnecting, offline }
-
-class SavedFileNotice {
-  final String name;
-  final String? savedPath;
-  final Uint8List bytes;
-  const SavedFileNotice({required this.name, required this.savedPath, required this.bytes});
-}
 
 /// Outcome of a silent device re-authentication after a 401.
 enum DeviceReauthResult {
@@ -41,7 +35,13 @@ class AppState extends ChangeNotifier {
 
   AppState(this.api, {required this.onSessionLost, this.onEndpointChanged}) {
     api.onVaultLocked = () => setVault(false);
+    transfers
+      ..onLocked = (() => setVault(false))
+      ..onSent = (count) => notice(count == 1 ? tr('Sent to the PC') : tr('{n} files sent to the PC', {'n': count}));
   }
+
+  /// Files on their way between phone and PC.
+  late final transfers = Transfers(api);
 
   HyprAiState ai = const HyprAiState();
   String liveStatus = '';
@@ -100,7 +100,7 @@ class AppState extends ChangeNotifier {
   DateTime? _lastFastScan;
   DateTime? _lastDeepScan;
   final _messages = StreamController<String>.broadcast();
-  final _savedFiles = StreamController<SavedFileNotice>.broadcast();
+  final _savedFiles = StreamController<SavedFile>.broadcast();
   Timer? _timer;
   bool _polling = false;
   bool _disposed = false;
@@ -114,7 +114,7 @@ class AppState extends ChangeNotifier {
   Stream<String> get messages => _messages.stream;
 
   /// Desktop-pushed files saved to Downloads; user chooses explicitly whether to open.
-  Stream<SavedFileNotice> get savedFiles => _savedFiles.stream;
+  Stream<SavedFile> get savedFiles => _savedFiles.stream;
 
   bool get busy => sending || ai.busy;
   bool get isOnline => connection == ConnectionStatus.connected;
@@ -330,6 +330,7 @@ class AppState extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     terminal.dispose();
+    transfers.dispose();
     _timer?.cancel();
     _messages.close();
     _savedFiles.close();
@@ -409,6 +410,7 @@ class AppState extends ChangeNotifier {
     if (res['capabilities'] is Map) {
       _capabilitiesLoaded = true;
       final caps = Map<String, dynamic>.from(res['capabilities'] as Map);
+      transfers.pcTakesStreams = caps['file_stream'] == true;
       if (caps['ai'] is bool) aiEnabled = caps['ai'] == true;
       if (caps['strict_vault'] is bool) strictVault = caps['strict_vault'] == true;
       if (caps['has_theme_toggle'] is bool) hasThemeToggle = caps['has_theme_toggle'] == true;
@@ -662,6 +664,7 @@ class AppState extends ChangeNotifier {
         if (phone['model'] != null) 'model': '${phone['model']}',
         if (phone['app_version'] is String && (phone['app_version'] as String).isNotEmpty)
           'app_version': phone['app_version'] as String,
+        'file_stream': '1', // the PC may offer files of any size
       });
       if (!_check(res)) return;
       if (HyprApiClient.isLocked(res)) {
@@ -784,15 +787,11 @@ class AppState extends ChangeNotifier {
     }
     if (push['pending_file'] is Map) {
       final file = Map<String, dynamic>.from(push['pending_file'] as Map);
-      final name = (file['name'] ?? 'file').toString();
-      final bytes = await api.downloadPushedFile((file['id'] ?? '').toString());
-      if (bytes != null) {
-        final saved = await Native.saveToDownloads(name, bytes);
-        // Never auto-launch pushed files (e.g. APKs) — let user tap Open explicitly.
-        if (!_disposed) {
-          _savedFiles.add(SavedFileNotice(name: name, savedPath: saved, bytes: bytes));
-        }
-      }
+      final transfer = transfers.receive((file['id'] ?? '').toString(), (file['name'] ?? 'file').toString(), size: (file['size'] as num?)?.toInt() ?? -1);
+      // Never auto-launch pushed files (e.g. APKs): the user taps Open.
+      unawaited(transfer?.finished.then((saved) {
+        if (saved != null && !_disposed) _savedFiles.add(saved);
+      }));
     }
     if (push['pending_reply'] is Map) {
       final r = Map<String, dynamic>.from(push['pending_reply'] as Map);

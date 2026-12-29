@@ -9,12 +9,14 @@ import '../services/desktop_media.dart';
 import '../services/device_key.dart';
 import '../services/hypr_api_client.dart';
 import '../services/native.dart';
+import '../services/transfers.dart';
 import '../widgets/compat_sheet.dart';
 import '../widgets/media_player.dart';
 import '../widgets/pc_pill.dart';
 import '../widgets/pc_sheet.dart';
 import '../widgets/settings_sheet.dart';
 import '../widgets/share_sheet.dart';
+import '../widgets/transfer_bar.dart';
 import '../widgets/ui.dart';
 import '../widgets/update_sheet.dart';
 import 'tabs/assistant_tab.dart';
@@ -40,7 +42,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   );
   final _pcTab = GlobalKey<PcTabState>();
   StreamSubscription<String>? _messages;
-  StreamSubscription<SavedFileNotice>? _savedFiles;
+  StreamSubscription<SavedFile>? _savedFiles;
   int _tab = 0;
   PcPage _pcPage = PcPage.overview;
   bool _wasBackgrounded = false;
@@ -56,29 +58,29 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       if (mounted) toast(context, m);
     });
     _savedFiles = _state.savedFiles.listen((f) {
-      if (mounted) toast(context, tr('Saved: {path}', {'path': f.savedPath ?? f.name}), action: tr('Open'), onAction: () => Native.openFileOnPhone(f.name, f.bytes));
+      if (mounted) toast(context, tr('Saved: {path}', {'path': f.path}), action: tr('Open'), onAction: f.open);
     });
     _syncMediaService(widget.api.baseUrl, widget.api.session.allKnownUrls);
     Native.files.setMethodCallHandler((call) async {
-      if (call.method == 'onSharedIntent' && call.arguments is Map && mounted) {
-        ShareToDesktopSheet.showFromPayload(context, _state, Map<dynamic, dynamic>.from(call.arguments as Map));
+      if (call.method == 'onSharedIntent') {
+        _showShared();
       } else if (call.method == 'onPhoneClipboardChanged' && call.arguments is String) {
         _state.onPhoneClipboardChanged(call.arguments as String);
       } else if (call.method == 'onPhoneClipboardMedia' && call.arguments is Map) {
         _state.onPhoneClipboardMedia(Map<dynamic, dynamic>.from(call.arguments as Map));
       }
     });
-    Native.files.invokeMethod<dynamic>('consumeSharedIntent').then((initial) {
-      if (initial is Map) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) ShareToDesktopSheet.showFromPayload(context, _state, initial);
-        });
-      }
-    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _showShared());
     DesktopMediaNotification.listenForOpen(_openPlayer).then((coldStart) {
       if (coldStart) WidgetsBinding.instance.addPostFrameCallback((_) => _openPlayer());
     });
     _lookForUpdate();
+  }
+
+  /// What another app shared, also before the phone was paired.
+  Future<void> _showShared() async {
+    final shared = await Native.takeShared();
+    if (shared != null && mounted) ShareToDesktopSheet.showFromPayload(context, _state, shared);
   }
 
   /// Once at every start, for as long as app and PC do not fit together.
@@ -226,6 +228,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         if (away) Positioned.fill(child: _awayPage(current)),
                       ]),
               ),
+              if (!typing) TransferBar(state: s),
               if (s.compatProblem.exists && !typing)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),

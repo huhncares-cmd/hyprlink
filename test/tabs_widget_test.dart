@@ -134,7 +134,7 @@ void main() {
       await tester.pump();
 
       expect(find.byType(VaultGate), findsOneWidget);
-      expect(find.text('Send file'), findsNothing);
+      expect(find.text('Send files'), findsNothing);
       expect(api.to('/api/v1/files'), isEmpty);
     });
 
@@ -157,7 +157,7 @@ void main() {
 
       expect(api.to('/api/v1/files'), hasLength(1));
       expect(find.byType(VaultGate), findsNothing);
-      expect(find.text('Send file'), findsOneWidget);
+      expect(find.text('Send files'), findsOneWidget);
       expect(find.textContaining('Projects'), findsWidgets);
       expect(find.textContaining('notes.md'), findsWidgets);
     });

@@ -32,6 +32,7 @@ class MainActivity : FlutterActivity() {
     private var methodChannel: MethodChannel? = null
     private var mediaChannel: MethodChannel? = null
     private var updater: AppUpdater? = null
+    private var transfers: TransferChannel? = null
     private var pendingSharePayload: Map<String, Any?>? = null
     private var pendingOpenMedia = false
     private var lastObservedClip: String = ""
@@ -47,7 +48,7 @@ class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (intent?.action == ACTION_OPEN_MEDIA) pendingOpenMedia = true
-        handleIncomingShareIntent(intent, notifyFlutter = false)
+        handleIncomingShareIntent(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -58,17 +59,21 @@ class MainActivity : FlutterActivity() {
             if (channel != null) channel.invokeMethod("openMedia", null) else pendingOpenMedia = true
             return
         }
-        handleIncomingShareIntent(intent, notifyFlutter = true)
+        handleIncomingShareIntent(intent)
     }
 
-    private fun handleIncomingShareIntent(intent: Intent?, notifyFlutter: Boolean) {
-        val payload = FileStorageHelper.parseShareIntent(this, intent) ?: return
+    /** The share waits here until the app asks for it: right away, or after pairing. */
+    private fun handleIncomingShareIntent(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_SEND && intent?.action != Intent.ACTION_SEND_MULTIPLE) return
+        val share = Intent(intent)
         // Clear action so configuration changes don't re-trigger the same share.
-        intent?.action = Intent.ACTION_MAIN
-        if (notifyFlutter && methodChannel != null) {
-            methodChannel?.invokeMethod("onSharedIntent", payload)
-        } else {
-            pendingSharePayload = payload
+        intent.action = Intent.ACTION_MAIN
+        ioExecutor.execute { // asking the other app for names takes a moment
+            val payload = FileStorageHelper.parseShareIntent(applicationContext, share) ?: return@execute
+            runOnUiThread {
+                pendingSharePayload = payload
+                methodChannel?.invokeMethod("onSharedIntent", null)
+            }
         }
     }
 
@@ -88,6 +93,7 @@ class MainActivity : FlutterActivity() {
             )
         }
 
+        transfers = TransferChannel(this, messenger)
         updater = AppUpdater(this, MethodChannel(messenger, AppUpdater.CHANNEL))
 
         methodChannel = MethodChannel(messenger, channelName).apply {
@@ -152,22 +158,9 @@ class MainActivity : FlutterActivity() {
                 PhoneNotificationListener.dismiss(call.argument<String>("key").orEmpty())
                 result.success(true)
             }
-            "pickFile" -> launchFilePicker(result)
+            "pickFiles" -> launchFilePicker(result)
             "voiceRecognize" -> launchVoiceRecognizer(result)
             "scanQrCode" -> launchQrScanner(result)
-            "saveToDownloads" -> {
-                val filename = call.argument<String>("filename") ?: "hyprlink_file"
-                val bytes = FileStorageHelper.extractBytes(call.argument<Any>("bytes"))
-                if (bytes == null) {
-                    result.error("INVALID", "Missing file bytes", null)
-                    return
-                }
-                try {
-                    result.success(FileStorageHelper.saveBytesToDownloads(this, filename, bytes))
-                } catch (e: Exception) {
-                    result.error("IO_ERROR", e.message, null)
-                }
-            }
             "openFileBytes" -> {
                 val filename = call.argument<String>("filename") ?: "hyprlink_file"
                 val bytes = FileStorageHelper.extractBytes(call.argument<Any>("bytes"))
@@ -301,6 +294,7 @@ class MainActivity : FlutterActivity() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "*/*"
+            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
         }
         startActivityForResult(intent, pickFileRequestCode)
     }
@@ -372,6 +366,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         updater?.close()
+        transfers?.close()
         DesktopAudioPlayer.stop()
         ioExecutor.shutdownNow()
         super.onDestroy()
@@ -428,32 +423,16 @@ class MainActivity : FlutterActivity() {
         if (requestCode == pickFileRequestCode) {
             val callback = pendingPickResult ?: return
             pendingPickResult = null
-            if (resultCode != Activity.RESULT_OK || data?.data == null) {
-                callback.success(null)
-                return
-            }
-            val uri: Uri = data.data!!
-            if (!FileStorageHelper.isAllowedShareUri(uri.scheme, uri.authority, packageName)) {
-                callback.error("READ_ERROR", "Unsupported file URI", null)
-                return
+            val several = data?.clipData
+            val uris = when {
+                resultCode != Activity.RESULT_OK -> emptyList()
+                several != null -> (0 until several.itemCount).map { several.getItemAt(it).uri }
+                else -> listOfNotNull(data?.data)
             }
             val appCtx = applicationContext
             ioExecutor.execute {
-                try {
-                    val filename = FileStorageHelper.resolveDisplayName(appCtx, uri) ?: "shared_file"
-                    val bytes = appCtx.contentResolver.openInputStream(uri)?.use {
-                        FileStorageHelper.readBounded(it, FileStorageHelper.MAX_SHARE_BYTES)
-                    }
-                    runOnUiThread {
-                        if (bytes == null) {
-                            callback.error("READ_ERROR", "File too large (max 32 MB) or unreadable", null)
-                        } else {
-                            callback.success(mapOf("filename" to filename, "bytes" to bytes, "size" to bytes.size))
-                        }
-                    }
-                } catch (e: Exception) {
-                    runOnUiThread { callback.error("READ_ERROR", e.message, null) }
-                }
+                val files = FileStorageHelper.describe(appCtx, uris)
+                runOnUiThread { callback.success(files) }
             }
         }
     }

@@ -500,30 +500,13 @@ class HyprApiClient {
         if (showHidden) 'hidden': '1',
       });
 
-  Future<Map<String, dynamic>> uploadFile(String name, Uint8List bytes, {bool open = false}) => request(
-      'POST', '/api/v1/files/upload',
-      body: {'filename': name, 'data_base64': base64Encode(bytes), 'open': open},
-      timeout: const Duration(seconds: 90));
-
-  Future<Uint8List?> downloadFile(String path) => getBytes('/api/v1/files/download', query: {'path': path});
-
-  Future<Uint8List?> downloadPushedFile(String id) => getBytes('/api/v1/push/file', query: {'id': id});
-
   Future<Map<String, dynamic>> openOnDesktop(String path) => request('POST', '/api/v1/files/open', body: {'path': path});
 
-  Future<Map<String, dynamic>> shareToDesktop({
-    String? text,
-    String? subject,
-    String? filename,
-    Uint8List? bytes,
-    bool open = false,
-  }) =>
-      request('POST', '/api/v1/share', timeout: const Duration(seconds: 90), body: {
+  /// Text and links. Files go through [Transfers].
+  Future<Map<String, dynamic>> shareText(String text, {String subject = '', bool open = false}) => request('POST', '/api/v1/share', body: {
         'open_on_desktop': open,
-        if (text != null && text.trim().isNotEmpty) 'text': text.trim(),
-        if (subject != null && subject.trim().isNotEmpty) 'subject': subject.trim(),
-        'filename': ?filename,
-        if (bytes != null) 'data_base64': base64Encode(bytes),
+        'text': text.trim(),
+        if (subject.trim().isNotEmpty) 'subject': subject.trim(),
       });
 
   Future<Map<String, dynamic>> fetchClipboard() => request('GET', '/api/v1/clipboard');

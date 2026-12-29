@@ -1,9 +1,8 @@
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
 
 import '../l10n/l10n.dart';
 import '../services/app_state.dart';
+import '../services/native.dart';
 import '../theme/hypr_theme.dart';
 import 'ui.dart';
 
@@ -16,38 +15,28 @@ class ShareToDesktopSheet extends StatefulWidget {
   final AppState state;
   final String text;
   final String subject;
-  final String? filename;
-  final Uint8List? bytes;
+  final List<PhoneFile> files;
 
-  const ShareToDesktopSheet({
-    super.key,
-    required this.state,
-    required this.text,
-    required this.subject,
-    this.filename,
-    this.bytes,
-  });
+  const ShareToDesktopSheet({super.key, required this.state, this.text = '', this.subject = '', this.files = const []});
 
   static void showFromPayload(BuildContext context, AppState state, Map<dynamic, dynamic> payload) {
     final text = (payload['text'] ?? '').toString().trim();
-    final subject = (payload['subject'] ?? '').toString().trim();
-    final filename = payload['filename']?.toString();
-    final raw = payload['bytes'];
-    final bytes = raw is Uint8List ? raw : (raw is List ? Uint8List.fromList(raw.cast<int>()) : null);
-    if (text.isEmpty && bytes == null) return;
-
-    show(context, state, text: text, subject: subject, filename: filename, bytes: bytes);
+    final files = PhoneFile.listFrom(payload['files']);
+    if (text.isEmpty && files.isEmpty) return;
+    show(context, state, text: text, subject: (payload['subject'] ?? '').toString().trim(), files: files);
   }
 
-  static Future<void> show(BuildContext context, AppState state, {String text = '', String subject = '', String? filename, Uint8List? bytes}) =>
-      showSheet<void>(context, (_) => ShareToDesktopSheet(state: state, text: text, subject: subject, filename: filename, bytes: bytes));
+  static Future<void> show(BuildContext context, AppState state, {String text = '', String subject = '', List<PhoneFile> files = const []}) =>
+      showSheet<void>(context, (_) => ShareToDesktopSheet(state: state, text: text, subject: subject, files: files));
 
   @override
   State<ShareToDesktopSheet> createState() => _ShareToDesktopSheetState();
 }
 
 class _ShareToDesktopSheetState extends State<ShareToDesktopSheet> {
-  late bool _open = RegExp(r'https?://\S+').hasMatch(widget.text);
+  /// With one file more than that, its name takes no more space than the row that counts it.
+  late final _shown = widget.files.length <= 4 ? widget.files.length : 3;
+  late bool _open = widget.files.length < 2 && RegExp(r'https?://\S+').hasMatch(widget.text);
   bool _sending = false;
   String _progress = '';
   String _error = '';
@@ -66,13 +55,13 @@ class _ShareToDesktopSheetState extends State<ShareToDesktopSheet> {
     });
   }
 
-  Future<Map<String, dynamic>> _upload() => s.api.shareToDesktop(
-        text: widget.text,
-        subject: widget.subject,
-        filename: widget.filename,
-        bytes: widget.bytes,
-        open: _open,
-      );
+  Future<Map<String, dynamic>> _sendText() async {
+    try {
+      return await s.api.shareText(widget.text, subject: widget.subject, open: _open);
+    } on Exception {
+      return {'ok': false, 'error': tr("The PC isn't responding")};
+    }
+  }
 
   static bool _vaultRejected(Map<String, dynamic> res) => res['_status'] == 403 && res['requires_vault'] == true;
 
@@ -99,13 +88,16 @@ class _ShareToDesktopSheetState extends State<ShareToDesktopSheet> {
     if (await s.shareNeedsVault() && !await _unlock()) return;
     if (!mounted) return;
     setState(() => _progress = tr('Sending…'));
-    var res = await _upload();
+    final files = widget.files;
+    if (files.isNotEmpty) s.transfers.send(files, open: _open);
+    if (widget.text.isEmpty) return Navigator.pop(context); // the bar above the tabs shows the rest
+    var res = await _sendText();
     if (_vaultRejected(res) && mounted) {
       // The desktop locked the Vault in the meantime (idle timeout or locked from the tray).
       s.setVault(false, triggerRefresh: false);
       if (!await _unlock() || !mounted) return;
       setState(() => _progress = tr('Sending…'));
-      res = await _upload();
+      res = await _sendText();
     }
     if (!mounted) return;
     if (res['ok'] != true) {
@@ -124,6 +116,7 @@ class _ShareToDesktopSheetState extends State<ShareToDesktopSheet> {
   @override
   Widget build(BuildContext context) {
     final host = s.api.hostname;
+    final more = widget.files.length - _shown;
     return SheetBody(title: host.isEmpty ? tr('Send to your PC') : tr('Send to {host}', {'host': host}), children: [
       Group([
         if (widget.text.isNotEmpty)
@@ -131,8 +124,11 @@ class _ShareToDesktopSheetState extends State<ShareToDesktopSheet> {
             padding: const EdgeInsets.all(18),
             child: Text(widget.text, maxLines: 5, overflow: TextOverflow.ellipsis, style: flex(15.5, h: 1.4, color: context.c.onSurface)),
           ),
-        if (widget.bytes != null) GroupRow(widget.filename ?? tr('File'), sub: formatBytes(widget.bytes!.length), icon: Icons.insert_drive_file_rounded),
-        ToggleRow(tr('Open on PC'), sub: widget.bytes != null ? tr('Always saved to Downloads as well') : null, value: _open, onChanged: (v) => setState(() => _open = v)),
+        for (final f in widget.files.take(_shown)) GroupRow(f.name, sub: f.size < 0 ? null : formatBytes(f.size), icon: Icons.insert_drive_file_rounded),
+        if (more > 0) GroupRow(tr('{n} more files', {'n': more}), icon: Icons.file_copy_rounded),
+        // Twenty pictures would open twenty windows.
+        if (widget.files.length < 2)
+          ToggleRow(tr('Open on PC'), sub: widget.files.isEmpty ? null : tr('Always saved to Downloads as well'), value: _open, onChanged: (v) => setState(() => _open = v)),
       ]),
       const Gap(16),
       Pill.main(

@@ -74,12 +74,23 @@ class BridgeHttp(
         return conn
     }
 
+    /** A connection that is not started yet, for requests with a method or body of their own. */
+    fun connect(path: String, extraHeaders: Map<String, String>, readTimeoutMs: Int): HttpURLConnection = open(path, readTimeoutMs, extraHeaders)
+
+    /** The answer to a small request, or [HttpError]. */
+    fun textOf(conn: HttpURLConnection): String {
+        val code = conn.responseCode
+        if (code != 200) throw errorOf(conn, code)
+        val raw = conn.inputStream.use { FileStorageHelper.readBounded(it, MAX_JSON_BYTES) } ?: throw java.io.IOException("Response exceeds size limit")
+        return String(raw, Charsets.UTF_8)
+    }
+
     /** Opens a streaming HTTPS connection (caller must disconnect when finished). */
     fun openStream(path: String, extraHeaders: Map<String, String> = emptyMap(), readTimeoutMs: Int = 15000): HttpURLConnection {
         val conn = open(path, readTimeoutMs, extraHeaders)
         val code = conn.responseCode
         if (code != 200) {
-            val err = httpError(conn, code)
+            val err = errorOf(conn, code)
             conn.disconnect()
             throw err
         }
@@ -90,7 +101,7 @@ class BridgeHttp(
         val conn = open(path, readTimeoutMs)
         try {
             val code = conn.responseCode
-            if (code != 200) throw httpError(conn, code)
+            if (code != 200) throw errorOf(conn, code)
             return conn.inputStream.use { input ->
                 val out = ByteArrayOutputStream()
                 val buf = ByteArray(16384)
@@ -120,7 +131,7 @@ class BridgeHttp(
             conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
             conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             val code = conn.responseCode
-            if (code != 200) throw httpError(conn, code)
+            if (code != 200) throw errorOf(conn, code)
             val bytes = conn.inputStream.use { input ->
                 val out = ByteArrayOutputStream()
                 val buf = ByteArray(16384)
@@ -140,7 +151,7 @@ class BridgeHttp(
         }
     }
 
-    private fun httpError(conn: HttpURLConnection, code: Int): HttpError {
+    fun errorOf(conn: HttpURLConnection, code: Int): HttpError {
         val raw = try {
             conn.errorStream?.use { FileStorageHelper.readBounded(it, MAX_ERROR_BYTES) }
         } catch (_: Exception) {

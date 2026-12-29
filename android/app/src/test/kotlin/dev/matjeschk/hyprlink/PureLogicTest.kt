@@ -300,4 +300,18 @@ class PrivateCacheTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun previewsDoNotFillThePhone() {
+        val dir = Files.createTempDirectory("open").toFile()
+        try {
+            for (n in 1..20) File(dir, "$n").apply { writeBytes(ByteArray(10)); setLastModified(n * 1000L) }
+            FileStorageHelper.trim(dir, 1000)
+            assertEquals((6..20).map { "$it" }.toSet(), dir.list().orEmpty().toSet())
+            FileStorageHelper.trim(dir, 35)
+            assertEquals(setOf("18", "19", "20"), dir.list().orEmpty().toSet())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }
