@@ -140,7 +140,7 @@ class PhoneNotificationListener : NotificationListenerService() {
             val list = activeNotifications ?: return
             for (sbn in list) {
                 val pkg = sbn.packageName ?: continue
-                if (pkg == packageName || pkg == "android" || pkg == "com.android.systemui" || pkg == "com.android.shell") continue
+                if (pkg in OWN_AND_SYSTEM || pkg == packageName) continue
                 val n = sbn.notification ?: continue
                 val extras = n.extras ?: continue
                 val (title, text) = extractTitleAndText(extras)
@@ -160,7 +160,8 @@ class PhoneNotificationListener : NotificationListenerService() {
         if (sbn == null) return
         if (!isMirroringEnabled(this)) return
         val pkg = sbn.packageName ?: return
-        if (pkg == packageName || pkg == "android" || pkg == "com.android.systemui" || pkg == "com.android.shell") return
+        if (pkg in OWN_AND_SYSTEM || pkg == packageName) return
+        if (pkg in blockedApps(this)) return
 
         val n = sbn.notification ?: return
         val flags = n.flags
@@ -492,6 +493,8 @@ class PhoneNotificationListener : NotificationListenerService() {
 
     companion object {
         private const val KEY_MIRROR_ENABLED = "mirror_notifications_enabled"
+        private const val KEY_BLOCKED_APPS = "blocked_notification_apps"
+        private val OWN_AND_SYSTEM = setOf("android", "com.android.systemui", "com.android.shell")
         private const val KEY_ALLOW_LOCAL_ONLY = "allow_local_only_notifications"
         private const val KEY_SEEN_EVENT_HASHES = "seen_notif_event_hashes_v1"
         private const val SEEN_EVENT_TTL_MS = 24L * 60L * 60L * 1000L
@@ -578,6 +581,31 @@ class PhoneNotificationListener : NotificationListenerService() {
                 .putBoolean(KEY_MIRROR_ENABLED, enabled)
                 .apply()
             if (!enabled) clearSensitiveState()
+        }
+
+        /** Apps whose notifications stay on this phone. */
+        fun blockedApps(ctx: Context): Set<String> =
+            ctx.getSharedPreferences(DesktopMediaService.PREFS, Context.MODE_PRIVATE)
+                .getStringSet(KEY_BLOCKED_APPS, emptySet()).orEmpty()
+
+        fun setAppBlocked(ctx: Context, pkg: String, blocked: Boolean) {
+            val apps = blockedApps(ctx).toMutableSet() // the returned set must not be changed
+            if (if (blocked) apps.add(pkg) else apps.remove(pkg)) {
+                ctx.getSharedPreferences(DesktopMediaService.PREFS, Context.MODE_PRIVATE).edit().putStringSet(KEY_BLOCKED_APPS, apps).apply()
+            }
+            if (blocked) pendingVaultPayloads.entries.removeIf { it.value.second.optString("package") == pkg }
+        }
+
+        /** Every app that can be opened, and those that are showing a notification right now. */
+        fun listApps(ctx: Context): List<Map<String, Any>> {
+            val pm = ctx.packageManager
+            val launchable = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0).map { it.activityInfo.packageName }
+            val showing = runCatching { instance?.activeNotifications?.map { it.packageName } }.getOrNull().orEmpty()
+            val blocked = blockedApps(ctx)
+            return (launchable + showing + blocked).toSet().minus(OWN_AND_SYSTEM + ctx.packageName).mapNotNull { pkg ->
+                val name = runCatching { pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() }.getOrNull() ?: return@mapNotNull null
+                mapOf("package" to pkg, "name" to name, "blocked" to (pkg in blocked))
+            }
         }
 
         fun isAllowLocalOnlyEnabled(ctx: Context): Boolean =

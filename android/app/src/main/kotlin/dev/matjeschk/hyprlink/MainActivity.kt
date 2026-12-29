@@ -122,6 +122,14 @@ class MainActivity : FlutterActivity() {
                 PhoneNotificationListener.setMirroringEnabled(this, call.argument<Boolean>("enabled") == true)
                 result.success(true)
             }
+            "notificationApps" -> ioExecutor.execute {
+                val apps = runCatching { PhoneNotificationListener.listApps(applicationContext) }.getOrDefault(emptyList())
+                runOnUiThread { result.success(apps) }
+            }
+            "setNotificationAppBlocked" -> {
+                PhoneNotificationListener.setAppBlocked(this, call.argument<String>("package").orEmpty(), call.argument<Boolean>("blocked") == true)
+                result.success(true)
+            }
             "setAllowLocalOnlyNotifications" -> {
                 PhoneNotificationListener.setAllowLocalOnlyEnabled(this, call.argument<Boolean>("enabled") == true)
                 result.success(true)

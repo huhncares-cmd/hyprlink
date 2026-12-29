@@ -145,6 +145,25 @@ class Native {
     } catch (_) {}
   }
 
+  /// Apps that can show notifications, by name.
+  static Future<List<({String package, String name, bool blocked})>> notificationApps() async {
+    try {
+      final apps = [
+        for (final a in jsonMaps(await files.invokeMethod<dynamic>('notificationApps')))
+          (package: '${a['package']}', name: '${a['name']}', blocked: a['blocked'] == true),
+      ];
+      return apps..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    } on PlatformException {
+      return const [];
+    } on MissingPluginException {
+      return const [];
+    }
+  }
+
+  static Future<void> setNotificationAppBlocked(String package, bool blocked) async {
+    await files.invokeMethod<void>('setNotificationAppBlocked', {'package': package, 'blocked': blocked});
+  }
+
   static Future<void> setAllowLocalOnlyNotifications(bool enabled) async {
     try {
       await files.invokeMethod<void>('setAllowLocalOnlyNotifications', {'enabled': enabled});

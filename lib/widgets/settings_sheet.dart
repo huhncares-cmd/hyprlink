@@ -7,6 +7,7 @@ import '../services/desktop_media.dart';
 import '../services/hypr_api_client.dart';
 import '../services/native.dart';
 import 'about_sheet.dart';
+import 'notification_apps_sheet.dart';
 import 'ui.dart';
 import 'update_sheet.dart';
 
@@ -185,6 +186,8 @@ class _SettingsSheetState extends State<SettingsSheet> with WidgetsBindingObserv
               })
             else
               GroupRow(tr('Show on the PC'), sub: tr('Tap to allow access in the Android settings'), subLines: 2, icon: Icons.notifications_rounded, chevron: true, onTap: Native.openNotificationSettings),
+            if (_notifPerm && _notifEnabled)
+              GroupRow(tr('Apps'), key: const Key('settings-notification-apps'), sub: tr('Choose which ones the PC gets to see'), subLines: 2, icon: Icons.apps_rounded, chevron: true, onTap: () => NotificationAppsSheet.show(context)),
           ]),
         ],
       ];

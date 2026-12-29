@@ -88,6 +88,9 @@ void main() {
             (call) async => switch (call.method) {
               'notificationMirrorStatus' => {'permission': true, 'enabled': true},
               'isEnabled' => true,
+              'notificationApps' => [
+                for (final (i, name) in const ['Bank', 'Calendar', 'Mail', 'Messages', 'Photos', 'Signal', 'Weather'].indexed) {'package': 'x.$i', 'name': name, 'blocked': i == 0},
+              ],
               'pickFiles' => [
                 for (final (i, name) in const ['beach.jpg', 'sunset-over-the-harbour-2026.jpg', 'trip.mp4'].indexed) {'uri': 'content://x/$i', 'name': name, 'size': 5400000 * (i * 40 + 1)},
               ],
@@ -157,6 +160,14 @@ void main() {
   shot('control-spaces', (t) async => t.tap(find.text(tr('Spaces'))));
   shot('control-sound', (t) async => t.tap(find.text(tr('Sound'))));
   shot('settings', (t) async => t.tap(find.byTooltip(tr('Settings')).first));
+  shot('settings-apps', (t) async {
+    await t.tap(find.byTooltip(tr('Settings')).first);
+    await _settle(t);
+    final row = find.byKey(const Key('settings-notification-apps'));
+    await t.ensureVisible(row);
+    await _settle(t);
+    await t.tap(row);
+  });
   shot('offline', (t) async {
     pc.away = true;
     await t.pump(const Duration(seconds: 5));

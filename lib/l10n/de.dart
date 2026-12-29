@@ -498,5 +498,13 @@ const de = <String, String>{
   '{done} of {total}': '{done} von {total}',
   '{n} more': '{n} weitere',
   'Dismiss': 'Ausblenden',
+
+  // widgets/notification_apps_sheet.dart
+  'Apps': 'Apps',
+  'Choose which ones the PC gets to see': 'Wähle, welche der PC zu sehen bekommt',
+  'Notifications on the PC': 'Benachrichtigungen am PC',
+  'Apps that are off stay on this phone.': 'Was aus ist, bleibt auf dem Handy.',
+  'Search apps': 'Apps suchen',
+  'No app has this name': 'Keine App heißt so',
   'File': 'Datei',
 };
