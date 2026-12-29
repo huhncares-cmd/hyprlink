@@ -62,7 +62,7 @@ class FilesTabState extends State<FilesTab> {
   void _onState() {
     if (s.moduleEnabled('files') && !s.moduleVaultLocked('files') && !_loadedOnce) {
       _loadedOnce = true;
-      openDir(_dir);
+      _load(_dir).catchError((_) { _loadedOnce = false; }); // again once the PC is there
     } else if (s.moduleVaultLocked('files')) {
       _loadedOnce = false;
     }
@@ -76,6 +76,14 @@ class FilesTabState extends State<FilesTab> {
   }
 
   Future<void> openDir(String dir) async {
+    try {
+      await _load(dir);
+    } catch (_) {
+      if (mounted) toast(context, tr("The PC isn't responding"));
+    }
+  }
+
+  Future<void> _load(String dir) async {
     final res = await s.api.listFiles(dir, _showHidden);
     if (!mounted) return;
     if (res['requires_vault'] == true || res['requires_2fa'] == true || res['_status'] == 401) {

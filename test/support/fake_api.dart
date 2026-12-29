@@ -25,6 +25,9 @@ class FakeApi extends HyprApiClient {
   final streams = <StreamController<Map<String, dynamic>>>[];
   final streamOffsets = <int>[];
 
+  /// While true, no request gets an answer.
+  bool failing = false;
+
   Iterable<ApiCall> to(String path) => calls.where((c) => c.path == path);
 
   @override
@@ -37,6 +40,7 @@ class FakeApi extends HyprApiClient {
     Duration timeout = const Duration(seconds: 15),
   }) async {
     calls.add(ApiCall(method, path, body, query));
+    if (failing) throw const FormatException('unreachable');
     final res = Map<String, dynamic>.from(responses[path] ?? {'ok': true, '_status': 200});
     checkVault(shellToken, res);
     return res;

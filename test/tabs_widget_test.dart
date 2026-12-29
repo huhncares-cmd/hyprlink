@@ -185,6 +185,28 @@ void main() {
       expect(find.byTooltip('Hide hidden files'), findsOneWidget);
     });
 
+    testWidgets('files are loaded once the PC answers', (tester) async {
+      state.modules = {'clipboard': false, 'files': true};
+      api.failing = true;
+      await tester.pumpWidget(_wrap(FilesTab(state: state)));
+      state.notifyListeners();
+      await tester.pumpAndSettle();
+      expect(find.text('notes.md'), findsNothing);
+
+      api.failing = false;
+      api.responses['/api/v1/files'] = {
+        'ok': true,
+        'dir': '/home/u',
+        'directories': const [],
+        'files': [
+          {'name': 'notes.md', 'path': '/home/u/notes.md', 'size': 3},
+        ],
+      };
+      state.notifyListeners();
+      await tester.pumpAndSettle();
+      expect(find.text('notes.md'), findsOneWidget);
+    });
+
     testWidgets('a Vault loss reported by the desktop locks the tab again', (tester) async {
       state.modules = {'clipboard': false, 'files': true};
       state.vaultModules = {'files': true};
