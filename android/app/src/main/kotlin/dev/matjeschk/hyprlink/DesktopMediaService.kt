@@ -60,6 +60,7 @@ class DesktopMediaService : Service() {
     private var hostLabel = ""
     private var lastArtSig = ""
     private var artBitmap: Bitmap? = null
+    private var shown: JSONObject? = null // main thread only
 
     private val alarm = Object()
     private var woken = false
@@ -98,6 +99,7 @@ class DesktopMediaService : Service() {
                     override fun onPause() = sendAction("pause")
                     override fun onSkipToNext() = sendAction("next")
                     override fun onSkipToPrevious() = sendAction("prev")
+                    override fun onSeekTo(pos: Long) = seek(pos)
                 },
                 main,
             )
@@ -458,6 +460,7 @@ class DesktopMediaService : Service() {
 
     private fun render(state: JSONObject) {
         if (!running) return
+        shown = state
         val player = state.optString("player")
         if (player.isEmpty() || state.optString("status") == "Stopped") {
             renderIdle()
@@ -480,7 +483,9 @@ class DesktopMediaService : Service() {
             PlaybackState.Builder()
                 .setActions(
                     PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or
-                        PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS,
+                        PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS or
+                        // Without a length (live streams) there is no bar to move
+                        if (state.optLong("length_sec") > 0) PlaybackState.ACTION_SEEK_TO else 0L,
                 )
                 .setState(
                     if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
@@ -553,11 +558,19 @@ class DesktopMediaService : Service() {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    private fun sendAction(action: String) {
+    private fun sendAction(action: String) = control(JSONObject().put("action", action))
+
+    /** Shown at once. PCs up to 3.3 do not report a new position, newer ones correct it if the player refused. */
+    private fun seek(ms: Long) {
+        shown?.let { render(it.put("position_sec", ms / 1000)) }
+        control(JSONObject().put("position", ms / 1000.0))
+    }
+
+    private fun control(body: JSONObject) {
         val client = http ?: return
         actions.execute {
             try {
-                client.postJson("/api/v1/media", JSONObject().put("action", action))
+                client.postJson("/api/v1/media", body)
             } catch (_: Exception) {
             }
         }
