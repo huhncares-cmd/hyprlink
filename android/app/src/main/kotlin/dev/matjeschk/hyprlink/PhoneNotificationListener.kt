@@ -17,7 +17,6 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
-import java.util.regex.Pattern
 
 /**
  * Mirrors Android notifications (including detected 2FA OTPs, Direct-Reply actions,
@@ -245,7 +244,7 @@ class PhoneNotificationListener : NotificationListenerService() {
             pkg.substringAfterLast('.')
         }
 
-        val otp = extractOtp(title, text)
+        val otp = OneTimeCode.find(title, text)
         val payload = JSONObject()
             .put("key", sbn.key)
             .put("package", pkg)
@@ -504,12 +503,6 @@ class PhoneNotificationListener : NotificationListenerService() {
         private const val MAX_QUEUE_AGE_MS = 45_000L
         private const val MAX_VAULT_BUFFER_AGE_MS = 10L * 60L * 1000L
         private const val MAX_VAULT_BUFFER_SIZE = 10
-        private val OTP_CONTEXT = Pattern.compile(
-            "(code|otp|tan|pin|passcode|token|verifizier|bestätig|sicherheit|login|anmeld|einmal|2fa|auth)",
-            Pattern.CASE_INSENSITIVE,
-        )
-        private val OTP_DIGITS = Pattern.compile("\\b(\\d{4,8}|\\d{3}[-\\s]\\d{3})\\b")
-
         @Volatile private var instance: PhoneNotificationListener? = null
         // Strictly in-memory Vault token (never persisted to disk/SharedPreferences).
         @Volatile private var activeVaultToken: String = ""
@@ -680,13 +673,6 @@ class PhoneNotificationListener : NotificationListenerService() {
                 instance?.cancelNotification(key)
             } catch (_: Exception) {
             }
-        }
-
-        internal fun extractOtp(title: String, text: String): String {
-            val combined = "$title $text"
-            if (!OTP_CONTEXT.matcher(combined).find()) return ""
-            val m = OTP_DIGITS.matcher(combined)
-            return if (m.find()) m.group(1)?.replace(Regex("[-\\s]"), "").orEmpty() else ""
         }
     }
 }
