@@ -264,33 +264,14 @@ class _LiveScreenState extends State<LiveScreen> {
 
   Future<void> _keyboard() async {
     _hideTimer?.cancel();
-    final ctrl = TextEditingController();
     final api = widget.state.api;
-    void send() {
-      if (ctrl.text.isEmpty) return;
-      api.sendKeyboard(text: ctrl.text, enter: true);
-      ctrl.clear();
-    }
-
     await showSheet<void>(
       context,
       (ctx) => SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Field(
-            controller: ctrl,
-            hint: api.hostname.isEmpty ? tr('Type on the PC') : tr('Type on {host}', {'host': api.hostname}),
-            autofocus: true,
-            action: TextInputAction.send,
-            onSubmitted: (_) => send(),
-            trailing: [RoundButton(Icons.send_rounded, tip: tr('Send'), size: 42, iconSize: 20, bg: ctx.c.primary, fg: ctx.c.onPrimary, onTap: send)],
-          ),
-          const Gap(8),
-          KeyGrid(api: api),
-        ]),
+        child: KeyboardPad(api: api, autofocus: true, onSend: (text) => api.sendKeyboard(text: text, enter: true)),
       ),
     );
-    WidgetsBinding.instance.addPostFrameCallback((_) => ctrl.dispose());
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
   }
 

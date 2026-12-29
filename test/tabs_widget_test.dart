@@ -9,6 +9,7 @@ import 'package:hyprlink/screens/tabs/control_tab.dart';
 import 'package:hyprlink/screens/tabs/files_tab.dart';
 import 'package:hyprlink/services/app_state.dart';
 import 'package:hyprlink/theme/hypr_theme.dart';
+import 'package:hyprlink/widgets/key_grid.dart';
 import 'package:hyprlink/widgets/media_player.dart';
 import 'package:hyprlink/widgets/vault_gate.dart';
 
@@ -211,6 +212,57 @@ void main() {
 
       final sent = api.to('/api/v1/input/keyboard').single.body!;
       expect(sent['text'], 'hello');
+    });
+
+    testWidgets('Ctrl, Shift, Alt and Super stay on for the next key', (tester) async {
+      state.modules = {'trackpad': false, 'macropad': false, 'workspaces': false, 'media': false, 'keyboard': true};
+      await tester.pumpWidget(_wrap(ControlTab(state: state)));
+      await tester.pump();
+      final field = find.byType(TextField);
+      Map<String, dynamic> last() => api.to('/api/v1/input/keyboard').last.body!;
+
+      await tester.enterText(field, 'half');
+      await tester.tap(find.text('Ctrl'));
+      await tester.pump();
+      expect(find.text('half'), findsOneWidget);
+      expect(tester.testTextInput.isVisible, isTrue);
+      // The phone writes a capital letter at the start; that is not Shift.
+      await tester.enterText(field, 'halfS');
+      await tester.pump();
+      expect(last(), {'key': 's', 'mods': ['ctrl']});
+      expect(find.text('half'), findsOneWidget);
+
+      // Used up: the next letter is text again.
+      await tester.enterText(field, 'half a');
+      await tester.pump();
+      expect(api.to('/api/v1/input/keyboard'), hasLength(1));
+
+      await tester.tap(find.text('Shift'));
+      await tester.tap(find.text('Ctrl'));
+      await tester.tap(find.text('Esc'));
+      await tester.pump();
+      expect(last(), {'key': 'esc', 'mods': ['ctrl', 'shift']});
+
+      await tester.tap(find.text('Super'));
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      await tester.pump();
+      expect(last(), {'key': 'enter', 'mods': ['super']});
+
+      await tester.tap(find.text('Super'));
+      await tester.tap(find.text('Super'));
+      await tester.pump();
+      expect(last(), {'key': 'super', 'mods': ['super']});
+
+      final before = api.to('/api/v1/input/keyboard').length;
+      await tester.tap(find.text('Alt'));
+      await tester.tap(find.text('Alt'));
+      await tester.pump();
+      expect(api.to('/api/v1/input/keyboard'), hasLength(before));
+      expect(find.text('half a'), findsOneWidget);
+    });
+
+    test('the letter of a shortcut is found wherever the cursor is', () {
+      expect([insertedText('', 'q'), insertedText('abc', 'abxc'), insertedText('aa', 'aaa'), insertedText('abc', 'ab'), insertedText('', 'ü')], ['q', 'x', 'a', '', 'ü']);
     });
 
     testWidgets('disabled or Vault-locked keyboard hides the input field', (tester) async {
