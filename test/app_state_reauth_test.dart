@@ -25,7 +25,7 @@ class _FakeApi extends HyprApiClient {
   }
 
   @override
-  Future<Map<String, dynamic>> verifyDeviceChallenge(String deviceId, String challengeId, String signature) async {
+  Future<Map<String, dynamic>> verifyDeviceChallenge(String deviceId, Map<String, dynamic> challenge, String signature) async {
     final v = verify;
     if (v is Exception) throw v;
     final res = v as Map<String, dynamic>;

@@ -91,3 +91,17 @@ jobs:
           # Downloads and compiles everything first, so only that part is repeated.
           ../.github/scripts/retry.sh ./gradlew assembleDebugUnitTest --no-daemon
           ./gradlew testDebugUnitTest --no-daemon
+
+      - name: List the Android libraries in the app
+        working-directory: android
+        run: |
+          rm -f ../build/gradle.lockfile
+          ../.github/scripts/retry.sh ./gradlew -q -I ../.github/scripts/lock.init.gradle.kts :app:dependencies \
+            --configuration releaseRuntimeClasspath --write-locks --no-daemon > /dev/null
+          grep -q '^androidx.camera:camera-core:' ../build/gradle.lockfile
+
+      - name: Check the Android libraries for known vulnerabilities
+        uses: google/osv-scanner-action/osv-scanner-action@b063649de1d90608953d3544d68935524358a428 # v2.8.1
+        with:
+          scan-args: |-
+            --lockfile=build/gradle.lockfile

@@ -13,6 +13,7 @@ class DesktopMediaNotification {
     String pin = '',
     String host = '',
     List<String> knownUrls = const [],
+    String slot = '',
   }) async {
     try {
       await _channel.invokeMethod<void>('start', {
@@ -21,6 +22,7 @@ class DesktopMediaNotification {
         'pin': pin,
         'host': host,
         'known_urls': knownUrls,
+        'slot': slot,
       });
     } on PlatformException {
       // Service is optional; the app works without it.
@@ -53,9 +55,10 @@ class DesktopMediaNotification {
 
   /// Called when the user taps the media notification while the app runs; also returns
   /// whether the app was cold-started from that notification.
-  static Future<bool> listenForOpen(void Function() onOpen) async {
+  static Future<bool> listenForOpen(void Function() onOpen, {void Function()? onPush}) async {
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'openMedia') onOpen();
+      if (call.method == 'pushWaiting') onPush?.call();
     });
     try {
       return await _channel.invokeMethod<bool>('consumeOpenMedia') ?? false;
@@ -63,6 +66,18 @@ class DesktopMediaNotification {
       return false;
     } on MissingPluginException {
       return false;
+    }
+  }
+
+  /// Whether the app has to ask the PC itself while it is in the background. The background service
+  /// normally tells it when something is waiting, unless it is off or the PC is an older one.
+  static Future<bool> appHasToAsk() async {
+    try {
+      return await _channel.invokeMethod<bool>('appHasToAsk') ?? true;
+    } on PlatformException {
+      return true;
+    } on MissingPluginException {
+      return true;
     }
   }
 

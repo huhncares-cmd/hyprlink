@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../l10n/l10n.dart';
+import 'session_store.dart';
 
 /// Thrown when the biometric prompt fails or a keystore key became invalid.
 class DeviceKeyException implements Exception {
@@ -24,6 +25,9 @@ class DeviceKeyStatus {
   final bool hasDeviceKey;
   final bool hasVaultKey;
 
+  /// Paired, but Android deleted the Vault Key, or the PC has not allowed the new one yet.
+  final bool needsVaultKey;
+
   /// Detected Android Keystore security level: 'strongbox', 'trusted_environment', 'software', or 'unknown'.
   final String deviceKeyHw;
   final String vaultKeyHw;
@@ -33,6 +37,7 @@ class DeviceKeyStatus {
     this.paired = false,
     this.hasDeviceKey = false,
     this.hasVaultKey = false,
+    this.needsVaultKey = false,
     this.deviceKeyHw = 'unknown',
     this.vaultKeyHw = 'unknown',
   });
@@ -69,6 +74,8 @@ class GeneratedKeyPairSet {
 /// Two-key Android Keystore bridge for HyprLink:
 /// * Device Key — EC P-256 non-biometric key authenticating regular connections & reconnects.
 /// * Vault Key  — Separate EC P-256 key strictly bound to BiometricPrompt for Vault unlocks.
+///
+/// Every paired PC has its own two keys. [StoredSession.slot] says which ones.
 class DeviceKey {
   DeviceKey._();
 
@@ -77,14 +84,15 @@ class DeviceKey {
   /// Bumped whenever pairing changes so every Vault gate refreshes.
   static final ValueNotifier<int> changes = ValueNotifier<int>(0);
 
-  static Future<DeviceKeyStatus> status() async {
+  static Future<DeviceKeyStatus> status(String slot) async {
     try {
-      final res = await _channel.invokeMapMethod<String, dynamic>('status');
+      final res = await _channel.invokeMapMethod<String, dynamic>('status', {'slot': slot});
       return DeviceKeyStatus(
         available: res?['available'] == true,
         paired: res?['paired'] == true,
         hasDeviceKey: res?['hasDeviceKey'] == true,
         hasVaultKey: res?['hasVaultKey'] == true,
+        needsVaultKey: res?['needsVaultKey'] == true,
         deviceKeyHw: (res?['deviceKeyHw'] ?? 'unknown').toString(),
         vaultKeyHw: (res?['vaultKeyHw'] ?? 'unknown').toString(),
       );
@@ -95,23 +103,23 @@ class DeviceKey {
     }
   }
 
-  static Future<String> deviceId() async {
+  static Future<String> deviceId(String slot) async {
     try {
-      return await _channel.invokeMethod<String>('deviceId') ?? '';
+      return await _channel.invokeMethod<String>('deviceId', {'slot': slot}) ?? '';
     } on PlatformException {
       return '';
     }
   }
 
-  static Future<void> setDeviceId(String id) async {
-    await _channel.invokeMethod<void>('setDeviceId', {'device_id': id});
+  static Future<void> setDeviceId(String slot, String id) async {
+    await _channel.invokeMethod<void>('setDeviceId', {'slot': slot, 'device_id': id});
     changes.value++;
   }
 
   /// Generates independent Device Key and Biometric Vault Key pairs in Android Keystore.
-  static Future<GeneratedKeyPairSet> createKeyPairSet() async {
+  static Future<GeneratedKeyPairSet> createKeyPairSet(String slot) async {
     try {
-      final res = await _channel.invokeMapMethod<String, dynamic>('createKeyPairSet');
+      final res = await _channel.invokeMapMethod<String, dynamic>('createKeyPairSet', {'slot': slot});
       if (res == null) throw DeviceKeyException(tr("Couldn't create the keys on this phone."));
       return GeneratedKeyPairSet(
         devicePublicKey: (res['device_public_key'] ?? '').toString(),
@@ -124,28 +132,59 @@ class DeviceKey {
     }
   }
 
+  /// The way of signing that this app and the PC both know. It goes back with the signature.
+  static int signatureVersion(Map<String, dynamic> challenge) => (challenge['signature_version'] is num ? challenge['signature_version'] as num : 1) >= 2 ? 2 : 1;
+
+  /// What Android needs to sign: from version 2 on, the answer only fits the PC of this [pc].
+  static Map<String, Object> _toSign(Map<String, dynamic> challenge, StoredSession pc) =>
+      {'slot': pc.slot, 'nonce': '${challenge['nonce']}', 'version': signatureVersion(challenge), 'pin': pc.certPin};
+
   /// Signs a device-auth challenge with the non-biometric Device Key.
-  static Future<String> signDevice(String nonce) async {
+  static Future<String> signDevice(Map<String, dynamic> challenge, StoredSession pc) async {
     try {
-      return await _channel.invokeMethod<String>('signDevice', {'nonce': nonce}) ?? '';
+      return await _channel.invokeMethod<String>('signDevice', _toSign(challenge, pc)) ?? '';
     } on PlatformException catch (e) {
       throw _map(e);
     }
   }
 
   /// Signs a Vault challenge with the biometric-bound Vault Key. Returns null if cancelled.
-  static Future<String?> signVault(String nonce) async {
+  static Future<String?> signVault(Map<String, dynamic> challenge, StoredSession pc) async {
     try {
-      return await _channel.invokeMethod<String>('signVault', {'nonce': nonce});
+      return await _channel.invokeMethod<String>('signVault', _toSign(challenge, pc));
     } on PlatformException catch (e) {
       if (e.code == 'CANCELLED') return null;
+      if (e.code == 'INVALIDATED') {
+        changes.value++;
+        throw DeviceKeyException(tr('The screen lock of this phone was changed. Unlock the Vault once in the app, and allow it on the PC.'));
+      }
       throw _map(e);
     }
   }
 
-  static Future<void> clear() async {
+  /// A new Vault Key for a phone that stays paired. [vaultKeyAllowed] says that the PC took it.
+  static Future<GeneratedKeyPairSet> createVaultKey(String slot) async {
     try {
-      await _channel.invokeMethod<void>('clear');
+      final res = await _channel.invokeMapMethod<String, dynamic>('createVaultKey', {'slot': slot}) ?? const {};
+      return GeneratedKeyPairSet(
+        devicePublicKey: '${res['device_public_key'] ?? ''}',
+        vaultPublicKey: '${res['vault_public_key'] ?? ''}',
+        deviceKeyHw: '',
+        vaultKeyHw: '${res['vault_key_hw'] ?? 'unknown'}',
+      );
+    } on PlatformException catch (e) {
+      throw _map(e);
+    }
+  }
+
+  static Future<void> vaultKeyAllowed(String slot) async {
+    await _channel.invokeMethod<void>('vaultKeyAllowed', {'slot': slot});
+    changes.value++;
+  }
+
+  static Future<void> clear(String slot) async {
+    try {
+      await _channel.invokeMethod<void>('clear', {'slot': slot});
     } on PlatformException {
       // nothing stored
     }

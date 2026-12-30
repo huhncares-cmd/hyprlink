@@ -45,8 +45,8 @@ object ClipboardBridge {
                     return mapOf("kind" to "empty")
                 }
                 val mime = ctx.contentResolver.getType(uri) ?: "application/octet-stream"
-                val name = FileStorageHelper.resolveDisplayName(ctx, uri)
-                    ?: if (mime.startsWith("image/")) "clipboard.png" else "clipboard.bin"
+                val name = FileStorageHelper.nameAndSize(ctx, uri).first
+                    .ifEmpty { if (mime.startsWith("image/")) "clipboard.png" else "clipboard.bin" }
                 val bytes = ctx.contentResolver.openInputStream(uri)?.use { stream ->
                     FileStorageHelper.readBounded(stream, MAX_MEDIA_BYTES)
                 }

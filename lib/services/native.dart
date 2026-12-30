@@ -2,6 +2,23 @@
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 
+import '../models/hypr_models.dart';
+
+/// A file of another app. It is read while it is sent, so only its address is known here.
+class PhoneFile {
+  final String uri;
+  final String name;
+
+  /// -1 while the other app does not say.
+  final int size;
+  const PhoneFile({required this.uri, required this.name, this.size = -1});
+
+  static List<PhoneFile> listFrom(Object? raw) => [
+        for (final f in jsonMaps(raw))
+          if ((f['uri'] ?? '').toString().isNotEmpty) PhoneFile(uri: f['uri'].toString(), name: (f['name'] ?? 'file').toString(), size: (f['size'] as num?)?.toInt() ?? -1),
+      ];
+}
+
 /// Thin wrappers around the Android side (MainActivity).
 class Native {
   Native._();
@@ -9,14 +26,12 @@ class Native {
   static const MethodChannel files = MethodChannel('dev.matjeschk.hyprlink/files');
   static const MethodChannel _store = MethodChannel('dev.matjeschk.hyprlink/store');
 
-  static Future<({String name, Uint8List bytes})?> pickFile() async {
-    final picked = await files.invokeMethod<dynamic>('pickFile');
-    if (picked is! Map || picked['bytes'] is! Uint8List) return null;
-    return (name: (picked['filename'] ?? 'file').toString(), bytes: picked['bytes'] as Uint8List);
-  }
+  static Future<List<PhoneFile>> pickFiles() async => PhoneFile.listFrom(await files.invokeMethod<dynamic>('pickFiles'));
 
-  static Future<String?> saveToDownloads(String name, Uint8List bytes) {
-    return files.invokeMethod<String>('saveToDownloads', {'filename': name, 'bytes': bytes});
+  /// What another app shared since the last call. It waits on the Android side, also until the phone is paired.
+  static Future<Map<dynamic, dynamic>?> takeShared() async {
+    final shared = await files.invokeMethod<dynamic>('consumeSharedIntent');
+    return shared is Map ? shared : null;
   }
 
   /// Writes [bytes] to a private FileProvider cache file and opens it with the appropriate Android app.
@@ -128,6 +143,25 @@ class Native {
     try {
       await files.invokeMethod<void>('setNotificationMirror', {'enabled': enabled});
     } catch (_) {}
+  }
+
+  /// Apps that can show notifications, by name.
+  static Future<List<({String package, String name, bool blocked})>> notificationApps() async {
+    try {
+      final apps = [
+        for (final a in jsonMaps(await files.invokeMethod<dynamic>('notificationApps')))
+          (package: '${a['package']}', name: '${a['name']}', blocked: a['blocked'] == true),
+      ];
+      return apps..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    } on PlatformException {
+      return const [];
+    } on MissingPluginException {
+      return const [];
+    }
+  }
+
+  static Future<void> setNotificationAppBlocked(String package, bool blocked) async {
+    await files.invokeMethod<void>('setNotificationAppBlocked', {'package': package, 'blocked': blocked});
   }
 
   static Future<void> setAllowLocalOnlyNotifications(bool enabled) async {

@@ -1,0 +1,8 @@
+- Mehrere PCs: Tippe auf den Namen des PCs, um zu wechseln oder einen weiteren zu koppeln
+- Dateien jeder Größe senden und empfangen, auch mehrere auf einmal und nach einem Abbruch weiter
+- Wähle, von welchen Apps der PC Benachrichtigungen sieht
+- Ein verlorenes Handy klingelt laut, bis es jemand stoppt
+- Spulen in der Medien-Benachrichtigung
+- Braucht im Hintergrund weniger Akku
+- Nach neuer Displaysperre musst du nicht neu koppeln
+- Die Dateiliste lädt von selbst, sobald der PC zurück ist

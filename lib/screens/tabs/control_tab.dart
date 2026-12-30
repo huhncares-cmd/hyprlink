@@ -37,7 +37,7 @@ class _ControlTabState extends State<ControlTab> with SingleTickerProviderStateM
   ];
 
   /// All panels are equally high, so nothing jumps when switching.
-  static const _panelHeight = 240.0, _barHeight = 60.0 + 14 + 14;
+  static const _panelHeight = 276.0, _barHeight = 60.0 + 14 + 14;
 
   /// Smallest trackpad with its buttons that is still useful next to a panel.
   static const _padMin = 185.0;
@@ -46,7 +46,6 @@ class _ControlTabState extends State<ControlTab> with SingleTickerProviderStateM
   String _panel = 'keyboard';
   bool _open = false;
   int _brightness = -1;
-  final _text = TextEditingController();
 
   AppState get s => widget.state;
 
@@ -64,14 +63,7 @@ class _ControlTabState extends State<ControlTab> with SingleTickerProviderStateM
   @override
   void dispose() {
     _reveal.dispose();
-    _text.dispose();
     super.dispose();
-  }
-
-  void _type() {
-    if (_text.text.isEmpty) return;
-    s.api.sendKeyboard(text: _text.text, enter: s.sendEnter);
-    _text.clear();
   }
 
   void _close() {
@@ -190,17 +182,7 @@ class _ControlTabState extends State<ControlTab> with SingleTickerProviderStateM
     );
   }
 
-  Widget _keyboard() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Field(
-          controller: _text,
-          hint: s.api.hostname.isEmpty ? tr('Type on the PC') : tr('Type on {host}', {'host': s.api.hostname}),
-          action: TextInputAction.send,
-          onSubmitted: (_) => _type(),
-          trailing: [RoundButton(Icons.send_rounded, tip: tr('Send'), size: 42, iconSize: 20, bg: context.c.primary, fg: context.c.onPrimary, onTap: _type)],
-        ),
-        const Gap(8),
-        KeyGrid(api: s.api),
-      ]);
+  Widget _keyboard() => KeyboardPad(api: s.api, onSend: (text) => s.api.sendKeyboard(text: text, enter: s.sendEnter));
 
   Widget _workspaces() => LayoutBuilder(
         builder: (context, box) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [

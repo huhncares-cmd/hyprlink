@@ -9,6 +9,8 @@ import 'package:hyprlink/services/app_state.dart';
 import 'package:hyprlink/services/app_update.dart';
 import 'package:hyprlink/theme/hypr_theme.dart';
 import 'package:hyprlink/widgets/pc_pill.dart';
+import 'package:hyprlink/services/native.dart';
+import 'package:hyprlink/widgets/notification_apps_sheet.dart';
 import 'package:hyprlink/widgets/settings_sheet.dart';
 import 'package:hyprlink/widgets/ui.dart';
 
@@ -65,6 +67,30 @@ void main() {
     await t.pumpWidget(MaterialApp(theme: HyprTheme.buildTheme(HyprTheme.paletteNotifier.value), home: Scaffold(body: SettingsSheet(state: s, api: s?.api))));
     await t.pumpAndSettle();
   }
+
+  testWidgets('one app can be kept from the PC', (t) async {
+    messenger.setMockMethodCallHandler(Native.files, (call) async {
+      if (call.method == 'notificationApps') {
+        return [
+          for (final (name, blocked) in const [('Zebra', true), ('mail', false), ('Bank', false)]) {'package': 'x.$name', 'name': name, 'blocked': blocked},
+        ];
+      }
+      calls.add('${call.method} ${call.arguments}');
+      return null;
+    });
+    t.view.physicalSize = const Size(411, 900);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(MaterialApp(theme: HyprTheme.buildTheme(HyprTheme.paletteNotifier.value), home: const Scaffold(body: NotificationAppsSheet())));
+    await t.pumpAndSettle();
+    expect([for (final row in t.widgetList<ToggleRow>(find.byType(ToggleRow))) (row.title, row.value)], [('Zebra', false), ('Bank', true), ('mail', true)]);
+    await t.enterText(find.byType(TextField), 'BAN');
+    await t.pumpAndSettle();
+    await t.tap(find.text('Bank'));
+    await t.pumpAndSettle();
+    expect(calls, ['setNotificationAppBlocked {package: x.Bank, blocked: true}']);
+    expect(t.widget<ToggleRow>(find.byType(ToggleRow)).value, isFalse);
+  });
 
   testWidgets('what is changed here is kept and reaches Android', (t) async {
     await open(t, s: state);
@@ -152,6 +178,6 @@ void main() {
   test('no other page has a switch for a setting', () {
     final others = Directory('lib').listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('.dart') && f.readAsStringSync().contains(' ToggleRow('));
     // ui.dart defines the row, the share sheet asks about the one file that is being sent.
-    expect(others.map((f) => f.uri.pathSegments.last).toSet(), {'ui.dart', 'settings_sheet.dart', 'share_sheet.dart'});
+    expect(others.map((f) => f.uri.pathSegments.last).toSet(), {'ui.dart', 'settings_sheet.dart', 'notification_apps_sheet.dart', 'share_sheet.dart'});
   });
 }

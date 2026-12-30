@@ -1,6 +1,7 @@
 package dev.matjeschk.hyprlink
 
 import android.app.Notification
+import org.json.JSONArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -62,7 +63,7 @@ class SecurityUnitTest {
     }
 
     @Test
-    fun phoneNotificationListener_blocksLocalOnlyByDefaultAndExtractsOtp() {
+    fun phoneNotificationListener_blocksLocalOnlyByDefault() {
         // Regular notification allowed regardless of allowLocalOnly
         assertTrue(PhoneNotificationListener.shouldMirrorFlags(isOngoing = false, flags = 0, allowLocalOnly = false))
         // Ongoing / foreground / group summary always blocked
@@ -73,8 +74,16 @@ class SecurityUnitTest {
         // FLAG_LOCAL_ONLY physically blocked by default, permitted only when explicitly enabled
         assertFalse(PhoneNotificationListener.shouldMirrorFlags(false, Notification.FLAG_LOCAL_ONLY, allowLocalOnly = false))
         assertTrue(PhoneNotificationListener.shouldMirrorFlags(false, Notification.FLAG_LOCAL_ONLY, allowLocalOnly = true))
+    }
 
-        assertEquals("482910", PhoneNotificationListener.extractOtp("Security Code", "Your login code is 482 910"))
-        assertEquals("", PhoneNotificationListener.extractOtp("Chat", "See you at 1400"))
+    /** The PC runs the same examples (tests/data/otp.json). */
+    @Test
+    fun findsOneTimeCodesAndNothingElse() {
+        val examples = JSONArray(javaClass.getResource("/otp.json")!!.readText())
+        assertTrue(examples.length() > 30)
+        for (i in 0 until examples.length()) {
+            val (code, title, text) = List(3) { examples.getJSONArray(i).getString(it) }
+            assertEquals("$title | $text", code, OneTimeCode.find(title, text))
+        }
     }
 }

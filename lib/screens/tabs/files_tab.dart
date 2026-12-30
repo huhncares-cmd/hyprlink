@@ -62,20 +62,28 @@ class FilesTabState extends State<FilesTab> {
   void _onState() {
     if (s.moduleEnabled('files') && !s.moduleVaultLocked('files') && !_loadedOnce) {
       _loadedOnce = true;
-      openDir(_dir);
+      _load(_dir).catchError((_) { _loadedOnce = false; }); // again once the PC is there
     } else if (s.moduleVaultLocked('files')) {
       _loadedOnce = false;
     }
   }
 
-  /// Pick first, then the same sheet as when another app shares a file: name, "Open on the PC", send.
-  Future<void> _sendFile() async {
-    final file = await Native.pickFile();
-    if (file == null || !mounted) return;
-    await ShareToDesktopSheet.show(context, s, filename: file.name, bytes: file.bytes);
+  /// Pick first, then the same sheet as when another app shares files: names, "Open on the PC", send.
+  Future<void> _sendFiles() async {
+    final files = await Native.pickFiles();
+    if (files.isEmpty || !mounted) return;
+    await ShareToDesktopSheet.show(context, s, files: files);
   }
 
   Future<void> openDir(String dir) async {
+    try {
+      await _load(dir);
+    } catch (_) {
+      if (mounted) toast(context, tr("The PC isn't responding"));
+    }
+  }
+
+  Future<void> _load(String dir) async {
     final res = await s.api.listFiles(dir, _showHidden);
     if (!mounted) return;
     if (res['requires_vault'] == true || res['requires_2fa'] == true || res['_status'] == 401) {
@@ -90,28 +98,15 @@ class FilesTabState extends State<FilesTab> {
   }
 
   Future<void> _openOnPhone(Map<String, dynamic> f) async {
-    final name = (f['name'] ?? 'file').toString();
-    toast(context, tr('Opening {name}…', {'name': name}));
-    final bytes = await s.api.downloadFile((f['path'] ?? '').toString());
-    if (!mounted) return;
-    if (bytes == null) return toast(context, tr("Couldn't load the file"));
-    final opened = await Native.openFileOnPhone(name, bytes);
-    if (!mounted) return;
-    if (!opened) {
-      final saved = await Native.saveToDownloads(name, bytes);
-      if (mounted) toast(context, tr('No app can open this file. Saved: {path}', {'path': saved ?? name}));
-    }
+    final file = await s.transfers.preview((f['path'] ?? '').toString(), (f['name'] ?? 'file').toString(), size: (f['size'] as num?)?.toInt() ?? -1).finished;
+    if (file == null || await file.open() || !mounted) return;
+    toast(context, tr('No app can open this file'), action: tr('Save to phone'), onAction: () => _download(f));
   }
 
   Future<void> _download(Map<String, dynamic> f) async {
-    final name = (f['name'] ?? 'file').toString();
-    toast(context, tr('Downloading {name}…', {'name': name}));
-    final bytes = await s.api.downloadFile((f['path'] ?? '').toString());
-    if (!mounted) return;
-    if (bytes == null) return toast(context, tr("Couldn't load the file"));
-    final saved = await Native.saveToDownloads(name, bytes);
-    if (!mounted) return;
-    toast(context, tr('Saved: {path}', {'path': saved ?? name}), action: tr('Open'), onAction: () => Native.openFileOnPhone(name, bytes));
+    final file = await s.transfers.save((f['path'] ?? '').toString(), (f['name'] ?? 'file').toString(), size: (f['size'] as num?)?.toInt() ?? -1).finished;
+    if (file == null || !mounted) return;
+    toast(context, tr('Saved: {path}', {'path': file.path}), action: tr('Open'), onAction: file.open);
   }
 
   @override
@@ -160,14 +155,14 @@ class FilesTabState extends State<FilesTab> {
                     borderRadius: BorderRadius.circular(20),
                     clipBehavior: Clip.antiAlias,
                     child: InkWell(
-                      onTap: _sendFile,
+                      onTap: _sendFiles,
                       child: Container(
                         height: 62,
                         padding: const EdgeInsets.symmetric(horizontal: 20),
                         child: Row(mainAxisSize: MainAxisSize.min, children: [
                           Icon(Icons.upload_file_rounded, color: context.c.onPrimary),
                           const Gap(10),
-                          Txt(tr('Send file'), 16, w: 600, color: context.c.onPrimary),
+                          Txt(tr('Send files'), 16, w: 600, color: context.c.onPrimary),
                         ]),
                       ),
                     ),

@@ -96,6 +96,24 @@ class VaultChallengeTest {
     }
 
     @Test
+    fun signsForOnePcAndOnePurpose() {
+        // Mirrored in hyprlink-desktop (test_signature_version.py)
+        val pin = "E1:E8:53:68:4A:20:6F:16:2E:E8:00:A5:4B:69:5C:9C:C1:A8:D1:D5:54:A4:7F:CB:13:FE:51:22:9C:17:77:3F"
+        val nonce = ByteArray(32) { it.toByte() }
+        val message = VaultChallenge.message(2, "vault", "a1b2c3", pin, nonce)!!
+        val sum = java.security.MessageDigest.getInstance("SHA-256").digest(message).joinToString("") { "%02x".format(it) }
+        assertEquals("8dff8af3c31141a31a92e8d07a0e3593c084999a98e6cb4f3756d8a14a34d5f8", sum)
+
+        assertArrayEquals(nonce, VaultChallenge.message(1, "vault", "a1b2c3", pin, nonce))
+        // A PC that asks for the old way must not get a signature for another PC.
+        assertNull(VaultChallenge.message(1, "vault", "a1b2c3", pin, message))
+        assertNull(VaultChallenge.message(2, "vault", "", pin, nonce))
+        assertNull(VaultChallenge.message(2, "vault", "a1b2c3", "", nonce))
+        assertNull(VaultChallenge.message(2, "vault", "a1b2c3", "ZZ" + pin.drop(2), nonce))
+        assertEquals(listOf(1, 1, 2, 2), listOf(0, 1, 2, 7).map { VaultChallenge.version(it) })
+    }
+
+    @Test
     fun signatureVerifiesWithPublicKeyOnlyForTheSameNonce() {
         val kp = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
         val nonce = ByteArray(32) { 7 }
@@ -233,6 +251,28 @@ class DesktopAudioFramingTest {
     }
 }
 
+class PcSlotTest {
+    @Test
+    fun theFirstPcKeepsTheNamesOfOlderVersions() {
+        val first = PcSlot.of("")!!
+        assertEquals(
+            listOf("hyprlink_device_key_v2", "hyprlink_vault_key_v2", "device_id", "vault_key_new"),
+            listOf(first.deviceKey, first.vaultKey, first.deviceId, first.vaultKeyNew),
+        )
+    }
+
+    @Test
+    fun noTwoPcsShareAnything() {
+        val names = listOf("", "2", "3", "22").flatMap { slot -> PcSlot.of(slot)!!.let { listOf(it.deviceKey, it.vaultKey, it.deviceId, it.vaultKeyNew) } }
+        assertEquals(names.size, names.toSet().size)
+    }
+
+    @Test
+    fun onlyNumbersAreSlots() {
+        for (bad in listOf("a", "2.", " 2", "-1", "123456789", "٣")) assertNull(bad, PcSlot.of(bad))
+    }
+}
+
 class DeviceReauthLogicTest {
     private fun body(json: String) = org.json.JSONObject(json)
 
@@ -283,5 +323,35 @@ class AppVersionTest {
         assertEquals("", AppVersion.sanitize("2.4"))
         assertEquals("", AppVersion.sanitize("2.4.0&x=1"))
         assertEquals("", AppVersion.sanitize(""))
+    }
+}
+
+class PrivateCacheTest {
+    @Test
+    fun copiedPicturesAreGoneAfterLocking() {
+        val dir = Files.createTempDirectory("clip").toFile()
+        try {
+            File(dir, "opened.pdf").writeText("x")
+            val picture = ClipboardBridge.mediaFile(dir, "clipboard.png", byteArrayOf(1, 2, 3)).apply { writeBytes(byteArrayOf(1, 2, 3)) }
+            assertTrue(picture.exists())
+            FileStorageHelper.emptyFolder(dir)
+            assertEquals(emptyList<String>(), dir.list().orEmpty().toList())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun previewsDoNotFillThePhone() {
+        val dir = Files.createTempDirectory("open").toFile()
+        try {
+            for (n in 1..20) File(dir, "$n").apply { writeBytes(ByteArray(10)); setLastModified(n * 1000L) }
+            FileStorageHelper.trim(dir, 1000)
+            assertEquals((6..20).map { "$it" }.toSet(), dir.list().orEmpty().toSet())
+            FileStorageHelper.trim(dir, 35)
+            assertEquals(setOf("18", "19", "20"), dir.list().orEmpty().toSet())
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 }

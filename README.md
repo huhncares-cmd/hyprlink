@@ -92,6 +92,7 @@ sequenceDiagram
 | **Files & Clipboard** | Bidirectional live text clipboard sync (including background PC → Phone sync), toggleable image/file clipboard auto-sync, clipboard history, Android Share Sheet → `~/Downloads/HyprLink`, and scoped desktop file browser with direct open-on-phone |
 | **PC (Terminal & Windows)** | Picture of the PC screen, quick actions, interactive login shell (`xterm` + PTY) surviving disconnects, Hyprland window focus/move/close, process monitor, and 1-tap `scrcpy` phone screen mirroring on PC |
 | **Background Services** | Native Android lock-screen media controls mirroring desktop MPRIS playback, plus phone notification mirroring with direct replies, quick actions, and automatic 2FA OTP extraction |
+| **Several PCs** | Pair more than one PC and switch between them with a tap on the name of the PC. Each one gets its own keys. Player, clipboard and notifications belong to the PC in use |
 | **Assistant Tab** | Built into [`hyprlink-desktop`](https://github.com/huhncares-cmd/hyprlink-desktop) (off until you switch it on in the settings of the desktop app or with `hyprlink ai on`; while it is off, the tab is not shown); also shares live sessions with the docked sidebar in [`hyprlink-shell`](https://github.com/huhncares-cmd/hyprlink-shell) |
 
 ## Security model

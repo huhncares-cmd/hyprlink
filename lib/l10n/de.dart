@@ -71,7 +71,13 @@ const de = <String, String>{
   'Esc': 'Esc',
   'Tab': 'Tab',
   'F11': 'F11',
+  'Control key': 'Strg',
+  'Ctrl': 'Strg',
+  'Shift': 'Umschalt',
+  'Alt': 'Alt',
   'Super': 'Super',
+  'Delete key': 'Entfernen',
+  'Del': 'Entf',
   'Backspace': 'Rücktaste',
   'Control C': 'Strg C',
   'Ctrl C': 'Strg C',
@@ -137,12 +143,10 @@ const de = <String, String>{
   'ctrl+shift+b or f5': 'ctrl+shift+b oder f5',
 
   // screens/tabs/files_tab.dart
-  'Opening {name}…': '{name} wird geöffnet…',
-  "Couldn't load the file": 'Die Datei konnte nicht geladen werden',
-  'No app can open this file. Saved: {path}': 'Keine App kann diese Datei öffnen. Gespeichert: {path}',
+  'No app can open this file': 'Keine App kann diese Datei öffnen',
   'Downloading {name}…': '{name} wird heruntergeladen…',
   'Clipboard': 'Zwischenablage',
-  'Send file': 'Datei senden',
+  'Send files': 'Dateien senden',
   'Home folder': 'Persönlicher Ordner',
   'Downloads': 'Downloads',
   'From this phone': 'Von diesem Handy',
@@ -182,7 +186,6 @@ const de = <String, String>{
   'Pin': 'Anheften',
   'Clear all': 'Alles löschen',
   'Image': 'Bild',
-  'File': 'Datei',
 
   // screens/tabs/pc_tab.dart
   'Unlock the terminal first': 'Entsperre zuerst das Terminal',
@@ -415,6 +418,7 @@ const de = <String, String>{
   'Sending…': 'Wird gesendet…',
   "Couldn't send": 'Nicht gesendet',
   'Sent to the PC': 'An den PC gesendet',
+  '{n} more files': '{n} weitere Dateien',
   'Send to your PC': 'An deinen PC senden',
   'Send to {host}': 'An {host} senden',
   'Always saved to Downloads as well': 'Wird immer auch in Downloads gespeichert',
@@ -462,7 +466,14 @@ const de = <String, String>{
   'The security certificate is missing. Pair this phone again.': 'Das Sicherheitszertifikat fehlt. Kopple dieses Handy neu.',
   'Invalid address.': 'Ungültige Adresse.',
   "Can't reach a PC at {address}.": 'Unter {address} ist kein PC erreichbar.',
-  'This is a different PC. Sign out first to connect to it.': 'Das ist ein anderer PC. Melde dich zuerst ab, um dich mit ihm zu verbinden.',
+  'This is a different PC. Pair this phone with it first.': 'Das ist ein anderer PC. Kopple dieses Handy zuerst mit ihm.',
+  "This phone couldn't save that. Try again.": 'Das Handy konnte das nicht speichern. Versuch es noch einmal.',
+  'Pair another PC': 'Weiteren PC koppeln',
+  'Paired': 'Gekoppelt',
+  'Remove': 'Entfernen',
+  'Remove {host}': '{host} entfernen',
+  'Remove {host}?': '{host} entfernen?',
+  'Signed out of {old}. Now using {new}.': 'Von {old} abgemeldet. Jetzt ist {new} aktiv.',
   "Couldn't verify the PC. Try pairing again.": 'Der PC konnte nicht überprüft werden. Versuche das Koppeln erneut.',
   "The codes don't match. Pairing was stopped for your security.": 'Die Codes stimmen nicht überein. Das Koppeln wurde zu deiner Sicherheit abgebrochen.',
   "This PC doesn't match the QR code. Pairing was stopped for your security.": 'Dieser PC passt nicht zum QR-Code. Das Koppeln wurde zu deiner Sicherheit abgebrochen.',
@@ -484,4 +495,31 @@ const de = <String, String>{
 
   // models/hypr_models.dart
   "The PC's security certificate has changed.": 'Das Sicherheitszertifikat des PCs hat sich geändert.',
+
+  // services/transfers.dart, widgets/transfer_bar.dart
+  '{n} files sent to the PC': '{n} Dateien an den PC gesendet',
+  'The PC is locked': 'Der PC ist gesperrt',
+  'HyprLink on the PC is too old for files over 32 MB': 'HyprLink auf dem PC ist zu alt für Dateien über 32 MB',
+  "Can't read this file any more": 'Die Datei lässt sich nicht mehr lesen',
+  "Couldn't save the file on this phone": 'Die Datei konnte nicht auf dem Handy gespeichert werden',
+  '{done} of {total}': '{done} von {total}',
+  '{n} more': '{n} weitere',
+  'Dismiss': 'Ausblenden',
+
+  // widgets/code_card.dart, the Vault Key
+  'Allow on the PC': 'Am PC erlauben',
+  'This was declined on the PC.': 'Das wurde am PC abgelehnt.',
+  'The request timed out. Try again.': 'Die Anfrage ist abgelaufen. Versuch es noch mal.',
+  'The screen lock of this phone was changed. Allow it on the PC to unlock again.': 'Die Bildschirmsperre dieses Handys wurde geändert. Erlaube es am PC, um wieder zu entsperren.',
+  'The screen lock of this phone was changed. Unlock the Vault once in the app, and allow it on the PC.': 'Die Bildschirmsperre dieses Handys wurde geändert. Entsperre den Vault einmal in der App und erlaube es am PC.',
+  'For this, update HyprLink on the PC first. Or pair this phone again.': 'Aktualisiere dafür zuerst HyprLink am PC. Oder kopple dieses Handy neu.',
+
+  // widgets/notification_apps_sheet.dart
+  'Apps': 'Apps',
+  'Choose which ones the PC gets to see': 'Wähle, welche der PC zu sehen bekommt',
+  'Notifications on the PC': 'Benachrichtigungen am PC',
+  'Apps that are off stay on this phone.': 'Was aus ist, bleibt auf dem Handy.',
+  'Search apps': 'Apps suchen',
+  'No app has this name': 'Keine App heißt so',
+  'File': 'Datei',
 };

@@ -517,6 +517,7 @@ class LevelSlider extends StatelessWidget {
 /// Text field in the shape of a pill.
 class Field extends StatelessWidget {
   final TextEditingController? controller;
+  final FocusNode? focusNode;
   final String hint;
   final IconData? icon;
   final List<Widget> trailing;
@@ -530,7 +531,7 @@ class Field extends StatelessWidget {
   final Color? bg;
   final double minHeight;
 
-  const Field({super.key, this.controller, required this.hint, this.icon, this.trailing = const [], this.onSubmitted, this.onChanged, this.maxLines = 1, this.maxLength, this.autofocus = false, this.keyboardType, this.action, this.bg, this.minHeight = 54});
+  const Field({super.key, this.controller, this.focusNode, required this.hint, this.icon, this.trailing = const [], this.onSubmitted, this.onChanged, this.maxLines = 1, this.maxLength, this.autofocus = false, this.keyboardType, this.action, this.bg, this.minHeight = 54});
 
   @override
   Widget build(BuildContext context) {
@@ -544,6 +545,7 @@ class Field extends StatelessWidget {
         Expanded(
           child: TextField(
             controller: controller,
+            focusNode: focusNode,
             autofocus: autofocus,
             minLines: 1,
             maxLines: maxLines,

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -13,6 +14,7 @@ import 'package:hyprlink/main.dart';
 import 'package:hyprlink/screens/home_screen.dart';
 import 'package:hyprlink/screens/login_screen.dart';
 import 'package:hyprlink/services/app_update.dart';
+import 'package:hyprlink/services/transfers.dart';
 import 'package:hyprlink/theme/hypr_theme.dart';
 import 'package:hyprlink/widgets/compat_sheet.dart';
 
@@ -86,14 +88,31 @@ void main() {
             (call) async => switch (call.method) {
               'notificationMirrorStatus' => {'permission': true, 'enabled': true},
               'isEnabled' => true,
+              'notificationApps' => [
+                for (final (i, name) in const ['Bank', 'Calendar', 'Mail', 'Messages', 'Photos', 'Signal', 'Weather'].indexed) {'package': 'x.$i', 'name': name, 'blocked': i == 0},
+              ],
+              'pickFiles' => [
+                for (final (i, name) in const ['beach.jpg', 'sunset-over-the-harbour-2026.jpg', 'trip.mp4'].indexed) {'uri': 'content://x/$i', 'name': name, 'size': 5400000 * (i * 40 + 1)},
+              ],
               'getAppInfo' => {'version_name': '3.0.0', 'version_code': 12, 'device_model': 'Fairphone 5', 'android_release': '15', 'android_sdk': 35},
               'status' => {'available': true, 'paired': true, 'hasDeviceKey': true, 'hasVaultKey': true, 'deviceKeyHw': 'strongbox', 'vaultKeyHw': 'strongbox'},
               'createKeyPairSet' => {'device_public_key': 'a', 'vault_public_key': 'b'},
+              'get' when (call.arguments as Map)['key'] == 'other_pcs' && name == 'my-pc' => jsonEncode([
+                  {'base_url': 'https://192.168.1.44:8765', 'hostname': 'living-room', 'token': 't', 'cert_pin': 'BB', 'slot': '2'},
+                ]),
               _ => null,
             },
           );
           addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
         }
+        final messenger = tester.binding.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(Transfers.channel, (call) async {
+          if (call.method != 'upload') return null;
+          final progress = MethodCall('progress', {'id': (call.arguments as Map)['id'], 'done': 3400000, 'total': 5400000});
+          await messenger.handlePlatformMessage(Transfers.channel.name, Transfers.channel.codec.encodeMethodCall(progress), (_) {});
+          return Completer<Object?>().future;
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(Transfers.channel, null));
         HyprTheme.paletteNotifier.value = HyprPalette(isDark: !_light);
         final (screen, cover) = (await tester.runAsync(() async => (await picture('SCREEN', Colors.indigo, Colors.teal), await picture('COVER', Colors.pink, Colors.orange))))!;
         pc = DemoPc(screen: screen, cover: cover);
@@ -144,6 +163,14 @@ void main() {
   shot('control-spaces', (t) async => t.tap(find.text(tr('Spaces'))));
   shot('control-sound', (t) async => t.tap(find.text(tr('Sound'))));
   shot('settings', (t) async => t.tap(find.byTooltip(tr('Settings')).first));
+  shot('settings-apps', (t) async {
+    await t.tap(find.byTooltip(tr('Settings')).first);
+    await _settle(t);
+    final row = find.byKey(const Key('settings-notification-apps'));
+    await t.ensureVisible(row);
+    await _settle(t);
+    await t.tap(row);
+  });
   shot('offline', (t) async {
     pc.away = true;
     await t.pump(const Duration(seconds: 5));
@@ -162,6 +189,18 @@ void main() {
     expect(find.text(tr('Files')), findsWidgets);
   });
   shot('files', (t) => go(t, 'Files'));
+  Future<void> share(WidgetTester t) async {
+    await go(t, 'Files');
+    await t.tap(find.text(tr('Send files')));
+    await _settle(t);
+  }
+
+  shot('files-share', share);
+  shot('files-sending', (t) async {
+    await share(t);
+    await t.tap(find.byIcon(Icons.fingerprint_rounded).evaluate().isEmpty ? find.text(tr('Send')) : find.text(tr('Unlock and send')));
+    await _settle(t);
+  });
   shot('pc', (t) => go(t, 'PC'));
   shot('terminal', (t) async {
     await go(t, 'PC');

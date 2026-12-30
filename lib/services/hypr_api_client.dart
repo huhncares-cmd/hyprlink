@@ -9,6 +9,7 @@ import '../l10n/l10n.dart';
 import '../models/hypr_models.dart';
 import '../theme/hypr_theme.dart';
 import 'compat.dart';
+import 'device_key.dart';
 import 'host_discovery.dart';
 import 'mjpeg_parser.dart';
 import 'native.dart';
@@ -34,7 +35,15 @@ class HyprApiClient {
   Uint8List lastCertDer = Uint8List(0);
   late HttpClient _http = _client();
 
-  HyprApiClient(this.session);
+  HyprApiClient(this.session, {this.saves = true});
+
+  /// Whether [session] is the one of the PC in use. An answer of the PC that was in use before must
+  /// not bring it back, and a new PC takes over only after it was paired.
+  bool saves;
+
+  Future<void> _save() async {
+    if (saves) await SessionStore.save(session);
+  }
 
   /// Drops pooled sockets (essential after switching Wi-Fi/VPN networks so stale TCP
   /// keep-alives don't stall new requests). By default keeps any in-flight request alive.
@@ -261,7 +270,7 @@ class HyprApiClient {
     if (host.fingerprint != session.certPin) {
       return {
         'ok': false,
-        'error': tr('This is a different PC. Sign out first to connect to it.'),
+        'error': tr('This is a different PC. Pair this phone with it first.'),
       };
     }
     await _adoptHost(host);
@@ -274,7 +283,7 @@ class HyprApiClient {
       session = session.copyWith(hostname: host.hostname);
     }
     resetHttpClient();
-    await SessionStore.save(session);
+    await _save();
   }
 
   /// Remembers additional LAN/VPN IPs reported by the desktop so future Wi-Fi switches roam instantly.
@@ -295,7 +304,7 @@ class HyprApiClient {
       return false;
     }
     session = updated;
-    await SessionStore.save(session);
+    await _save();
     return true;
   }
 
@@ -316,6 +325,7 @@ class HyprApiClient {
         knownUrls: qr.urls.map(normalizeBaseUrl).where((u) => u.isNotEmpty).toList(),
         hostname: qr.hostname,
         certPin: qr.fingerprint,
+        slot: session.slot,
       );
       resetHttpClient(force: true);
       try {
@@ -331,6 +341,7 @@ class HyprApiClient {
             'vault_public_key': vaultPublicKey,
             'device_key_hw': deviceKeyHw,
             'vault_key_hw': vaultKeyHw,
+            'signature_version': 2,
           },
         );
         if (res['ok'] == true) {
@@ -361,6 +372,21 @@ class HyprApiClient {
     return {'ok': false, 'error': tr("Can't reach the PC. Make sure both devices are on the same network.")};
   }
 
+  /// Asks the PC to take a new Vault Key for this phone. [pollQrPairing] tells when it was allowed.
+  Future<Map<String, dynamic>> submitVaultKey(GeneratedKeyPairSet keys) async {
+    final res = await request('POST', '/api/v1/vault/key', body: {'vault_public_key': keys.vaultPublicKey, 'vault_key_hw': keys.vaultKeyHw});
+    if (res['_status'] == 404) return {'ok': false, 'error': tr('For this, update HyprLink on the PC first. Or pair this phone again.')};
+    if (res['ok'] != true) return res;
+    if (sha256Fingerprint(lastCertDer) != session.certPin) return {'ok': false, 'error': tr("Couldn't verify the PC. Try pairing again.")};
+    final code = computeRenewalSas(
+      salt: '${res['salt']}',
+      devicePublicKeyDer: base64Decode(keys.devicePublicKey),
+      vaultPublicKeyDer: base64Decode(keys.vaultPublicKey),
+      certDer: lastCertDer,
+    );
+    return res['code'] == code ? res : {'ok': false, 'error': tr("The codes don't match. Pairing was stopped for your security.")};
+  }
+
   /// Whether this app and the PC fit together, which the PC also tells without a login. Null if it
   /// does not answer.
   Future<CompatProblem?> compatProblem() async {
@@ -388,7 +414,7 @@ class HyprApiClient {
         username: (res['username'] ?? session.username).toString(),
         hostname: (res['hostname'] ?? session.hostname).toString(),
       );
-      await SessionStore.save(session);
+      await _save();
     }
     return res;
   }
@@ -397,11 +423,18 @@ class HyprApiClient {
   Future<Map<String, dynamic>> authDeviceChallenge(String deviceId) =>
       request('POST', '/api/v1/auth/challenge', body: {'device_id': deviceId});
 
-  Future<Map<String, dynamic>> verifyDeviceChallenge(String deviceId, String challengeId, String signature) async {
+  Map<String, dynamic> _signed(String deviceId, Map<String, dynamic> challenge, String signature) => {
+        'device_id': deviceId,
+        'challenge_id': '${challenge['challenge_id']}',
+        'signature': signature,
+        'signature_version': DeviceKey.signatureVersion(challenge),
+      };
+
+  Future<Map<String, dynamic>> verifyDeviceChallenge(String deviceId, Map<String, dynamic> challenge, String signature) async {
     final res = await request(
       'POST',
       '/api/v1/auth/device',
-      body: {'device_id': deviceId, 'challenge_id': challengeId, 'signature': signature},
+      body: _signed(deviceId, challenge, signature),
     );
     if (res['ok'] == true && res['token'] != null) {
       session = session.copyWith(
@@ -409,7 +442,7 @@ class HyprApiClient {
         username: (res['username'] ?? session.username).toString(),
         hostname: (res['hostname'] ?? session.hostname).toString(),
       );
-      await SessionStore.save(session);
+      await _save();
     }
     return res;
   }
@@ -417,7 +450,7 @@ class HyprApiClient {
   Future<void> logout({bool everywhere = false, bool skipRemote = false}) async {
     if (!skipRemote && session.token.isNotEmpty) {
       try {
-        await request('POST', '/api/v1/auth/logout', body: {'everywhere': everywhere});
+        await request('POST', '/api/v1/auth/logout', body: {'everywhere': everywhere}, timeout: const Duration(seconds: 5));
       } catch (_) {}
     }
     shellToken = '';
@@ -500,30 +533,13 @@ class HyprApiClient {
         if (showHidden) 'hidden': '1',
       });
 
-  Future<Map<String, dynamic>> uploadFile(String name, Uint8List bytes, {bool open = false}) => request(
-      'POST', '/api/v1/files/upload',
-      body: {'filename': name, 'data_base64': base64Encode(bytes), 'open': open},
-      timeout: const Duration(seconds: 90));
-
-  Future<Uint8List?> downloadFile(String path) => getBytes('/api/v1/files/download', query: {'path': path});
-
-  Future<Uint8List?> downloadPushedFile(String id) => getBytes('/api/v1/push/file', query: {'id': id});
-
   Future<Map<String, dynamic>> openOnDesktop(String path) => request('POST', '/api/v1/files/open', body: {'path': path});
 
-  Future<Map<String, dynamic>> shareToDesktop({
-    String? text,
-    String? subject,
-    String? filename,
-    Uint8List? bytes,
-    bool open = false,
-  }) =>
-      request('POST', '/api/v1/share', timeout: const Duration(seconds: 90), body: {
+  /// Text and links. Files go through [Transfers].
+  Future<Map<String, dynamic>> shareText(String text, {String subject = '', bool open = false}) => request('POST', '/api/v1/share', body: {
         'open_on_desktop': open,
-        if (text != null && text.trim().isNotEmpty) 'text': text.trim(),
-        if (subject != null && subject.trim().isNotEmpty) 'subject': subject.trim(),
-        'filename': ?filename,
-        if (bytes != null) 'data_base64': base64Encode(bytes),
+        'text': text.trim(),
+        if (subject.trim().isNotEmpty) 'subject': subject.trim(),
       });
 
   Future<Map<String, dynamic>> fetchClipboard() => request('GET', '/api/v1/clipboard');
@@ -624,9 +640,9 @@ class HyprApiClient {
   Future<Map<String, dynamic>> vaultChallenge(String deviceId) =>
       request('POST', '/api/v1/vault/challenge', body: {'device_id': deviceId});
 
-  Future<Map<String, dynamic>> unlockVault(String deviceId, String challengeId, String signature) async {
+  Future<Map<String, dynamic>> unlockVault(String deviceId, Map<String, dynamic> challenge, String signature) async {
     final res = await request('POST', '/api/v1/vault/unlock',
-        body: {'device_id': deviceId, 'challenge_id': challengeId, 'signature': signature});
+        body: _signed(deviceId, challenge, signature));
     if (res['ok'] == true) shellToken = (res['vault_token'] ?? res['shell_token'] ?? '').toString();
     return res;
   }

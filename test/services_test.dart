@@ -56,6 +56,12 @@ void main() {
       );
     });
 
+    test('a new Vault Key gets the same code on both sides', () {
+      Uint8List bytes(List<int> b) => Uint8List.fromList(b);
+      // Mirrors test_renewal_sas_deterministic_vector there
+      expect(computeRenewalSas(salt: 'test-salt', devicePublicKeyDer: bytes([1, 2, 3, 4]), vaultPublicKeyDer: bytes([5, 6, 7, 8]), certDer: bytes([9, 10, 11, 12])), '446 368');
+    });
+
     test('derives exact cross-platform 6-digit SAS matching Python desktop', () {
       // Mirrors test_pairing_sas_deterministic_vector in hyprlink-desktop/tests/test_security_regression.py
       final sas = computePairingSas(

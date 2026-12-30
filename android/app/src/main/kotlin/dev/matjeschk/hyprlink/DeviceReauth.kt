@@ -16,6 +16,8 @@ import java.security.PrivateKey
  * - only against the pinned desktop (BridgeHttp refuses unpinned or non-HTTPS URLs),
  * - never after an intentional sign-out: an empty stored token means "signed out", and a token
  *   minted while the user signed out is revoked again instead of stored,
+ * - never for another PC: the app may have switched to one while a request was on its way, so the
+ *   stored token only counts together with the certificate it belongs to,
  * - at most once per [MIN_INTERVAL_MS], so a desktop that keeps rejecting fresh sessions cannot
  *   make the phone hammer the auth endpoints (the desktop rate-limits them as well).
  */
@@ -58,30 +60,33 @@ internal object DeviceReauth {
         val app = ctx.applicationContext
         synchronized(networkLock) {
             // Another service may have renewed while we waited for the lock.
-            val stored = DesktopMediaService.readToken(app)
-            if (stored.isEmpty()) return Result(Outcome.SIGNED_OUT)
+            val (stored, storedPin, slot) = DesktopMediaService.readLogin(app)
+            if (stored.isEmpty() || storedPin != pin) return Result(Outcome.SIGNED_OUT)
             if (stored != staleToken) return Result(Outcome.RENEWED, stored)
 
             val now = System.currentTimeMillis()
             if (throttled(now, lastAttemptMs)) return Result(Outcome.TRANSIENT)
             lastAttemptMs = now
 
-            val deviceId = app.getSharedPreferences(BiometricVault.PREFS, Context.MODE_PRIVATE)
-                .getString(BiometricVault.KEY_DEVICE_ID, "").orEmpty()
-            val key = deviceKey() ?: return Result(Outcome.REJECTED)
+            val pc = PcSlot.of(slot) ?: return Result(Outcome.REJECTED)
+            val deviceId = app.getSharedPreferences(BiometricVault.PREFS, Context.MODE_PRIVATE).getString(pc.deviceId, "").orEmpty()
+            val key = deviceKey(pc) ?: return Result(Outcome.REJECTED)
             if (deviceId.isEmpty()) return Result(Outcome.REJECTED)
 
             val fresh = try {
                 val http = BridgeHttp(baseUrl, "", pin)
                 val ch = http.postJson("/api/v1/auth/challenge", JSONObject().put("device_id", deviceId))
                 val nonce = VaultChallenge.decode(ch.optString("nonce")) ?: return Result(Outcome.TRANSIENT)
-                val sig = VaultChallenge.encode(VaultChallenge.sign(key, nonce))
+                val version = VaultChallenge.version(ch.optInt("signature_version", 1))
+                val message = VaultChallenge.message(version, "device", deviceId, pin, nonce) ?: return Result(Outcome.TRANSIENT)
+                val sig = VaultChallenge.encode(VaultChallenge.sign(key, message))
                 val res = http.postJson(
                     "/api/v1/auth/device",
                     JSONObject()
                         .put("device_id", deviceId)
                         .put("challenge_id", ch.optString("challenge_id"))
-                        .put("signature", sig),
+                        .put("signature", sig)
+                        .put("signature_version", version),
                 )
                 res.optString("token")
             } catch (e: BridgeHttp.HttpError) {
@@ -93,7 +98,8 @@ internal object DeviceReauth {
 
             var existing = ""
             val decision = synchronized(storeLock) {
-                existing = DesktopMediaService.readToken(app)
+                val now = DesktopMediaService.readLogin(app)
+                existing = if (now.pin == pin) now.token else ""
                 commitDecision(existing, staleToken).also {
                     if (it == Commit.STORE) DesktopMediaService.storeToken(app, fresh)
                 }
@@ -105,9 +111,9 @@ internal object DeviceReauth {
         }
     }
 
-    private fun deviceKey(): PrivateKey? = try {
+    private fun deviceKey(pc: PcSlot): PrivateKey? = try {
         KeyStore.getInstance(BiometricVault.KEYSTORE).apply { load(null) }
-            .getKey(BiometricVault.DEVICE_KEY_ALIAS, null) as? PrivateKey
+            .getKey(pc.deviceKey, null) as? PrivateKey
     } catch (_: Exception) {
         null
     }

@@ -87,7 +87,21 @@ String computePairingSas({
     ..add(devicePublicKeyDer)
     ..add(vaultPublicKeyDer)
     ..add(certDer);
-  final digest = sha256Bytes(transcript.takeBytes());
+  return _sixDigits(transcript.takeBytes());
+}
+
+/// The same for a new Vault Key of a phone that is paired already, matching
+/// `hyprlink_desktop.security.compute_renewal_sas`.
+String computeRenewalSas({
+  required String salt,
+  required Uint8List devicePublicKeyDer,
+  required Uint8List vaultPublicKeyDer,
+  required Uint8List certDer,
+}) =>
+    _sixDigits([...utf8.encode('hyprlink-vault-key-v1:$salt'), ...devicePublicKeyDer, ...vaultPublicKeyDer, ...certDer]);
+
+String _sixDigits(List<int> transcript) {
+  final digest = sha256Bytes(transcript);
   final num = ((digest[0] << 24) | (digest[1] << 16) | (digest[2] << 8) | digest[3]) % 1000000;
   final raw = num.toString().padLeft(6, '0');
   return '${raw.substring(0, 3)} ${raw.substring(3)}';

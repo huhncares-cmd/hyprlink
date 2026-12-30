@@ -27,6 +27,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import org.json.JSONObject
 import java.net.DatagramPacket
@@ -59,6 +60,7 @@ class DesktopMediaService : Service() {
     private var hostLabel = ""
     private var lastArtSig = ""
     private var artBitmap: Bitmap? = null
+    private var shown: JSONObject? = null // main thread only
 
     private val alarm = Object()
     private var woken = false
@@ -97,6 +99,7 @@ class DesktopMediaService : Service() {
                     override fun onPause() = sendAction("pause")
                     override fun onSkipToNext() = sendAction("next")
                     override fun onSkipToPrevious() = sendAction("prev")
+                    override fun onSeekTo(pos: Long) = seek(pos)
                 },
                 main,
             )
@@ -138,8 +141,7 @@ class DesktopMediaService : Service() {
         }
         val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val base = prefs.getString(KEY_BASE_URL, "").orEmpty()
-        val token = readToken(this)
-        val pin = readPin(this)
+        val (token, pin) = readLogin(this)
         val savedKnown = prefs.getString(KEY_KNOWN_URLS, "").orEmpty()
             .split("\n").map { it.trim() }.filter { it.isNotEmpty() }
         hostLabel = prefs.getString(KEY_HOST, "").orEmpty().ifEmpty { getString(R.string.your_pc) }
@@ -152,7 +154,7 @@ class DesktopMediaService : Service() {
         currentToken = token
         currentPin = pin
         knownUrls = (listOf(base) + savedKnown).distinct()
-        http = BridgeHttp(base, token, pin, vaultTokenProvider = { activeVaultToken })
+        http = newClient()
         val idle = idleNotification()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(NOTIFICATION_ID, idle, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
@@ -172,6 +174,8 @@ class DesktopMediaService : Service() {
 
     override fun onDestroy() {
         running = false
+        reportsPushes = false
+        asleep = false
         worker?.interrupt()
         runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkCallback) }
         runCatching { unregisterReceiver(screenReceiver) }
@@ -237,7 +241,10 @@ class DesktopMediaService : Service() {
     private fun poll() {
         var since = ""
         var clipSeq = -1
+        var pushSeen = NO_PUSH
         var failures = 0
+        // One client for as long as nothing changes, so the TLS connection can be used again.
+        var client = newClient()
         while (isCurrent()) {
             if (!LinkPolicy.mayTry(this)) {
                 showOffline(Link.AWAY)
@@ -247,16 +254,23 @@ class DesktopMediaService : Service() {
                 continue
             }
             try {
-                val client = BridgeHttp(currentBaseUrl, currentToken, currentPin, vaultTokenProvider = { activeVaultToken })
+                if (!client.fits(currentBaseUrl, currentToken, currentPin)) client = newClient()
                 http = client
                 val encSince = URLEncoder.encode(since, "UTF-8")
+                val waitSeconds = waitSeconds(reportsPushes, getSystemService(PowerManager::class.java)?.isInteractive != false)
                 val state = client.getJson(
-                    "/api/v1/media/wait?since=$encSince&clip_seq=$clipSeq&timeout=25${batteryQuerySuffix()}",
-                    readTimeoutMs = 40000,
+                    "/api/v1/media/wait?since=$encSince&clip_seq=$clipSeq&push=$pushSeen&timeout=$waitSeconds${batteryQuerySuffix()}",
+                    readTimeoutMs = (waitSeconds + 15) * 1000,
                 )
                 if (!isCurrent()) return
                 since = state.optString("sig")
                 failures = 0
+                reportsPushes = state.has("push") // PCs before 3.4.0 do not say
+                val push = state.optString("push").ifEmpty { NO_PUSH }
+                if (push != NO_PUSH && push != pushSeen) main.post { onPush?.invoke() }
+                pushSeen = push
+                // This works without the app, which is what somebody who looks for the phone needs.
+                if (state.optBoolean("ring")) main.post { runCatching { PhoneRinger.start(this) } }
                 val cb = state.optJSONObject("clipboard")
                 if (cb != null) {
                     val seq = cb.optInt("seq", 0)
@@ -294,6 +308,7 @@ class DesktopMediaService : Service() {
                     artBitmap = null
                 }
                 link = Link.ONLINE
+                asleep = false
                 main.post { render(state) }
             } catch (e: BridgeHttp.HttpError) {
                 if (!isCurrent()) return
@@ -301,6 +316,7 @@ class DesktopMediaService : Service() {
                 when (action) {
                     PollErrorAction.RENEW_SESSION -> {
                         val renewed = DeviceReauth.renew(this, currentBaseUrl, currentPin, currentToken)
+                        if (!isCurrent()) return
                         when (renewed.outcome) {
                             DeviceReauth.Outcome.RENEWED -> {
                                 currentToken = renewed.token
@@ -310,7 +326,7 @@ class DesktopMediaService : Service() {
                             DeviceReauth.Outcome.TRANSIENT -> Unit // back off below and retry
                             DeviceReauth.Outcome.REJECTED -> {
                                 // The desktop no longer knows this device: wipe the stored credential.
-                                clearToken(this)
+                                forgetRejected(this, currentPin)
                                 main.post { stopSelf() }
                                 return
                             }
@@ -349,6 +365,8 @@ class DesktopMediaService : Service() {
         }
     }
 
+    private fun newClient() = BridgeHttp(currentBaseUrl, currentToken, currentPin, vaultTokenProvider = { activeVaultToken })
+
     private fun tryRoamToReachableEndpoint(): Boolean {
         val candidates = LinkedHashSet<String>()
         knownUrls.forEach { if (it != currentBaseUrl) candidates.add(it) }
@@ -360,13 +378,17 @@ class DesktopMediaService : Service() {
                 val probeClient = BridgeHttp(url, "", currentPin)
                 val health = probeClient.getJson("/api/v1/health", readTimeoutMs = 2500, maxBytes = 16 * 1024)
                 if (health.optString("service") == "quickshell-ai-mobile-bridge") {
+                    if (!isCurrent()) return false
                     currentBaseUrl = url
-                    http = BridgeHttp(url, currentToken, currentPin, vaultTokenProvider = { activeVaultToken })
+                    http = newClient()
                     knownUrls = (listOf(url) + knownUrls).distinct().take(12)
-                    getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                        .putString(KEY_BASE_URL, url)
-                        .putString(KEY_KNOWN_URLS, knownUrls.joinToString("\n"))
-                        .apply()
+                    synchronized(DeviceReauth.storeLock) {
+                        if (readLogin(this).pin != currentPin) return false // the app uses another PC now
+                        getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                            .putString(KEY_BASE_URL, url)
+                            .putString(KEY_KNOWN_URLS, knownUrls.joinToString("\n"))
+                            .apply()
+                    }
                     return true
                 }
             } catch (_: Exception) {
@@ -427,6 +449,7 @@ class DesktopMediaService : Service() {
 
     private fun showOffline(reason: Link) {
         link = reason
+        asleep = true
         main.post { renderIdle() }
     }
 
@@ -441,6 +464,7 @@ class DesktopMediaService : Service() {
 
     private fun render(state: JSONObject) {
         if (!running) return
+        shown = state
         val player = state.optString("player")
         if (player.isEmpty() || state.optString("status") == "Stopped") {
             renderIdle()
@@ -463,7 +487,9 @@ class DesktopMediaService : Service() {
             PlaybackState.Builder()
                 .setActions(
                     PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or
-                        PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS,
+                        PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS or
+                        // Without a length (live streams) there is no bar to move
+                        if (state.optLong("length_sec") > 0) PlaybackState.ACTION_SEEK_TO else 0L,
                 )
                 .setState(
                     if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
@@ -536,11 +562,19 @@ class DesktopMediaService : Service() {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    private fun sendAction(action: String) {
+    private fun sendAction(action: String) = control(JSONObject().put("action", action))
+
+    /** Shown at once. PCs up to 3.3 do not report a new position, newer ones correct it if the player refused. */
+    private fun seek(ms: Long) {
+        shown?.let { render(it.put("position_sec", ms / 1000)) }
+        control(JSONObject().put("position", ms / 1000.0))
+    }
+
+    private fun control(body: JSONObject) {
         val client = http ?: return
         actions.execute {
             try {
-                client.postJson("/api/v1/media", JSONObject().put("action", action))
+                client.postJson("/api/v1/media", body)
             } catch (_: Exception) {
             }
         }
@@ -558,11 +592,13 @@ class DesktopMediaService : Service() {
         private const val ACTION_TOGGLE = "dev.matjeschk.hyprlink.MEDIA_TOGGLE"
         private const val ACTION_NEXT = "dev.matjeschk.hyprlink.MEDIA_NEXT"
         private const val ACTION_PREV = "dev.matjeschk.hyprlink.MEDIA_PREV"
+        private const val NO_PUSH = "-"
         const val PREFS = "hyprlink_media"
         const val KEY_BASE_URL = "base_url"
         const val KEY_TOKEN = "token"
         const val KEY_PIN = "pin"
         const val KEY_HOST = "host"
+        const val KEY_SLOT = "slot"
         const val KEY_KNOWN_URLS = "known_urls"
         const val KEY_ENABLED = "enabled"
         const val KEY_AUTO_CLIP_SYNC = "auto_clip_sync"
@@ -571,6 +607,24 @@ class DesktopMediaService : Service() {
         @Volatile var lastBackgroundMediaId: String = ""
         // Strictly in-memory Vault token (never persisted to disk/SharedPreferences).
         @Volatile var activeVaultToken: String = ""
+
+        /** The PC tells this service when a file, a reply or a ring waits for the phone. */
+        @Volatile private var reportsPushes = false
+
+        /** The service found no PC and tries again by its own rules. */
+        @Volatile private var asleep = false
+
+        /** Set while the app is there to fetch what the PC has for it. Called on the main thread. */
+        var onPush: (() -> Unit)? = null
+
+        /** In the background the app only has to ask the PC itself if this service does not do it. */
+        fun appHasToAsk(ctx: Context): Boolean = !reportsPushes && !asleep && LinkPolicy.mayTry(ctx)
+
+        /**
+         * With the screen off, one long request instead of four short ones: every answer wakes the
+         * phone up. A PC that does not report pushes ends every request after 30 s anyway.
+         */
+        internal fun waitSeconds(reportsPushes: Boolean, screenOn: Boolean): Int = if (reportsPushes && !screenOn) 110 else 25
 
         internal enum class PollErrorAction { RENEW_SESSION, FORGET_VAULT_AND_WAIT, WAIT, BACKOFF }
 
@@ -680,7 +734,14 @@ class DesktopMediaService : Service() {
             return if (clean.contains(':')) "https://[$clean]:$port" else "https://$clean:$port"
         }
 
-        fun readToken(ctx: Context): String {
+        /** The login for the PC the app uses right now. The parts belong together, see [DeviceReauth.storeLock]. */
+        data class Login(val token: String, val pin: String, val slot: String)
+
+        fun readLogin(ctx: Context): Login = synchronized(DeviceReauth.storeLock) {
+            Login(readToken(ctx), readPin(ctx), ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_SLOT, "").orEmpty())
+        }
+
+        private fun readToken(ctx: Context): String {
             val encrypted = SecureStore.get(ctx, SECURE_KEY_TOKEN).orEmpty()
             if (encrypted.isNotEmpty()) {
                 val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -697,7 +758,7 @@ class DesktopMediaService : Service() {
             return ""
         }
 
-        fun readPin(ctx: Context): String {
+        private fun readPin(ctx: Context): String {
             val encrypted = SecureStore.get(ctx, SECURE_KEY_PIN).orEmpty()
             if (encrypted.isNotEmpty()) {
                 val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -730,6 +791,11 @@ class DesktopMediaService : Service() {
                 .apply()
         }
 
+        /** The PC with this [pin] does not know the phone any more. The app may already use another one. */
+        fun forgetRejected(ctx: Context, pin: String) = synchronized(DeviceReauth.storeLock) {
+            if (readLogin(ctx).pin == pin) clearToken(ctx)
+        }
+
         /** Stores a session token renewed in the background (AES-GCM SecureStore only). */
         internal fun storeToken(ctx: Context, token: String) {
             synchronized(DeviceReauth.storeLock) {
@@ -744,20 +810,22 @@ class DesktopMediaService : Service() {
             pin: String,
             host: String,
             knownUrls: List<String> = emptyList(),
+            slot: String = "",
         ) {
             val merged = (listOf(baseUrl) + knownUrls).map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(12)
             // Store Bearer token and TLS pin ONLY in AES-256-GCM Keystore-backed SecureStore
             synchronized(DeviceReauth.storeLock) {
                 SecureStore.set(ctx, SECURE_KEY_TOKEN, token.ifEmpty { null })
                 SecureStore.set(ctx, SECURE_KEY_PIN, pin.ifEmpty { null })
+                ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                    .remove(KEY_TOKEN)
+                    .remove(KEY_PIN)
+                    .putString(KEY_BASE_URL, baseUrl)
+                    .putString(KEY_HOST, host)
+                    .putString(KEY_KNOWN_URLS, merged.joinToString("\n"))
+                    .putString(KEY_SLOT, slot)
+                    .apply()
             }
-            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                .remove(KEY_TOKEN)
-                .remove(KEY_PIN)
-                .putString(KEY_BASE_URL, baseUrl)
-                .putString(KEY_HOST, host)
-                .putString(KEY_KNOWN_URLS, merged.joinToString("\n"))
-                .apply()
         }
 
         fun setEnabled(ctx: Context, enabled: Boolean) {

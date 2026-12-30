@@ -9,14 +9,18 @@ import '../services/desktop_media.dart';
 import '../services/device_key.dart';
 import '../services/hypr_api_client.dart';
 import '../services/native.dart';
+import '../services/session_store.dart';
+import '../services/transfers.dart';
 import '../widgets/compat_sheet.dart';
 import '../widgets/media_player.dart';
 import '../widgets/pc_pill.dart';
 import '../widgets/pc_sheet.dart';
 import '../widgets/settings_sheet.dart';
 import '../widgets/share_sheet.dart';
+import '../widgets/transfer_bar.dart';
 import '../widgets/ui.dart';
 import '../widgets/update_sheet.dart';
+import 'login_screen.dart';
 import 'tabs/assistant_tab.dart';
 import 'tabs/control_tab.dart';
 import 'tabs/files_tab.dart';
@@ -26,7 +30,13 @@ class HomeScreen extends StatefulWidget {
   final HyprApiClient api;
   final VoidCallback onLogout;
 
-  const HomeScreen({super.key, required this.api, required this.onLogout});
+  /// Goes on with another paired PC.
+  final void Function(HyprApiClient next)? onSwitchPc;
+
+  /// Shown once at the start.
+  final String notice;
+
+  const HomeScreen({super.key, required this.api, required this.onLogout, this.onSwitchPc, this.notice = ''});
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -40,11 +50,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   );
   final _pcTab = GlobalKey<PcTabState>();
   StreamSubscription<String>? _messages;
-  StreamSubscription<SavedFileNotice>? _savedFiles;
+  StreamSubscription<SavedFile>? _savedFiles;
   int _tab = 0;
   PcPage _pcPage = PcPage.overview;
   bool _wasBackgrounded = false;
   bool _compatShown = false;
+  bool _left = false;
 
   @override
   void initState() {
@@ -56,29 +67,32 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       if (mounted) toast(context, m);
     });
     _savedFiles = _state.savedFiles.listen((f) {
-      if (mounted) toast(context, tr('Saved: {path}', {'path': f.savedPath ?? f.name}), action: tr('Open'), onAction: () => Native.openFileOnPhone(f.name, f.bytes));
+      if (mounted) toast(context, tr('Saved: {path}', {'path': f.path}), action: tr('Open'), onAction: f.open);
     });
     _syncMediaService(widget.api.baseUrl, widget.api.session.allKnownUrls);
     Native.files.setMethodCallHandler((call) async {
-      if (call.method == 'onSharedIntent' && call.arguments is Map && mounted) {
-        ShareToDesktopSheet.showFromPayload(context, _state, Map<dynamic, dynamic>.from(call.arguments as Map));
+      if (call.method == 'onSharedIntent') {
+        _showShared();
       } else if (call.method == 'onPhoneClipboardChanged' && call.arguments is String) {
         _state.onPhoneClipboardChanged(call.arguments as String);
       } else if (call.method == 'onPhoneClipboardMedia' && call.arguments is Map) {
         _state.onPhoneClipboardMedia(Map<dynamic, dynamic>.from(call.arguments as Map));
       }
     });
-    Native.files.invokeMethod<dynamic>('consumeSharedIntent').then((initial) {
-      if (initial is Map) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) ShareToDesktopSheet.showFromPayload(context, _state, initial);
-        });
-      }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (widget.notice.isNotEmpty && mounted) toast(context, widget.notice);
+      _showShared();
     });
-    DesktopMediaNotification.listenForOpen(_openPlayer).then((coldStart) {
+    DesktopMediaNotification.listenForOpen(_openPlayer, onPush: _state.onPushWaiting).then((coldStart) {
       if (coldStart) WidgetsBinding.instance.addPostFrameCallback((_) => _openPlayer());
     });
     _lookForUpdate();
+  }
+
+  /// What another app shared, also before the phone was paired.
+  Future<void> _showShared() async {
+    final shared = await Native.takeShared();
+    if (shared != null && mounted) ShareToDesktopSheet.showFromPayload(context, _state, shared);
   }
 
   /// Once at every start, for as long as app and PC do not fit together.
@@ -96,12 +110,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   void _syncMediaService(String baseUrl, List<String> knownUrls) {
+    if (_left) return;
     DesktopMediaNotification.start(
       baseUrl: baseUrl,
       token: widget.api.token,
       pin: widget.api.session.certPin,
       host: widget.api.hostname,
       knownUrls: knownUrls,
+      slot: widget.api.session.slot,
     );
   }
 
@@ -109,6 +125,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
       _wasBackgrounded = true;
+      _state.onAppPaused();
     } else if (state == AppLifecycleState.resumed && _wasBackgrounded) {
       _wasBackgrounded = false;
       _state.onAppResumed();
@@ -133,31 +150,55 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  Future<void> _sessionLost() async {
-    if (!mounted) return;
-    Navigator.of(context).popUntil((r) => r.isFirst);
-    _state.terminal.disconnect(clearScreen: true);
-    await Native.stopDesktopAudio();
-    await Native.clearSecureWindow();
-    await DesktopMediaNotification.syncVaultToken('');
-    await DesktopMediaNotification.stop(forgetToken: true);
-    await Native.clearCaches();
-    await DeviceKey.clear();
-    await widget.api.logout(skipRemote: true);
-    if (mounted) widget.onLogout();
-  }
-
-  Future<void> _logout({bool everywhere = false}) async {
+  /// Nothing of this PC stays open, on the screen or in the background.
+  Future<void> _leave() async {
+    _left = true;
     if (mounted) Navigator.of(context).popUntil((r) => r.isFirst);
     _state.terminal.disconnect(clearScreen: true);
     await Native.stopDesktopAudio();
     await Native.clearSecureWindow();
     await DesktopMediaNotification.syncVaultToken('');
     await DesktopMediaNotification.stop(forgetToken: true);
+    await Native.setAllowLocalOnlyNotifications(false); // the next PC says what it wants
     await Native.clearCaches();
-    await widget.api.logout(everywhere: everywhere);
-    await DeviceKey.clear();
+  }
+
+  Future<void> _sessionLost() async {
+    if (!mounted) return;
+    await _leave();
+    await DeviceKey.clear(widget.api.session.slot);
+    await widget.api.logout(skipRemote: true);
     if (mounted) widget.onLogout();
+  }
+
+  Future<void> _logout({bool everywhere = false}) async {
+    await _leave();
+    await widget.api.logout(everywhere: everywhere);
+    await DeviceKey.clear(widget.api.session.slot);
+    if (mounted) widget.onLogout();
+  }
+
+  /// This PC stays paired, but its Vault is closed.
+  Future<void> _switchTo(HyprApiClient next) async {
+    if (_state.vaultOpen) {
+      try {
+        await widget.api.lockVault().timeout(const Duration(seconds: 2));
+      } catch (_) {
+        // It closes by itself after a while.
+      }
+    }
+    widget.api.shellToken = '';
+    await _leave();
+    if (mounted) widget.onSwitchPc?.call(next);
+  }
+
+  Future<void> _addPc() async {
+    final next = HyprApiClient(StoredSession(slot: await SessionStore.freeSlot()), saves: false);
+    if (!mounted) return;
+    Navigator.of(context).popUntil((r) => r.isFirst);
+    await Navigator.of(context).push<void>(MaterialPageRoute(
+      builder: (page) => LoginScreen(api: next, onAuthenticated: () => _switchTo(next), onCancel: () => Navigator.pop(page)),
+    ));
   }
 
   void _runInShell(String command) {
@@ -174,12 +215,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   void _openSettings() => SettingsSheet.show(context, state: _state);
 
-  void _openPc() => PcSheet.show(
+  void _openPc() => showSheet<void>(
         context,
-        _state,
-        onPlayer: _state.moduleEnabled('media') ? _openPlayer : null,
-        onLogout: _logout,
-        onLogoutEverywhere: () => _logout(everywhere: true),
+        (_) => PcSheet(
+          state: _state,
+          onPlayer: _state.moduleEnabled('media') ? _openPlayer : null,
+          onLogout: _logout,
+          onLogoutEverywhere: () => _logout(everywhere: true),
+          onSwitch: (pc) => _switchTo(HyprApiClient(pc, saves: false)),
+          onAdd: _addPc,
+        ),
       );
 
   @override
@@ -226,6 +271,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         if (away) Positioned.fill(child: _awayPage(current)),
                       ]),
               ),
+              if (!typing) TransferBar(state: s),
               if (s.compatProblem.exists && !typing)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
