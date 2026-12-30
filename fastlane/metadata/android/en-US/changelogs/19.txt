@@ -1,0 +1,8 @@
+- Use the app with several PCs: tap the name of the PC to switch or to pair another one
+- Send and receive files of any size, several at once. They go on after a lost connection
+- Choose which apps the PC may see notifications from
+- A lost phone rings loudly until somebody stops it
+- Seek in the media notification
+- Uses less battery in the background
+- After a change of the screen lock you no longer have to pair again
+- The file list loads by itself once the PC is back
