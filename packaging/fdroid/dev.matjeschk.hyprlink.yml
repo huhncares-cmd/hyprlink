@@ -17,9 +17,9 @@ Repo: https://github.com/huhncares-cmd/hyprlink.git
 Binaries: https://github.com/huhncares-cmd/hyprlink/releases/download/v%v/hyprlink-v%v.apk
 
 Builds:
-  - versionName: 3.3.0
-    versionCode: 18
-    commit: 5a87254a7b90b6a0eaf66dbf7d21affc1d4ac128
+  - versionName: 3.4.0
+    versionCode: 19
+    commit: fa6d8f4956915b0034ee7d56254665431119e75c
     subdir: android/app
     output: ../../build/app/outputs/flutter-apk/app-release.apk
     srclibs:
@@ -47,5 +47,5 @@ AllowedAPKSigningKeys: 9f87dbfd16cfc05de8204945d3ef457d1c3ebfc61b54b634a5f8788be
 AutoUpdateMode: Version
 UpdateCheckMode: Tags ^v[0-9]+\.[0-9]+\.[0-9]+$
 UpdateCheckData: pubspec.yaml|version:\s.+\+(\d+)|.|version:\s(.+)\+
-CurrentVersion: 3.3.0
-CurrentVersionCode: 18
+CurrentVersion: 3.4.0
+CurrentVersionCode: 19
